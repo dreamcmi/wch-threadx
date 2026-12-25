@@ -1,7 +1,12 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
  * @file tick.c
- * @brief 单核节拍驱动。TIM 写零清更新位，TMR 写一清周期标志，两者不能共用清除方式。
+ * @brief 单核节拍驱动。默认使用内核 SysTick，也支持切换至硬件 TIM/TMR。
+ * @details TIM 写零清更新位，TMR 写一清周期标志；SysTick 区分 V103（字节寄存器、HCLK/8、无自动重装）、
+ *          CH569/CH573（CNTFG bit1 标志、CTLR 0x107）与其余青稞型号（SR bit0 标志、CTLR 0x0F）。
+ * @warning 使用 SysTick（WCH_SYSTICK）作为 RTOS 时基时，严禁在内核启动后调用原厂 SDK 的 SysTick
+ *          延时函数（Delay_Init / Delay_Us / Delay_Ms，CH569 含 mDelayuS / mDelaymS），
+ *          否则会破坏 SysTick 寄存器配置导致 RTOS 节拍停振或异常；请改用 tx_thread_sleep()。
  */
 #include "wch_device.h"
 #include WCH_CHIP_HEADER
@@ -51,12 +56,52 @@ void wch_tick_init(void)
     PFIC->IRER[bank] = mask;
     PFIC->IPRIOR[WCH_IRQ_NUMBER] = 0xE0;
 #if defined(WCH_SYSTICK)
+#if defined(WCH_SYSTICK_V103)
+    _Static_assert(WCH_TIMER_HZ % (8u * TX_TIMER_TICKS_PER_SECOND) == 0, "inexact V103 SysTick");
+    const uint32_t reload = WCH_TIMER_HZ / (8u * TX_TIMER_TICKS_PER_SECOND) - 1u;
+    SysTick->CTLR = 0;
+    SysTick->CNTL0 = 0;
+    SysTick->CNTL1 = 0;
+    SysTick->CNTL2 = 0;
+    SysTick->CNTL3 = 0;
+    SysTick->CNTH0 = 0;
+    SysTick->CNTH1 = 0;
+    SysTick->CNTH2 = 0;
+    SysTick->CNTH3 = 0;
+    SysTick->CMPLR0 = (uint8_t)(reload & 0xFFu);
+    SysTick->CMPLR1 = (uint8_t)((reload >> 8) & 0xFFu);
+    SysTick->CMPLR2 = (uint8_t)((reload >> 16) & 0xFFu);
+    SysTick->CMPLR3 = (uint8_t)((reload >> 24) & 0xFFu);
+    SysTick->CMPHR0 = 0;
+    SysTick->CMPHR1 = 0;
+    SysTick->CMPHR2 = 0;
+    SysTick->CMPHR3 = 0;
+    PFIC->IPRR[bank] = mask;
+    PFIC->IENR[bank] = mask;
+    /* CH32V103 SysTick 固定使用 HCLK/8，无自动重装和 SR 标志，仅 bit0 使能计数。 */
+    SysTick->CTLR = 1u;
+#elif defined(WCH_SYSTICK_CNTFG)
     SysTick->CTLR = 0;
     SysTick->CNT = 0;
-    SysTick->CNTFG = 0;
+    /* 青稞 V3A（CH569/CH573）CNTFG bit1 为 CNTIF（RW0），bit0 为 SWIE，仅清 bit1。 */
+    SysTick->CNTFG &= ~(1u << 1);
+    SysTick->CMP = WCH_TIMER_HZ / TX_TIMER_TICKS_PER_SECOND - 1u;
     PFIC->IPRR[bank] = mask;
-    if (SysTick_Config(WCH_TIMER_HZ / TX_TIMER_TICKS_PER_SECOND))
-        wch_panic(0x11);
+    PFIC->IENR[bank] = mask;
+    SysTick->CTLR = SysTick_CTRL_RELOAD_Msk | SysTick_CTRL_CLKSOURCE_Msk |
+                    SysTick_CTRL_TICKINT_Msk | SysTick_CTRL_ENABLE_Msk;
+#elif defined(WCH_SYSTICK_SR)
+    SysTick->CTLR = 0;
+    SysTick->SR = 0;
+    SysTick->CNT = 0;
+    SysTick->CMP = WCH_TIMER_HZ / TX_TIMER_TICKS_PER_SECOND - 1u;
+    PFIC->IPRR[bank] = mask;
+    PFIC->IENR[bank] = mask;
+    /* bit3=STRE(自动重装), bit2=STCLK(HCLK), bit1=STIE(开中断), bit0=STE(使能计数) */
+    SysTick->CTLR = 0x0Fu;
+#else
+#error "Unknown SysTick variant"
+#endif
 #elif defined(WCH_BUS_TMR)
     WCH_INTER_EN = 0;
     WCH_CTRL_MOD = RB_TMR_ALL_CLEAR;
@@ -91,9 +136,33 @@ void wch_tick_init(void)
 void wch_tick_isr(void)
 {
 #if defined(WCH_SYSTICK)
-    if (!(SysTick->CNTFG & 1u))
+#if defined(WCH_SYSTICK_V103)
+    const uint32_t cmp = WCH_TIMER_HZ / (8u * TX_TIMER_TICKS_PER_SECOND) - 1u;
+    const uint32_t cntl = (uint32_t)SysTick->CNTL0 | ((uint32_t)SysTick->CNTL1 << 8) |
+                          ((uint32_t)SysTick->CNTL2 << 16) | ((uint32_t)SysTick->CNTL3 << 24);
+    const uint32_t cnth = (uint32_t)SysTick->CNTH0 | ((uint32_t)SysTick->CNTH1 << 8) |
+                          ((uint32_t)SysTick->CNTH2 << 16) | ((uint32_t)SysTick->CNTH3 << 24);
+    if (!cnth && cntl < cmp)
         return;
-    SysTick->CNTFG = 0;
+    SysTick->CTLR = 0;
+    SysTick->CNTL0 = 0;
+    SysTick->CNTL1 = 0;
+    SysTick->CNTL2 = 0;
+    SysTick->CNTL3 = 0;
+    SysTick->CNTH0 = 0;
+    SysTick->CNTH1 = 0;
+    SysTick->CNTH2 = 0;
+    SysTick->CNTH3 = 0;
+    SysTick->CTLR = 1u;
+#elif defined(WCH_SYSTICK_CNTFG)
+    if (!(SysTick->CNTFG & (1u << 1)))
+        return;
+    SysTick->CNTFG &= ~(1u << 1);
+#elif defined(WCH_SYSTICK_SR)
+    if (!(SysTick->SR & 1u))
+        return;
+    SysTick->SR = 0;
+#endif
 #elif defined(WCH_BUS_TMR)
     if (!(WCH_INT_FLAG & RB_TMR_IF_CYC_END))
         return;

@@ -10,6 +10,8 @@ DEVICES = json.loads(TABLE.read_bytes())["devices"]
 FLOAT_CORES = {"V3F", "V4F"}
 WIRELESS = {"CH572", "CH573", "CH581", "CH583", "CH585", "CH587", "CH592", "CH595"}
 RAM_VECTOR = WIRELESS - {"CH595"}
+# SysTick 时基统一使用 255，避免与 CH5xx 的 TMR0（编号 0）冲突。
+SYSTICK_ID = 255
 
 
 def abi(board, integer):
@@ -36,11 +38,11 @@ def memory(board):
 
 
 def routes(board):
-    """@brief 返回定时器编号到 (IRQ、处理函数前缀) 的映射。小封装只开放已核对的通道。"""
+    """@brief 返回时基编号到 (IRQ、处理函数前缀) 的映射。全系列开放 SysTick，并保留已核对的硬件定时器。"""
     hw = DEVICES[board.sdk]
+    mapping = {SYSTICK_ID: (12, "SysTick")}
     if board.name == "ch571k":
-        return {0: (12, "SysTick")}
-    mapping = {}
+        return mapping
     for key, irq in hw["timers"].items():
         number = int(key)
         # CH32V307DS0 表 1-1-1。V303 的 128 KiB 版只有 TIM1 和 TIM2～4。
@@ -65,10 +67,27 @@ def routes(board):
 
 
 def default_timer(board):
-    """@brief 同一份 V30x 启动表涵盖不同容量。没有基础定时器时改用 TIM2。"""
-    if board.name in {"ch32v303cbt6", "ch32v303rbt6"}:
-        return 2
-    return DEVICES[board.sdk]["default"]
+    """@brief 单核默认使用内核 SysTick 作为 RTOS 时基，释放全部硬件 TIM/TMR。"""
+    _ = board
+    return SYSTICK_ID
+
+
+def parse_timer(board, value):
+    """@brief 解析 WCH_TIM（auto、systick、255 或硬件定时器编号）并校验该型号是否支持。"""
+    modes = routes(board)
+    text = str(value).strip().lower()
+    if text == "auto":
+        return default_timer(board)
+    if text == "systick":
+        return SYSTICK_ID
+    try:
+        choose = int(text)
+    except ValueError:
+        choose = -1
+    hw_timers = sorted(k for k in modes if k != SYSTICK_ID)
+    hint = f"systick 或 {hw_timers}" if hw_timers else "systick"
+    require(choose in modes and str(choose) == text, f"{board.name} 只支持 WCH_TIM={hint}")
+    return choose
 
 
 def handler(stem):

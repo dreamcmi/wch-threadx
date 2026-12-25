@@ -12,7 +12,8 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from target import ROOT, select, require
-from single.device import DEVICES, WIRELESS, abi, default_timer, memory, routes, startup, vector, handler
+from single.device import (DEVICES, SYSTICK_ID, WIRELESS, abi, memory, parse_timer, routes,
+                           startup, vector, handler)
 
 
 def one(text, pattern, replacement):
@@ -107,19 +108,39 @@ def system_source(text, hw):
 def timer_header(board, hw, number):
     """@brief C 和汇编共用定时器、IRQ 和实例名。编译器直接覆盖宏时也检查合法性。"""
     modes = routes(board)
-    choose = default_timer(board) if number == "auto" else int(number)
-    require(choose in modes and (number == "auto" or str(choose) == number),
-            f"{board.name} 只支持 WCH_TIM={list(modes)}")
-    config = ["/** SPDX-License-Identifier: Apache-2.0", " * @file wch_device.h",
-              " * @brief 由芯片清单生成的时钟和向量配置。", " */", "#pragma once",
-              f'#define WCH_CHIP_HEADER "{hw["header"]}.h"', f'#define WCH_SDK_{board.sdk} 1',
-              f'#define WCH_BUS_{hw["bus"]} 1', f'#define WCH_TIMER_HZ {hw["mhz"] * 1000000}u',
-              f'#define WCH_CLOCK_SOURCE {hw["clock"]}', '#ifndef WCH_TIM', f'#define WCH_TIM {choose}', '#endif']
+    choose = parse_timer(board, number)
+    config = [
+        "/** SPDX-License-Identifier: Apache-2.0",
+        " * @file wch_device.h",
+        " * @brief 由芯片清单生成的时钟和向量配置。",
+        " * @details WCH_TIM 默认为 WCH_TIM_SYSTICK（255），即使用内核 SysTick 作为 RTOS 时基；",
+        " *          也可在 CMake 通过 -DWCH_TIM=<硬件定时器编号> 切回 TIM/TMR。",
+        " * @warning 使用 SysTick 作为 RTOS 时基时，严禁在内核启动后调用原厂 SDK 的 SysTick 延时函数",
+        " *          （Delay_Init / Delay_Us / Delay_Ms，CH569 另含 mDelayuS / mDelaymS），",
+        " *          否则会改写 SysTick 寄存器导致 RTOS 节拍停振或异常；任务内延时请使用 tx_thread_sleep()。",
+        " */",
+        "#pragma once",
+        f'#define WCH_CHIP_HEADER "{hw["header"]}.h"',
+        f'#define WCH_SDK_{board.sdk} 1',
+        f'#define WCH_BUS_{hw["bus"]} 1',
+        f'#define WCH_TIMER_HZ {hw["mhz"] * 1000000}u',
+        f'#define WCH_CLOCK_SOURCE {hw["clock"]}',
+        f'#define WCH_TIM_SYSTICK {SYSTICK_ID}',
+        '#ifndef WCH_TIM',
+        f'#define WCH_TIM {choose}',
+        '#endif',
+    ]
     for i, (n, (irq, stem)) in enumerate(modes.items()):
         config.extend([f"#{'elif' if i else 'if'} WCH_TIM == {n}", f"#define WCH_IRQ_NUMBER {irq}",
                        f"#define WCH_IRQ_NAME {stem}_IRQn", f"#define WCH_IRQ_HANDLER {handler(stem)}"])
         if stem == "SysTick":
             config.append("#define WCH_SYSTICK 1")
+            if board.sdk == "V103":
+                config.append("#define WCH_SYSTICK_V103 1")
+            elif board.sdk in {"CH569", "CH573"}:
+                config.append("#define WCH_SYSTICK_CNTFG 1")
+            else:
+                config.append("#define WCH_SYSTICK_SR 1")
         elif hw["bus"] == "TMR":
             timer = "TMR" if board.sdk == "CH572" else f"TMR{n}"
             for bits, suffix in [(8, "CTRL_MOD"), (8, "INTER_EN"), (8, "INT_FLAG"), (32, "CNT_END")]:

@@ -7,7 +7,7 @@ import struct
 
 from elf_image import ElfImage
 from target import require
-from .device import abi, default_timer, DEVICES, RAM_VECTOR, memory, routes, vector, handler
+from .device import abi, DEVICES, RAM_VECTOR, memory, parse_timer, routes, vector, handler
 
 
 def jump(pc, word):
@@ -118,7 +118,7 @@ class Image(ElfImage):
         self.check_regions()
         hw = DEVICES[board.sdk]
         expected = self.config["WCH_TIM"]
-        require(self.timer == (default_timer(board) if expected == "auto" else int(expected)), "定时器与缓存不一致")
+        require(self.timer == parse_timer(board, expected), "定时器与缓存不一致")
         irq, stem = routes(board)[self.timer]
         require((self.irq, self.clock, self.hz) == (irq, hw["mhz"] * 1000000, 1000), "节拍参数错误")
         for index, symbol in [(2, "NMI_Handler"), (3, "HardFault_Handler"), (irq, handler(stem))]:
