@@ -13,35 +13,22 @@
 #endif
 #include "frame.h"
 
-/** @brief M 态的 mscratch 为零，U 态的 mscratch 保存本线程的可信栈顶。
- *  @details 交换前绝不往 sp 写数据。U 的 sp 只作为数值放入内核栈的扩展槽。
- */
-.macro wch_push_frame fatal
+#ifdef WCH_USER_MODE
+#include "user_irq.h"
+#else
+/** @brief 纯 M 态下直接在当前线程栈上留出完整帧。先保存 t0，再用它传递回调地址。 */
+/* clang-format off */
+.macro wch_push_frame
     csrci mstatus, 8
-#ifdef WCH_USER_MODE
-    csrrw sp, mscratch, sp
-    beqz sp, .Lmachine\@
     addi sp, sp, -WCH_FRAME_SIZE
     sw t0, WCH_T0(sp)
-    csrrw t0, mscratch, zero
-    sw t0, WCH_FRAME_SIZE(sp)
-    j .Lready\@
-.Lmachine\@:
-    .ifnb \fatal
-    /* 内核异常可能就是栈损坏，只允许跳到独立故障栈。 */
-    j \fatal
-    .endif
-    csrrw sp, mscratch, zero
-#endif
-    addi sp, sp, -WCH_FRAME_SIZE
-    sw t0, WCH_T0(sp)
-#ifdef WCH_USER_MODE
-.Lready\@:
-#endif
 .endm
+/* clang-format on */
+#endif
 
 /** @brief 覆盖启动表的弱向量，先保护 t0，再用它传递回调地址。
  *  @details 测量时可传入计数器绝对地址或采样符号，二者均读取低 16 位。 */
+/* clang-format off */
 .macro WCH_THREADX_IRQ vector, callback, counter=0, sample
     .pushsection .text.\vector,"ax",@progbits
     .align 2
@@ -73,4 +60,5 @@
     .size \vector, .-\vector
     .popsection
     .endm
+/* clang-format on */
 #endif

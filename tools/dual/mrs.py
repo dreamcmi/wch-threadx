@@ -65,7 +65,7 @@ def export(directory, folder, commands, target, mode, board):
               "Startup": EVT / "SRC/Startup", "Driver": EVT / "SRC/Peripheral/src",
               "System": EXAMPLE / core / "User", "Board": ROOT / "boards" / board.series,
               "SoC": ROOT / "soc" / board.series, "Kernel": TX / "common/src",
-              "RV32": TX / "ports/risc-v32/gnu/src", "Port": ROOT / "ports/threadx" / board.port,
+              "RV32": TX / "ports/risc-v32/gnu/src", "Port": board.port_dir, "Context": board.arch_dir,
               "Example": ROOT / "examples" / board.series, "Tests": ROOT / "tests" / board.series,
               "Profile": ROOT / "tests" / board.series / "profile"}
     startup = directory / (target + "_startup.S")
@@ -83,7 +83,8 @@ def export(directory, folder, commands, target, mode, board):
         raise ValueError(sources - selected)
     basic["linkedFolders"] = linked
     config["excludeResources"] = excluded
-    includes = [ROOT / "configs" / board.series, groups["Port"], TX / "common/inc", TX / "ports/risc-v32/common",
+    includes = [ROOT / "configs" / board.series, groups["Context"], groups["Port"],
+                TX / "common/inc", TX / "ports/risc-v32/common",
                 groups["SoC"], groups["System"], groups["Core"], groups["Debug"], EVT / "SRC/Peripheral/inc"]
     if "WCH_PROFILE" in keys:
         includes.extend((groups["Tests"], groups["Profile"]))
@@ -114,7 +115,7 @@ def generate(directory, board):
     """@brief 分开生成三个模式的工程，避免一个核误用另外一种模式的宏或链接脚本。"""
     commands = json.loads((directory / "compile_commands.json").read_text(encoding="utf8"))
     sources = {Path(c["file"]) for c in commands}
-    if not {ROOT / "ports/threadx" / board.port / "context.S", ROOT / "boards" / board.series / "boot.c"} <= sources:
+    if not {board.arch_dir / "context.S", ROOT / "boards" / board.series / "boot.c"} <= sources:
         raise ValueError("旧清单仍使用原目录，请重新配置并构建后再导出")
     template = (EXAMPLE / "GPIO_Toggle.wvsln").read_text(encoding="utf-8-sig")
     groups = (("V3Only", MODES["v3f"]), ("V5Only", ("v5f_boot", *MODES["v5f"])), ("AMP", MODES["amp"]))

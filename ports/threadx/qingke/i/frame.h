@@ -1,22 +1,29 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
  * @file frame.h
- * @brief 线程栈帧布局，C 和汇编共享字节偏移。x0 槽为返回地址，x2 槽为 mstatus。
+ * @brief 青稞 RV32I 的整数与单精度栈帧。C 和汇编共用字节偏移。
  */
-#ifndef WCH_FRAME_H
-#define WCH_FRAME_H
+#ifndef WCH_FRAME_I_H
+#define WCH_FRAME_I_H
 /* @brief C、切换汇编以及独立外设向量都必须通过同一份 ABI 检查。 */
-#if __riscv_xlen != 32 || defined(__riscv_32e) || defined(__riscv_vector)
+#if __riscv_xlen != 32 || defined(__riscv_32e) || defined(__riscv_abi_rve) ||                      \
+    defined(__riscv_vector)
 #error "This frame requires RV32 without E or vector state"
 #endif
 #ifdef WCH_INTEGER_ONLY
 #if !defined(__riscv_float_abi_soft) || defined(__riscv_flen)
-#error "QingKe integer port requires rv32imac / ilp32 without hardware FP"
+#error "QingKe integer port requires rv32imac or rv32imc / ilp32 without hardware FP"
+#endif
+#ifdef __riscv_atomic
+#define WCH_PORT_ISA "RV32IMAC"
+#else
+#define WCH_PORT_ISA "RV32IMC"
 #endif
 /* @brief 类型标记放在两种整数帧首部。主动帧复用 x7 及之后的空间密排 s0..s11。 */
 #define WCH_CALL_FRAME 0
 #define WCH_INT_BASE 4
 #define WCH_CALL_S0 32
+#define WCH_SAVED_S_COUNT 12
 #define WCH_ISR 132
 #define WCH_VECTOR_TIME 136
 #define WCH_FRAME_SIZE 144
@@ -25,6 +32,7 @@
 #if !defined(__riscv_float_abi_single) || __riscv_flen != 32
 #error "QingKe F port requires rv32imafc / ilp32f"
 #endif
+#define WCH_PORT_ISA "RV32F"
 #define WCH_INT_BASE 0
 #define WCH_FP 128
 #define WCH_FCSR 256

@@ -1,7 +1,7 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
  * @file user.c
- * @brief 青稞 U 线程的入口、静态地址检查和 M 态系统调用分发。
+ * @brief 青稞 RV32I 用户线程的入口、静态地址检查和 M 态系统调用分发。
  */
 #include "wch_user.h"
 #include "frame.h"

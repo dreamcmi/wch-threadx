@@ -19,7 +19,8 @@
 _Static_assert(sizeof(wch_frame) == WCH_FRAME_SIZE, "frame size");
 _Static_assert((WCH_FRAME_SIZE | WCH_CALL_SIZE) % 16 == 0, "stack alignment");
 #ifdef WCH_INTEGER_ONLY
-_Static_assert(WCH_CALL_S0 + 12 * 4 <= WCH_CALL_SIZE, "saved integer registers");
+_Static_assert(WCH_CALL_S0 + WCH_SAVED_S_COUNT * sizeof(uint32_t) <= WCH_CALL_SIZE,
+               "saved integer registers");
 #else
 _Static_assert(offsetof(wch_frame, fcsr) == WCH_FCSR, "fcsr offset");
 _Static_assert(offsetof(wch_frame, f) == WCH_FP, "f0 offset");
@@ -31,8 +32,16 @@ _Static_assert(offsetof(wch_frame, x[0]) == WCH_EPC, "mepc offset");
 _Static_assert(offsetof(wch_frame, x[5]) == WCH_T0, "t0 offset");
 _Static_assert(offsetof(wch_frame, x[2]) == WCH_STATUS, "mstatus offset");
 
-static _Alignas(16) uint32_t irq_stack[1024];
-static _Alignas(16) uint32_t idle_stack[256];
+#ifndef WCH_IRQ_STACK_BYTES
+#define WCH_IRQ_STACK_BYTES 4096
+#endif
+#ifndef WCH_IDLE_STACK_BYTES
+#define WCH_IDLE_STACK_BYTES 1024
+#endif
+_Static_assert((WCH_IRQ_STACK_BYTES | WCH_IDLE_STACK_BYTES) % 16 == 0, "stack alignment");
+_Static_assert(WCH_IDLE_STACK_BYTES >= WCH_FRAME_SIZE + 16, "idle stack too small");
+static _Alignas(16) uint32_t irq_stack[WCH_IRQ_STACK_BYTES / 4];
+static _Alignas(16) uint32_t idle_stack[WCH_IDLE_STACK_BYTES / 4];
 static wch_frame *idle_frame;
 /** @brief 中断返回时确实更换了当前线程的次数，排除空闲唤醒。 */
 volatile uint32_t wch_irq_preemptions;
@@ -89,12 +98,12 @@ void _tx_initialize_low_level(void)
 {
     __asm__ volatile("csrci mstatus, 8" ::: "memory");
     memset(irq_stack, 0xA5, sizeof(irq_stack));
-    _tx_thread_system_stack_ptr = irq_stack + 1024;
+    _tx_thread_system_stack_ptr = irq_stack + WCH_IRQ_STACK_BYTES / 4;
     _tx_initialize_unused_memory = __tx_free_memory_start;
 #ifdef WCH_PROFILE
     memset(idle_stack, 0xA5, sizeof(idle_stack));
 #endif
-    idle_frame = initial_frame((uintptr_t)(idle_stack + 256), idle);
+    idle_frame = initial_frame((uintptr_t)(idle_stack + WCH_IDLE_STACK_BYTES / 4), idle);
 #ifdef WCH_USER_MODE
     wch_user_setup();
 #endif

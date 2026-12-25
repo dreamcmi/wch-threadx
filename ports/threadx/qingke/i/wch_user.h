@@ -1,7 +1,7 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
  * @file wch_user.h
- * @brief 青稞静态用户线程与系统调用接口。每个句柄只授权一项操作。
+ * @brief 青稞 RV32I 静态用户线程与系统调用接口。每个句柄只授权一项操作。
  */
 #ifndef WCH_USER_H
 #define WCH_USER_H

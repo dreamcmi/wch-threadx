@@ -1,7 +1,7 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
  * @file tx_port.h
- * @brief 青稞 RV32 整数与单精度端口。沿用 ThreadX 6.5.2.202603b 的公共类型与临界区接口。
+ * @brief 青稞 RV32I 和 RV32E 共用的 ThreadX 类型、版本和临界区接口。
  */
 #ifndef TX_PORT_H
 #define TX_PORT_H
@@ -26,11 +26,7 @@
 
 #ifndef __ASSEMBLER__
 #ifdef TX_THREAD_INIT
-#ifdef WCH_INTEGER_ONLY
-CHAR _tx_version_id[] = "Eclipse ThreadX 6.5.2.202603b - WCH QingKe RV32IMAC/GNU";
-#else
-CHAR _tx_version_id[] = "Eclipse ThreadX 6.5.2.202603b - WCH QingKe RV32F/GNU";
-#endif
+CHAR _tx_version_id[] = "Eclipse ThreadX 6.5.2.202603b - WCH QingKe " WCH_PORT_ISA "/GNU";
 #else
 extern CHAR _tx_version_id[];
 #endif

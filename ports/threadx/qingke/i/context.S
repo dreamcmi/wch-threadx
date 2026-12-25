@@ -1,7 +1,7 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
  * @file context.S
- * @brief RV32IMAC 和 RV32IMAFC 上下文保存、恢复和调度入口。
+ * @brief 青稞 RV32I 的上下文切换。整数版使用 32 个通用寄存器，单精度版另存浮点现场。
  * @details 异步中断保留目标指令集的全部线程现场。主动调用按 ABI 裁剪。
  *          调用 C 前切换到系统栈，所有路径保持栈 16 字节对齐。
  */
