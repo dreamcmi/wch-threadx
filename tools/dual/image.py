@@ -6,7 +6,7 @@ import re
 
 from elf_image import ElfImage
 from target import from_build, require
-from .layout import IMAGES, IRQS, KERNELS, LOCK, MODES
+from .layout import IMAGES, IRQS, KERNELS, LOCK, MODES, SYSTICK_HANDLERS, SYSTICK_ID, SYSTICK_IRQS
 
 API_FIELDS = ("interrupts", "received", "redirects", "rounds", "inherited", "aborted",
               "timeouts", "callbacks", "isr_rejections", "line", "actual", "expected")
@@ -43,14 +43,17 @@ class Image(ElfImage):
         timers = dict(pairs)
         self.timers = (int(timers["V3F"]), int(timers["V5F"]))
         self.tim = self.timers[self.core]
-        require(self.tim in IRQS and timers["V3F"] != timers["V5F"], timers)
+        self.systick = self.tim == SYSTICK_ID
+        require(self.systick or self.tim in IRQS, timers)
+        require(self.timers[0] == SYSTICK_ID or self.timers[0] != self.timers[1], timers)
         extra = set(re.findall(r"-DWCH_TEST_(V[35]F)_TIM=(\d+)", cache))
         self.test_timers = ()
         if "-DWCH_API_TESTS" in cache:
             require(len(extra) == 2, "inconsistent API test timers")
             self.test_timers = tuple(int(dict(extra)[core]) for core in ("V3F", "V5F"))
-            used = set(self.timers + self.test_timers)
-            require(len(used) == 4 and used <= IRQS.keys(), used)
+            hw_ticks = tuple(t for t in self.timers if t != SYSTICK_ID)
+            used = set(hw_ticks + self.test_timers)
+            require(len(used) == len(hw_ticks) + len(self.test_timers) and used <= IRQS.keys(), used)
         self.probe = self.test_timers[self.core] if self.test_timers and not self.boot else None
         self.profile = bool(re.search(r"-DWCH_PROFILE\b", cache)) and not self.boot
         self.trace_pc = "-DWCH_PROFILE_PC" in cache and not self.boot
@@ -209,7 +212,13 @@ class Image(ElfImage):
             require("api_timer_isr" in self.strong and
                     (self.user_bench or "api_test_init" in self.strong), "API tests")
         if not self.boot:
-            vectors.update({14: "SW_Handler", IRQS[self.tim]: f"TIM{self.tim}_IRQHandler"})
+            if self.systick:
+                tick_irq = SYSTICK_IRQS[self.core]
+                tick_handler = SYSTICK_HANDLERS[self.core]
+            else:
+                tick_irq = IRQS[self.tim]
+                tick_handler = f"TIM{self.tim}_IRQHandler"
+            vectors.update({14: "SW_Handler", tick_irq: tick_handler})
             require(("_tx_timer_interrupt" in self.sym) != self.compact_tick, "tick implementation")
             for symbol in ("_tx_thread_system_return", "_tx_thread_stack_build", "wch_tick_isr",
                            "_tx_timer_expiration_process", "_tx_thread_time_slice",
@@ -241,7 +250,14 @@ class Image(ElfImage):
         for n in IRQS:
             handler = f"TIM{n}_IRQHandler"
             require((handler in self.strong) == (not self.boot and n in (self.tim, self.probe)), handler)
+        for idx, handler in enumerate(SYSTICK_HANDLERS):
+            require((handler in self.strong) == (not self.boot and self.systick and idx == self.core), handler)
         for index, handler in vectors.items():
             require(handler in self.strong and self.vector(index) == self.sym[handler], handler)
-        label = "boot" if self.boot else f"TIM{self.tim} IRQ{IRQS[self.tim]}"
-        print(f"{self.name:10s} {label:12s} Flash={self.flash:#07x} bytes={len(self.binary)} OK")
+        if self.boot:
+            label = "boot"
+        elif self.systick:
+            label = f"SysTick{self.core} IRQ{SYSTICK_IRQS[self.core]}"
+        else:
+            label = f"TIM{self.tim} IRQ{IRQS[self.tim]}"
+        print(f"{self.name:10s} {label:14s} Flash={self.flash:#07x} bytes={len(self.binary)} OK")

@@ -128,21 +128,25 @@ void wch_log(const char *event, uint32_t value)
 #endif
 #endif
 
-/** @brief 在 V3F 一次性分配所有启用的定时器，避免双核同时读改写 HB1 时钟。 */
+/** @brief 在 V3F 一次性分配所有启用的硬件定时器，避免双核同时读改写 HB1 时钟。 */
 #ifdef Core_V3F
 static void route_timers(void)
 {
 #if Run_Core != Run_Core_V5F
+#if WCH_V3F_TIM != WCH_TIM_SYSTICK
     RCC_HB1PeriphClockCmd(WCH_TIM_CLOCK(WCH_V3F_TIM), ENABLE);
     NVIC_SetAllocateIRQ(WCH_TIM_IRQ(WCH_V3F_TIM), Core_ID_V3F);
+#endif
 #ifdef WCH_API_TESTS
     RCC_HB1PeriphClockCmd(WCH_TIM_CLOCK(WCH_TEST_V3F_TIM), ENABLE);
     NVIC_SetAllocateIRQ(WCH_TIM_IRQ(WCH_TEST_V3F_TIM), Core_ID_V3F);
 #endif
 #endif
 #if Run_Core != Run_Core_V3F
+#if WCH_V5F_TIM != WCH_TIM_SYSTICK
     RCC_HB1PeriphClockCmd(WCH_TIM_CLOCK(WCH_V5F_TIM), ENABLE);
     NVIC_SetAllocateIRQ(WCH_TIM_IRQ(WCH_V5F_TIM), Core_ID_V5F);
+#endif
 #ifdef WCH_API_TESTS
     RCC_HB1PeriphClockCmd(WCH_TIM_CLOCK(WCH_TEST_V5F_TIM), ENABLE);
     NVIC_SetAllocateIRQ(WCH_TIM_IRQ(WCH_TEST_V5F_TIM), Core_ID_V5F);
@@ -200,7 +204,11 @@ int main(void)
 #ifdef WCH_PROFILE
     profile_init();
 #endif
+#if defined(WCH_TICK_SYSTICK)
+    wch_log("tick SysTick", WCH_SYSTICK_ID);
+#else
     wch_log("tick TIM", WCH_TICK_TIM);
+#endif
     tx_kernel_enter();
     wch_panic(0x12);
 #endif
