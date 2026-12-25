@@ -39,7 +39,7 @@
 | 开发板 | 内核 / 端口 | 实测覆盖 | 配置与轮次 | 结果 |
 | --- | --- | --- | --- | --- |
 | `CH32H417QEU6` | V3F+V5F / `i` | V3F / V5F / 双核 AMP、M/U + PMP + 快速 ECALL | 6 组预设 + 稳定性与故障回归 | **PASS** |
-| `CH32V307VCT6` | V4F / `i` | 整数 + FPU、SysTick + TIM6 / TIM7 / TIM2 | 10 组 × 24 轮（249,210 拍） | **PASS (100%)** |
+| `CH32V307VCT6` | V4F / `i` | 整数 + FPU、SysTick + TIM6/7/2、M/U + PMP + 快速 ECALL | 15 组 × 32 轮（含 5 组 M/U+PMP 故障与双栈回归） | **PASS (100%)** |
 | `CH32V317WCU6` | V4F / `i` | 整数 + FPU、TIM2～TIM7 全通道 | 6 组 × 22 轮（519,898 拍） | **PASS (100%)** |
 | `CH32V003F4P6` | V2A / `e` | RV32E、2 KiB RAM、TIM2 / TIM1_UP | 5 组 × 20 轮（519,635 拍） | **PASS (100%)** |
 | `CH32X035G8U6` | V4C / `i` | 整数、TIM3 / TIM2_UP | 5 组 × 20 轮（517,753 拍） | **PASS (100%)** |
@@ -77,7 +77,7 @@ python tools/check.py $out --target $chip
 python tools/flash.py $out single --plan
 ```
 
-确认覆盖板上固件后，将 `--plan` 换为 `--flash` 即可经 WCH-Link 烧录并回读校验；也可执行 `python tools/mrs.py $out` 导出 MRS3 工程。更多配置与调试方法见[单核示例](examples/single/README.md)与[单核说明](docs/single.md)。
+确认覆盖板上固件后，将 `--plan` 换为 `--flash` 即可经 WCH-Link 烧录并回读校验；也可执行 `python tools/mrs.py $out` 导出 MRS3 工程。单核默认关闭 M/U 与 PMP；在支持 U 态和 PMP 的单核芯片上可改用 `single-user` 预设（或传 `-DWCH_USER_MODE=ON -DWCH_PMP=ON`，无硬件 PMP 的 V4B/V3B 传 `-DWCH_PMP=OFF`），详见[单核示例](examples/single/README.md)、[单核说明](docs/single.md)与 [M/U 与 PMP 指南](docs/user-mode.md)。
 
 ### 双核示例
 

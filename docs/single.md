@@ -57,7 +57,7 @@ V3A 用跳转向量，其他单核目标用地址表。CH571、CH573 的跳转�
 | V3A、V3V、V4A、V4B、V4C、V4J | `rv32imac / ilp32` | 只保存整数现场，V3V 不启用向量 |
 | V3F、V4F | `rv32imac / ilp32` | 可用 `-DWCH_INTEGER_ONLY=OFF` 切成 `rv32imafc / ilp32f`，中断同时保存浮点寄存器和 FCSR |
 
-新单核目标默认纯 M 态、整数 ABI。应用、端口、ThreadX 和参与链接的库必须使用兼容的指令集和调用约定。纯整数镜像里也不能在手写汇编或 ISR 偷用 FPU。需要 M/U、PMP 或 AMP 时，目前只在 [H417 系列](porting.md) 上开启。
+新单核目标默认纯 M 态、整数 ABI（`WCH_USER_MODE=OFF`、`WCH_PMP=OFF`）。支持 U 态的青稞 RV32I 内核（`V4F`、`V4C`、`V4A`、`V4B`、`V3B`、`V3C`、`V3F`、`V3V`）可按需开启 `-DWCH_USER_MODE=ON`，其中具备 4 区域硬件 PMP 的型号（除 `V4B`、`V3B`）可同时开启 `-DWCH_PMP=ON`；`CH564`（`V4J`）暂标记 TBD，`V2A`/`V2C`/`V3A` 硬件仅支持 M 态。详细布局、核级支持表与真机结论见 [M/U 与 PMP 速查](user-mode.md)。应用、端口、ThreadX 和参与链接的库必须使用兼容的指令集和调用约定。纯整数镜像里也不能在手写汇编或 ISR 偷用 FPU。
 
 `WCH_FAST_SWITCH` 默认开。线程主动让出时可按调用约定使用短帧，中断随时可能落在一条普通指令后，必须保留完整现场。恢复时看目标线程的帧类型。用 `-DWCH_FAST_SWITCH=OFF` 可以将两条路径都切到完整帧。
 

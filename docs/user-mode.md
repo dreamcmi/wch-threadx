@@ -1,22 +1,45 @@
 <!-- SPDX-License-Identifier: Apache-2.0
      @file user-mode.md
-     @brief CH32H417 的用户线程接口、授权、栈和 PMP 范围速查。 -->
+     @brief 双核与单核青稞的用户线程接口、授权、栈、核级能力矩阵和 PMP 范围速查。 -->
 
-# H417 的 M/U 接口速查
+# 青稞 M/U 与 PMP 接口速查
 
-默认固件里所有线程都在 M 态。开启混合运行后，ThreadX、驱动、定时器回调和中断仍在 M 态。应用可以逐个选择哪些线程进入 U 态。线程优先级、时间片和阻塞规则仍由 ThreadX 管理。
+默认固件里所有线程都在 M 态（`WCH_USER_MODE=OFF`、`WCH_PMP=OFF`）。开启混合运行后，ThreadX、驱动、定时器回调和中断仍在 M 态。应用可以逐个选择哪些线程进入 U 态。线程优先级、时间片和阻塞规则仍由 ThreadX 管理。
 
-要看完整代码和换栈过程，跟着 [M/U 移植教程](user-mode-porting.md) 走一遍。写应用时，先看下面的创建参数和[可用服务](#用户线程可以调用哪些服务)。
+要看完整代码和换栈过程，跟着 [M/U 移植教程](user-mode-porting.md) 走一遍。写应用时，先看下面的核级支持范围、创建参数和[可用服务](#用户线程可以调用哪些服务)。
 
 ## 构建开关
 
-[dual-user](../examples/dual/README.md#把计数线程切到-u-态) 预设让计数线程在 U 态运行，定时器和打印线程留在 M 态。只启用 `WCH_USER_MODE` 时可以调试换栈，硬件内存隔离还需要 `WCH_PMP`。
+[dual-user](../examples/dual/README.md#把计数线程切到-u-态) 与 [single-user](../examples/single/README.md) 预设分别用于双核和单核的 M/U + PMP 示例。只启用 `WCH_USER_MODE` 时可以调试换栈，硬件内存隔离还需要 `WCH_PMP`。
 
 | CMake 选项 | 默认 | 打开后的作用 |
 | --- | --- | --- |
-| `WCH_USER_MODE` | OFF | 编入用户线程、双栈切换、ECALL 和故障处理 |
+| `WCH_USER_MODE` | OFF | 编入用户线程、双栈切换、ECALL 和用户故障处理 |
 | `WCH_PMP` | OFF | 给 U 态划定能读、写、执行的物理地址范围。必须先开 `WCH_USER_MODE` |
 | `WCH_FAST_ECALL` | ON | 只在混合态生效。允许中断打断部分寄存器的保存和恢复。关掉后使用原来的完整路径 |
+| `WCH_USER_CODE_SIZE` | `auto` | 单核专用：Flash 中 U 代码区字节数（`auto` 或 2 的幂，默认 4 KiB，32 KiB Flash 为 2 KiB） |
+| `WCH_USER_DATA_SIZE` | `auto` | 单核专用：SRAM 中 U 数据区字节数（`auto` 或 2 的幂，开启 PMP 时按 RAM 分档 1/2/4/8 KiB） |
+
+## 各内核 M/U 与 PMP 支持矩阵
+
+| 内核 | 涵盖芯片 | M/U 切换 | 硬件 PMP | 实测 / 当前状态 |
+| --- | --- | --- | --- | --- |
+| **V3F + V5F（双核）** | CH32H415 / H416 / H417 | 支持 | 4 区域 | **已实板验证**（`CH32H417QEU6`） |
+| **V4F** | CH32V303 / V305 / V307 / V317 | 支持 | 4 区域 | **已实板验证**（`CH32V307VCT6`，整数 + 硬浮点 FPU） |
+| **V4C** | CH32L103 / M103 / V208 / X033 / X035 / CH591 / CH592 / CH643 | 支持 | 4 区域 | 离线编译与仿真通过，待实板核对 CSR 与 PMP |
+| **V4A** | CH582 / CH583 | 支持 | 4 区域 | 离线编译与仿真通过，待实板核对 CSR 与 PMP |
+| **V3C** | CH570 / CH572 / CH581 / CH584 / CH585 / CH586 / CH587 / CH595 / CH596 | 支持 | 4 区域 | 离线编译与仿真通过，待实板核对 CSR 与 PMP |
+| **V3F（单核）** | CH32X305 / X315 | 支持 | 4 区域 | 离线编译与仿真通过（含 FPU 与向量表 X 槽），待实板核对 |
+| **V3V** | CH32V407 / V467 | 支持 | 4 区域 | 离线编译与仿真通过，待实板核对 CSR 与 PMP |
+| **V4B** | CH32V203（除 CCT6） | 支持 | 无（硬件 0 区域，配置期拒绝 `WCH_PMP`） | 离线编译与仿真通过（含 10 KiB RAM） |
+| **V3B** | CH32M030 / V203CCT6 / V205 | 支持 | 无（硬件 0 区域，配置期拒绝 `WCH_PMP`） | 离线编译与仿真通过（含 12 KiB RAM） |
+| **V4J** | CH564 | **TBD** | **TBD** | 原厂启动锁占 `pmp0/1` 且异常符号非标，暂不开放 |
+| **V2A / V2C / V3A** | CH32V003 / V006 / V103 / CH569 / CH573 / CH641 等 | 不支持 | 无 | 硬件仅支持 M 态，配置期拒绝 |
+
+> [!NOTE]
+> **单核与双核的硬件 CSR 差异**：
+> - 青稞 V4（经 `CH32V307VCT6` `V4F` 真机实测）：`0xBC0` bit 5 置 `1` 屏蔽 U 态 `0x800`（`gintenr`）中断映射（U 态读回 0 且无法通过 `0x800` 关断全局中断）；`0x804`（`INTSYSCR`）高 16 位为保留只读 0，硬件未提供 bit 31 锁定；U 态响应中断不经 PMP 检查向量表，Slot 2 关闭（`pmpcfg0 = 0x18001B1D`）。
+> - 单核 U 代码与常量统一放在 **Flash XIP**（`_etext` 之前，零 SRAM 占用），U 数据与用户栈放在 SRAM `.bss (NOLOAD)` 内；关闭 `WCH_PMP` 时不做 NAPOT 尺寸补齐以节省小 RAM 空间；≤12 KiB RAM 开启 `WCH_USER_MODE` 时自动启用 `TX_TIMER_PROCESS_IN_ISR`。
 
 ## 怎样加一个用户线程
 

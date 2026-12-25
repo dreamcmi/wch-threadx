@@ -6,6 +6,8 @@
 
 [app.c](app.c) 中的软件定时器每 100 ms 发送一次信号量。发送线程醒来后给序号加一，把结果写进队列。优先级更高的接收线程读取消息，更新 `example_count`，随后再次等待。2 KiB RAM 的芯片只建发送线程，直接更新计数，省掉队列和第二个线程。
 
+启用 `-DWCH_USER_MODE=ON`（或使用 `single-user` 预设，默认关闭）时，CMake 自动切换到独立的 [user_app.c](user_app.c)：定时器与接收线程留在 M 态，发送线程在 U 态经静态授权表和 `ecall` 发送计数，U 代码位于 Flash XIP，U 数据与栈位于 SRAM `.bss (NOLOAD)`；各内核对 M/U 与 PMP 的硬件支持见 [M/U 与 PMP 速查](../../docs/user-mode.md)。
+
 ## 构建一块板
 
 先按[根目录说明](../../README.md#先跑起来)准备工具。以下命令以 CH592X 为例。在 PowerShell 里修改第一行就能换到 `ch32v307rct6`、`ch583m`、`ch32v003f4p6` 等[已登记型号](../../manifests/targets.json)。
