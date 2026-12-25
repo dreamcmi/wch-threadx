@@ -12,9 +12,11 @@ python -m pip install -r tools/requirements.txt
 
 ## 脚本一览
 
-命令入口在本目录，[H4 双核代码](dual/README.md)放在 `dual/`。执行 `python tools/fetch.py --list-targets` 查看板型。`fetch.py` 和回归脚本可以显式传 `--target ch32h417qeu6`。校验、烧录和 MRS3 导出根据构建目录选板，传入 `--target` 时还会比对一次。
+命令入口在本目录，具体实现分成 [H4 双核](dual/README.md)和[单核](single/README.md)。执行 `python tools/fetch.py --list-targets` 查看板型。`fetch.py` 支持 `--target ch592x` 按需准备，`--all` 准备全部依赖。校验、烧录和 MRS3 导出根据构建目录选板，传入 `--target` 时还会比对一次。
 
 新构建一起核对 `wch-target.json`、`CMakeCache.txt` 和 `compile_commands.json` 里实际使用的板级源码。拆分前的工程没有前两处板型标记，工具会从编译清单中的板级文件、芯片路径和 EVT 版本判断。遇到冲突请另建空目录，别手改生成的清单。
+
+青稞端口调整目录后，旧镜像仍可离线校验。要继续开发，请按原预设重新运行 CMake 配置和构建，再执行 `python tools/mrs.py <构建目录>`。导出工程会同时保留公共代码和所选的 `i/` 或 `e/`，无需手工添加另一套头文件路径。
 
 | 文件 | 做什么的 |
 | --- | --- |
@@ -24,21 +26,24 @@ python -m pip install -r tools/requirements.txt
 | [requirements.txt](requirements.txt) | 锁定 `ninja`、`pyelftools`、`unicorn`、`pyserial` 的精确版本 |
 | [fetch.py](fetch.py) | 按 [versions.cmake](../manifests/versions.cmake) 从官网下载原厂 EVT 和 ThreadX 压缩包到 `.cache/`，校验 SHA-256 和 Git 提交号，再解压需要的文件到 `third_party/`（发现本地篡改过原厂文件会拒绝覆盖） |
 | [check.py](check.py) | 逐一核对本板的 ELF 和 BIN，全部通过后按布局生成组合镜像。传 `--check-only` 时只读核对已有的组合文件 |
-| [flash.py](flash.py) | `--plan` 只检查本地镜像和下载配置。连接 WCH-Link 后核对 `0x1FFFF704`，QEU6 仍须完整匹配 `0x4170051D`，其他封装见[型号表](dual/layout.py)。`--flash` 会擦写 Flash，写完后另起连接回读并复位 |
+| [flash.py](flash.py) | `--plan` 只读本地文件。其他模式会连接 WCH-Link，核对目标 ID 后校验并复位。`--flash` 会擦写 Flash，另起连接核对写入结果。单核运行模式为 `single`，H4 为 `v3f`、`v5f`、`amp` |
 | [mrs.py](mrs.py) | 读取构建目录里的 `compile_commands.json`，套用 EVT 的 `.wvproj` / `.wvsln` 模板，把本次编译真正用到的源码、头文件、宏定义和生成好的启动汇编/链接脚本打包导出成 MounRiver Studio 3 工程 |
 | [evt_flash.py](evt_flash.py) | 备用烧录通道：把 [evt_load.c](dual/README.md) 编成 V3F 驻 RAM 下载程序，连同待烧镜像一起载入 SRAM 跑原厂 Flash 驱动写入。平时不用它，只有显式传 `--flash` 和 `--log` 才会执行 |
 
 ## 如果 MRS3 没装在默认目录
 
-按本机实际安装位置设置这两个环境变量即可（PowerShell 示例）：
+按本机实际安装位置设置环境变量。`WCH_MRS_ROOT` 指向包含 `SDK` 的 WCH 目录，用于 CH564、CH581M 模板和单核器件信息。
 
 ```powershell
 $wch = 'C:\MounRiver\MounRiver_Studio3\resources\app\resources\win32\components\WCH'
+$env:WCH_MRS_ROOT = $wch
 $env:WCH_GCC_BIN = "$wch\Toolchain\RISC-V Embedded GCC12\bin"
 $env:WCH_OPENOCD_BIN = "$wch\OpenOCD\OpenOCD\bin"
 ```
 
 ## 导出 MounRiver Studio 3（MRS3）工程
+
+单核例程用 `python tools/mrs.py build/examples/ch592x-release`，工程在对应目录的 `mrs3/` 下，直接打开 `.wvproj`。导出器使用 CH32V006EVT-1.72 中可读的工程格式模板，初次使用时可能需要联网准备此包。型号、指令集、启动文件和源文件都来自真实目标。遇到本机器件库缺少精确料号的提示，先核实器件再调试。
 
 先按[根目录快速上手](../README.md#先跑起来)完成一次 CMake 构建（拿到 `compile_commands.json` 和生成好的启动/链接文件），再执行：
 

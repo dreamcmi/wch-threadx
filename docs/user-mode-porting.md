@@ -91,7 +91,7 @@ static void count_samples(ULONG unused)
 }
 ```
 
-改到 U 态后，需要补上授权表 `grants`、用户栈 `user_stack` 和配置结构体 `counter`。下面把 `app.c` 中的配置字段展开成了命名初始化，便于对照 [wch_user.h](../ports/threadx/qingke/wch_user.h) 查看；移植自己的工程时别忘了包含 `wch_user.h`。
+改到 U 态后，需要补上授权表 `grants`、用户栈 `user_stack` 和配置结构体 `counter`。下面把 `app.c` 中的配置字段展开成了命名初始化，便于对照 [wch_user.h](../ports/threadx/qingke/i/wch_user.h) 查看；移植自己的工程时别忘了包含 `wch_user.h`。
 
 ```c
 /** @brief 句柄编号只在当前线程的授权表内有效。 */
@@ -156,7 +156,7 @@ check(wch_user_thread_create(&producer, "counter", &counter,
 
 参照[青稞端口](../cmake/ports/qingke.cmake)和 [dual_image()](../cmake/dual/images.cmake) 配置。手工搭建 MRS 工程时，记得同时核对 C 文件、汇编和链接脚本。
 
-- 通用端口编入 [user.c](../ports/threadx/qingke/user.c)，让它与 [dispatch.c](../ports/threadx/qingke/dispatch.c)、[context.S](../ports/threadx/qingke/context.S) 一起定义 `WCH_USER_MODE`。
+- C 和预处理汇编都要能找到 `ports/threadx/qingke/i/` 和 `ports/threadx/qingke/`。编入 [i/user.c](../ports/threadx/qingke/i/user.c)，让它与 [dispatch.c](../ports/threadx/qingke/dispatch.c)、[i/context.S](../ports/threadx/qingke/i/context.S) 一起定义 `WCH_USER_MODE`。
 - 每个跑 ThreadX 的核编入 [user_memory.c](../soc/dual/user_memory.c)，让 [boot.c](../boards/dual/boot.c)、应用代码和 [vectors.S](../soc/dual/vectors.S) 看到同一个宏。只做 V5F 唤醒引导的 `v5f_boot` 不需要加。
 - 汇编文件扩展名必须用大写 `.S`，GCC 才会先运行 C 预处理器。
 - 源码里多处使用 `#ifdef WCH_USER_MODE` 和 `#ifdef WCH_PMP`。手工关闭功能时要删掉宏定义，写成 `#define WCH_USER_MODE 0` 仍然会进入条件分支。
@@ -243,7 +243,7 @@ V3F 多出第 2 项是因为实板行为差异：在 V3F 上，U 态代码能正
 
 ### 1. 创建前检查与入口替换
 
-[ports/threadx/qingke/user.c](../ports/threadx/qingke/user.c) 中的 `wch_user_thread_create()` 在创建前先做两轮校验：
+[ports/threadx/qingke/i/user.c](../ports/threadx/qingke/i/user.c) 中的 `wch_user_thread_create()` 在创建前先做两轮校验：
 
 1. 地址位置检查，失败返回 `TX_PTR_ERROR`。`TX_THREAD`、`wch_user_config`、`grants[]`、表里指向的每一个内核对象以及 `kernel_stack`，都不能落在 U 可写区 `[__wch_user_data_start, __wch_user_data_end)` 内；用户入口 `entry` 至少要有 2 字节落在已用代码区；用户栈整体落在已用数据区且至少 4 字节对齐。
 2. 大小与对齐检查，失败返回 `TX_SIZE_ERROR`。两块栈首地址都要 16 字节对齐，用户栈大小必须是 16 的倍数，且 U 栈不小于 128 B、M 栈不小于 2048 B。
@@ -252,7 +252,7 @@ V3F 多出第 2 项是因为实板行为差异：在 V3F 上，U 态代码能正
 
 ### 2. 从 M 态外壳切入 U 态
 
-第一次调度时，ThreadX 先在 M 态进入 `_tx_thread_shell_entry`，再由它调用 [context.S](../ports/threadx/qingke/context.S) 中的 `wch_user_run(&counter)`：
+第一次调度时，ThreadX 先在 M 态进入 `_tx_thread_shell_entry`，再由它调用 [context.S](../ports/threadx/qingke/i/context.S) 中的 `wch_user_run(&counter)`：
 
 1. 在内核栈上保存一份“M 入口帧”，记下返回 `_tx_thread_shell_entry` 的地址 `ra`、参数 `a0`（即 `&counter`）以及内核的 `gp`、`tp`。后续系统调用要取 `&counter`，或者用户函数正常退出要回线程外壳，都从这份帧里读。
 2. 往下再腾出一块 `user_context`（U 寄存器现场 + 16 字节扩展槽），调用 `wch_user_init()` 先整块清零，防止把内核寄存器残留值带给 U 态，再填入初值：
@@ -295,7 +295,7 @@ U 态用户栈：user_stack（2048 B）
 
 用户的寄存器现场始终保存在内核栈里，用户栈只给用户函数自己存局部变量和调用链。即使用户代码把 `sp` 改成了 0，触发异常或中断时，入口汇编仍能从 `mscratch` 读回 `0x201124A0`，减去 272 落回 `0x20112390`，安全保存出错现场。
 
-对照 [frame.h](../ports/threadx/qingke/frame.h)，两套 ABI 在内核栈上固定占用的空间如下：
+对照 [frame.h](../ports/threadx/qingke/i/frame.h)，两套 ABI 在内核栈上固定占用的空间如下：
 
 - 单精度（`rv32imafc / ilp32f`）：`272 + 16 + 272 = 560` 字节。
 - 纯整数（`rv32imac / ilp32`）：`144 + 16 + 144 = 304` 字节。
@@ -329,11 +329,11 @@ U 态用户栈：user_stack（2048 B）
 
 ### 1. U 态传参与 `ecall`
 
-[wch_user.h](../ports/threadx/qingke/wch_user.h) 把 `wch_u_semaphore_get()` 内联成装参数指令加一条 `ecall`：`a7` 放服务号（`4` 为 `WCH_U_SEMAPHORE_GET`），`a0..a4` 放参数（这里 `a0 = 0` 表示授权表第 0 项，`a1 = 0xFFFFFFFF` 表示 `TX_WAIT_FOREVER`），返回时端口只通过 `a0` 带回结果。注意 `mcause = 8` 是硬件报告的“U 态执行了 `ecall`”，和服务号 `a7 = 4` 是两码事。
+[wch_user.h](../ports/threadx/qingke/i/wch_user.h) 把 `wch_u_semaphore_get()` 内联成装参数指令加一条 `ecall`：`a7` 放服务号（`4` 为 `WCH_U_SEMAPHORE_GET`），`a0..a4` 放参数（这里 `a0 = 0` 表示授权表第 0 项，`a1 = 0xFFFFFFFF` 表示 `TX_WAIT_FOREVER`），返回时端口只通过 `a0` 带回结果。注意 `mcause = 8` 是硬件报告的“U 态执行了 `ecall`”，和服务号 `a7 = 4` 是两码事。
 
 ### 2. 进异常先换栈
 
-进入 M 态异常时，`sp` 还指向用户栈，不能直接往 `sp` 压栈，也不能用普通 C 函数作第一层入口（编译器可能在函数开头就压栈）。[wch_irq.h](../ports/threadx/qingke/wch_irq.h) 的 `wch_push_frame` 先关中断，再用 `csrrw sp, mscratch, sp` 把两个值交换：
+从 U 态进入异常时，`sp` 还指向用户栈。不能直接往 `sp` 压栈，也不能用普通 C 函数作第一层入口，编译器可能在函数开头就压栈。启用 `WCH_USER_MODE` 后，[wch_irq.h](../ports/threadx/qingke/wch_irq.h) 引入 [i/user_irq.h](../ports/threadx/qingke/i/user_irq.h) 的 `wch_push_frame`。它先关中断，再用 `csrrw sp, mscratch, sp` 交换两个值。
 
 ```asm
     csrci mstatus, 8
@@ -364,7 +364,7 @@ U 态用户栈：user_stack（2048 B）
 
 ### 4. 在 M 态调 ThreadX，等到第 10 个节拍
 
-单步到 [user.c](../ports/threadx/qingke/user.c) 的 `wch_user_dispatch(ctx, config, cause, address)` 时，通用寄存器里装的是 C 函数参数：`a0` 是 `ctx`，`a1` 是从 M 入口帧偏移 `WCH_M_FRAME + WCH_INT_BASE + 40` 读出的 `&counter`，`a2` 是 `8`，`a3` 是 `mtval`。用户传入的原始参数在 `ctx->frame.x[10..14]`，服务号在 `ctx->frame.x[17]`。
+单步到 [user.c](../ports/threadx/qingke/i/user.c) 的 `wch_user_dispatch(ctx, config, cause, address)` 时，通用寄存器里装的是 C 函数参数：`a0` 是 `ctx`，`a1` 是从 M 入口帧偏移 `WCH_M_FRAME + WCH_INT_BASE + 40` 读出的 `&counter`，`a2` 是 `8`，`a3` 是 `mtval`。用户传入的原始参数在 `ctx->frame.x[10..14]`，服务号在 `ctx->frame.x[17]`。
 
 `wch_user_dispatch()` 依次检查用户 `sp` 和 `ecall` 的 4 字节指令范围，再把保存的返回 PC `x[0]` 加 4（即使开启压缩指令，`ecall` 仍固定占 4 字节，不推进的话返回后会重复执行这条 `ecall`），然后由 `service_call()` 查授权表，把 `&pulse` 交给 `tx_semaphore_get()`。
 
@@ -409,7 +409,7 @@ U 态用户栈：user_stack（2048 B）
 | U 态发队列的 `ecall`（`a7 = 6`） | `1`（授权下标） | `0x201147FC`（U 栈上的 `&count`） | `0xFFFFFFFF` |
 | M 态 `_tx_queue_send` 入口 | `0x20112758`（`&messages`） | `0x20112330`（M 栈上的副本） | `0xFFFFFFFF` |
 
-如果队列已满，发送线程会挂起。稍后另一个线程取走一条消息时，ThreadX 可能在对方线程里读取发送方当初交给它的指针来完成复制。如果直接把 U 栈地址 `&count` 交给 ThreadX，等待期间同核的其他 U 线程就能改写这块内存。[user.c](../ports/threadx/qingke/user.c) 的 `queue_call()` 因此先拷贝到本线程的 M 态内核栈：
+如果队列已满，发送线程会挂起。稍后另一个线程取走一条消息时，ThreadX 可能在对方线程里读取发送方当初交给它的指针来完成复制。如果直接把 U 栈地址 `&count` 交给 ThreadX，等待期间同核的其他 U 线程就能改写这块内存。[user.c](../ports/threadx/qingke/i/user.c) 的 `queue_call()` 因此先拷贝到本线程的 M 态内核栈：
 
 ```c
 static UINT queue_call(TX_QUEUE *queue, UINT service, ULONG *buffer, ULONG wait)
@@ -443,8 +443,8 @@ static UINT queue_call(TX_QUEUE *queue, UINT service, ULONG *buffer, ULONG wait)
 
 如果要新增一个目前未封装的 ThreadX API，可以参考 `wch_u_flags_get`（事件标志等待），它比队列多一个容易漏掉的细节：未等到目标事件时，ThreadX 也可能写回当前标志值。新增接口按四步核对：
 
-1. 在 [wch_user.h](../ports/threadx/qingke/wch_user.h) 的 `wch_user_service` 末尾追加服务号，写好内联封装并定下 `a0..a4` 参数顺序（`wch_u_flags_get` 用 `a0` 传句柄、`a1` 传掩码、`a2` 传选项、`a3` 传输出地址 `actual`、`a4` 传等待节拍）。
-2. 若涉及内核对象，在 [user.c](../ports/threadx/qingke/user.c) 的 `valid_grants()` 中补上控制块大小检查，再给需要的线程配置授权项（像 `WCH_U_TIME_GET` 这样的无对象服务不需要授权项）。
+1. 在 [wch_user.h](../ports/threadx/qingke/i/wch_user.h) 的 `wch_user_service` 末尾追加服务号，写好内联封装并定下 `a0..a4` 参数顺序（`wch_u_flags_get` 用 `a0` 传句柄、`a1` 传掩码、`a2` 传选项、`a3` 传输出地址 `actual`、`a4` 传等待节拍）。
+2. 若涉及内核对象，在 [user.c](../ports/threadx/qingke/i/user.c) 的 `valid_grants()` 中补上控制块大小检查，再给需要的线程配置授权项（像 `WCH_U_TIME_GET` 这样的无对象服务不需要授权项）。
 3. 在 `service_call()` 中校验权限与缓冲区，用 M 态临时变量中转并调用官方 API，逐一核对每种返回值下输出参数的语义。`tx_event_flags_get()` 在 `TX_SUCCESS`、`TX_NO_EVENTS`、`TX_WAIT_ABORTED`、`TX_DELETED` 四种返回值下都会写回 `actual`，不能照搬队列接收只在 `TX_SUCCESS` 拷贝的做法。
 4. 用同一组输入对照运行 M 态原 API 和 U 态封装，比较返回码、输出数据和唤醒顺序，再补测错误句柄、越界地址、超时和等待中止。新服务的回归放进本地 `tests/dual/`，不改动计数示例。
 
@@ -463,7 +463,7 @@ WCH_THREADX_IRQ USART2_IRQHandler, serial_rx_isr
 
 这行只完成向量绑定。外设时钟、引脚、中断分配和使能仍要在 M 态配好，回调写成普通函数 `void serial_rx_isr(void)`，按手册读取数据并清除中断源，不要加 `interrupt` 属性，不要阻塞，也不要手动开启嵌套（示例里 PA2 为轮询发送，本身不需要这行）。
 
-[wch_irq.h](../ports/threadx/qingke/wch_irq.h) 和 [context.S](../ports/threadx/qingke/context.S) 在中断进出时还处理了三件事：
+[wch_irq.h](../ports/threadx/qingke/wch_irq.h) 和 [context.S](../ports/threadx/qingke/i/context.S) 在中断进出时还处理了三件事：
 
 - 取回调地址时使用 `.option norelax`，强制链接器生成 PC 相对寻址，避免依赖用户态的 `gp`。
 - 中断打断 U 态时，如果顺带检测到用户 `sp` 越界或未按 16 字节对齐，`wch_irq_entry` 会跳到 `.Lbad_stack` 转交 `wch_user_dispatch`（记为 `cause = 0xFFFFFFFF`）终止该线程，不带着坏栈返回。

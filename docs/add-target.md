@@ -6,9 +6,13 @@
 
 先看板上芯片的完整丝印，确认晶振、Flash 和 RAM 分区、调试口、串口。开发板商品名往往只写了系列。一个字母的差别就可能用到另一份启动文件或链接脚本。
 
-**先判断能复用哪一层。** 同一芯片只换引脚和晶振，先改 `boards/<分组>/`，复用原有的系列、芯片和端口。同系列新增芯片时，再核对中断号、存储布局和启动流程。换内核时，先查通用寄存器数量、浮点能力、PFIC、硬件压栈、异常返回和调用约定。RV32E 需要独立端口。
+**先判断能复用哪一层。** 同一芯片只换引脚和晶振，先改 `boards/<分组>/`，复用原有的系列、芯片和端口。同系列新增芯片时，再核对中断号、存储布局和启动流程。换内核时，先查通用寄存器数量、浮点能力、PFIC、硬件压栈、异常返回和调用约定。RV32E 用 `qingke/e/` 下的独立栈帧和切换汇编。
 
 ## 1. 登记板型和依赖
+
+要补同系列的单核型号，先看[单核清单](single.md)。`targets` 允许直接填目标对象，也可以引用 `profiles` 里的配置名。内核、Flash、RAM、型号宏、SDK 和启动文件都一致时才共用配置。多种容量共用一个 EVT 时，仍按具体芯片核对定时器和分区。
+
+单核通用板不操作引脚，默认复用 `boards/single/`、`soc/single/` 和 `single-debug`、`single-release`。给新 SDK 加一条 [devices.json](../soc/single/devices.json) 记录，按 [device.py](../tools/single/device.py) 选择启动文件和时基。核对识别寄存器后再补 [chip_ids.json](../soc/single/chip_ids.json)，未核实的料号只能离线构建。
 
 用现有的 H417 走一遍，可以看到每层从哪里取值。
 
@@ -17,7 +21,7 @@
 | 板型键 `ch32h417qeu6` | `WCH_TARGET` 和 `--target` 的值。所有编译单元用 `WCH_BOARD_ID` 记录完整型号 |
 | `series = dual` | 按芯片核数分组。`boards/`、`soc/`、`configs/`、`examples/`、`cmake/`、`tools/` 和各测试目录都使用同一个分组名 |
 | `soc = ch32h417` | 记录实际芯片系列。H4 的节拍、向量和核间通信放在 [soc/dual/](../soc/dual/README.md) |
-| `port = qingke` | `ports/threadx/qingke/` 和 `cmake/ports/qingke.cmake` |
+| `port = qingke` | [公共端口](../ports/threadx/qingke/README.md)和[构建入口](../cmake/ports/qingke.cmake) |
 | `sdk = H417` | [版本清单](../manifests/versions.cmake)里的 `WCH_H417_*`，多个板可以指向同一个 EVT |
 | `gcc = 12` | 从 MRS3 选择 WCH GCC 12，构建时再核对一次主版本 |
 
@@ -30,12 +34,14 @@ python tools/fetch.py --target ch32h417qeu6
 
 ## 2. 先让默认的 M 态能启动
 
-H4 只跑 V3F 时仍选 `dual`。先看 [CMakePresets.json](../CMakePresets.json) 里的现有预设，用 `-DWCH_TARGET=完整料号` 指定目标，用 `-B` 给每个料号单独指定构建目录。只有需要额外选项时再加预设。两块板不能共用一份 CMake 缓存。
+在系列配置里定好 `WCH_MARCH` 和 `WCH_MABI`。青稞目标统一登记 `port = qingke`。`ilp32`、`ilp32f` 选 `i/`，`ilp32e` 选 `e/`。检查 `compile_commands.json`，同一个镜像的 C 和汇编只能用同一套 `frame.h` 和 `context.S`。V2A、V2C 还要保留 `WCH_COMPACT_TICK=ON`。
+
+这里和下文的 `<分组>` 只看芯片有几个核。单核芯片选 `single`，双核芯片选 `dual`，H4 只跑 V3F 时仍选 `dual`。先看 [CMakePresets.json](../CMakePresets.json) 里的现有预设，用 `-DWCH_TARGET=完整料号` 指定目标，用 `-B` 给每个料号单独指定构建目录。只有需要额外选项时再加预设。两块板不能共用一份 CMake 缓存。
 
 1. `cmake/<分组>/target.cmake` 处理芯片选项和合法性检查。先确认原厂复位入口和节拍来源。优先用空闲的基础定时器，保留宏和 CMake 覆盖项。
 2. `cmake/<分组>/images.cmake` 选择启动汇编、链接脚本和 EVT 源文件。优先使用 [公共路径变量](../cmake/dependencies.cmake)，例如 `WCH_BOARD_DIR`、`WCH_SOC_DIR`。需要调整原厂脚本时先核对替换位置，再把副本写入构建目录。
 3. 每个 ELF 创建同名可执行目标和 `<镜像名>_evt` 对象库，二者链接 `abi`。将目标的 `LINK_DEPENDS` 设为对应的链接脚本，并传入链接选项 `-T`。让普通示例、本地自检、用户态回归和官方用例只选一个入口。
-4. 用 [wch_register_image](../cmake/threadx.cmake) 登记。单核只有一个名为 `main` 的目标时，只需调用 `wch_register_image(main threadx)`。引导程序传空字符串。H417 的 `v5f_boot` 负责唤醒从核，所以它参加镜像校验，跳过内核用例。
+4. 用 [wch_register_image](../cmake/threadx.cmake) 登记。单核示例调用 `wch_register_image(single threadx)`。引导程序传空字符串。H417 的 `v5f_boot` 负责唤醒从核，所以它参加镜像校验，跳过内核用例。
 5. `tests/cmake/<分组>/options.cmake` 声明专用选项，指定官方测试栈和控制区大小。开启本地回归时加载同目录的 `firmware.cmake`。官方回归复用已登记镜像的板级源文件、链接脚本和内核库，记得在这个分支接入本板的 `control.c`。控制线程专用的链接选项放进 `WCH_TEST_CONTROL_LINK_OPTIONS`，例如 H417 要包装节拍中断。每个镜像额外保留的符号放入目标属性 `WCH_TEST_LINK_OPTIONS`。
 
 第一次配置完，打开构建目录的 `wch-target.json` 看一下。所有目标都要出现在 `images`，运行 ThreadX 的目标还要出现在 `kernels`。默认 M 态先跑通首次调度、阻塞与唤醒、外设抢占，再开浮点优化、M/U 或多核。
@@ -49,7 +55,7 @@ H4 只跑 V3F 时仍选 `dual`。先看 [CMakePresets.json](../CMakePresets.json
 | [layout.py](../tools/dual/layout.py) | `IMAGES` 按构建顺序列出所有镜像，`KERNELS` 列出带内核的镜像。`MODES` 指明每种模式采样哪些核，`BINS` 指明烧录哪个文件。无需组合时 `COMBINED = {}` |
 | [image.py](../tools/dual/image.py) | 实现 `Image(directory, name, *, build=None, target=None)` 和 `verify()`。共用 [ElfImage](../tools/elf_image.py) 读段和符号，逐项核对入口、ABI、实际加载地址、向量、栈、堆及版本串 |
 | [flash.py](../tools/dual/flash.py) | 提供 `Board(directory, mode, log)` 和 `program(flash)`。检查芯片 ID、写入地址与容量，写入后另起连接回读。无 `--flash` 时禁止写入 |
-| [mrs.py](../tools/dual/mrs.py) | 实现 `generate(directory, board)`，使用新板自己的 EVT 模板，核对实际编译单元、宏、启动文件和链接脚本 |
+| [mrs.py](../tools/dual/mrs.py) | 实现 `generate(directory, board)`，按目标选择器件信息，核对实际编译单元、宏、启动文件和链接脚本。[单核导出](../tools/single/mrs.py)只复用可读的工程格式模板 |
 
 需要备用 RAM 下载通道时，再为该系列提供 `evt_flash.py`。H417 的下载地址和保护位规则只适用于本板。
 

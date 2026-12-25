@@ -1,4 +1,5 @@
-<!-- @file porting.md
+<!-- SPDX-License-Identifier: Apache-2.0
+     @file porting.md
      @brief CH32H417 移植 ThreadX 的完整过程：启动改造、内存布局、上下文切换、中断接入与双核 AMP。 -->
 
 # CH32H417 移植 ThreadX 详细说明
@@ -115,11 +116,11 @@ __asm__ volatile("csrci mstatus, 8\ncsrw 0x804, zero" ::: "memory");
 
 ## 四、接入 ThreadX 内核接口
 
-调进 `tx_kernel_enter()` 后，ThreadX 通用内核会回调端口层入口。核心实现集中在 [ports/threadx/qingke/](../ports/threadx/qingke/README.md) 下的 5 个文件。
+调用 `tx_kernel_enter()` 后，ThreadX 会回调端口层的初始化和调度函数。[qingke/](../ports/threadx/qingke/README.md) 放共享代码。H417 的 V3F、V5F 都有 32 个通用寄存器，栈帧和切换汇编都用 [i/](../ports/threadx/qingke/i/README.md)。
 
 ### 1. 类型与临界区：`tx_port.h`
 
-[tx_port.h](../ports/threadx/qingke/tx_port.h) 包含 [frame.h](../ports/threadx/qingke/frame.h) 在每个 C 和汇编文件编译时做 ABI 校验，再引入上游 `tx_port_riscv32_common.h` 复用 ThreadX 6.5.2 的标准数据类型、默认最小栈（`TX_MINIMUM_STACK = 1024`）、优先级数（`TX_MAX_PRIORITIES = 32`）和 `tx_user.h` 挂载点。
+[tx_port.h](../ports/threadx/qingke/tx_port.h) 包含 [frame.h](../ports/threadx/qingke/i/frame.h) 在每个 C 和汇编文件编译时做 ABI 校验，再引入上游 `tx_port_riscv32_common.h` 复用 ThreadX 6.5.2 的标准数据类型、默认最小栈（`TX_MINIMUM_STACK = 1024`）、优先级数（`TX_MAX_PRIORITIES = 32`）和 `tx_user.h` 挂载点。
 
 临界区默认开启 `WCH_INLINE_IRQ=ON`（定义 `TX_DISABLE_INLINE`）。`TX_DISABLE` 内联为 `csrrci %0, mstatus, 8`，原子关闭 `MIE` 并返回旧值。`TX_RESTORE` 内联恢复原 `MIE` 位，省去函数调用。关闭该选项则走上游 `tx_thread_interrupt_control.S` 的 `_tx_thread_interrupt_control()`。V5F 还有实验开关 `WCH_V5F_SINGLE_CSR_RESTORE`，可以把 `csrc + andi + csrs` 改为按保存位执行单条 `csrsi` 或 `csrci`。部分队列交接场景下 P99 略长，所以默认关闭。
 
@@ -172,7 +173,7 @@ void _tx_thread_stack_build(TX_THREAD *thread, void (*entry)(void))
 
 本节介绍默认的 M 态路径。打开 `WCH_USER_MODE` 后，普通 M 线程仍沿用这条路径，U 线程多一块独立用户栈。中断和系统调用会在写栈前切到可信内核栈，详见 [M/U 移植教程](user-mode-porting.md#四用户线程是怎么第一次进-u-态的)。
 
-相关代码位于 [frame.h](../ports/threadx/qingke/frame.h)、[context.S](../ports/threadx/qingke/context.S) 和 [dispatch.c](../ports/threadx/qingke/dispatch.c)。
+相关代码位于 [frame.h](../ports/threadx/qingke/i/frame.h)、[context.S](../ports/threadx/qingke/i/context.S) 和 [dispatch.c](../ports/threadx/qingke/dispatch.c)。
 
 ### 为什么要分两种栈帧
 
@@ -187,7 +188,7 @@ void _tx_thread_stack_build(TX_THREAD *thread, void (*entry)(void))
 
 ### 两种 ABI 下的栈帧布局
 
-RISC-V 的 `x0` 恒为 0 不用存，`x2`（`sp`）出栈时靠加帧长还原也不用存，端口借 `x0` 槽存 `mepc`，借 `x2` 槽存 `mstatus`，保持 `x1..x31` 偏移规整。对照 [frame.h](../ports/threadx/qingke/frame.h)：
+RISC-V 的 `x0` 恒为 0 不用存，`x2`（`sp`）出栈时靠加帧长还原也不用存，端口借 `x0` 槽存 `mepc`，借 `x2` 槽存 `mstatus`，保持 `x1..x31` 偏移规整。对照 [frame.h](../ports/threadx/qingke/i/frame.h)：
 
 | 对比项 | 默认单精度浮点（`rv32imafc / ilp32f`） | 纯整数（`rv32imac / ilp32`） |
 | --- | --- | --- |
@@ -237,7 +238,7 @@ RISC-V 的 `x0` 恒为 0 不用存，`x2`（`sp`）出栈时靠加帧长还原�
 144 └─────────────────────────┘
 ```
 
-纯整数模式下把 `call_frame` 挪到偏移 0，是因为两种帧长度不同（80 B 和 144 B），`.Lrestore` 拿到目标线程 `sp` 后必须先从 `0(sp)` 辨认类型，才能决定出栈多少字节。[dispatch.c](../ports/threadx/qingke/dispatch.c) 里用一组 `_Static_assert` 将 `sizeof(wch_frame)`、16 字节对齐和关键字段的 `offsetof` 与 [frame.h](../ports/threadx/qingke/frame.h) 中的宏绑定，错一个字节就会编译失败。
+纯整数模式下把 `call_frame` 挪到偏移 0，是因为两种帧长度不同（80 B 和 144 B），`.Lrestore` 拿到目标线程 `sp` 后必须先从 `0(sp)` 辨认类型，才能决定出栈多少字节。[dispatch.c](../ports/threadx/qingke/dispatch.c) 里用一组 `_Static_assert` 将 `sizeof(wch_frame)`、16 字节对齐和关键字段的 `offsetof` 与 [frame.h](../ports/threadx/qingke/i/frame.h) 中的宏绑定，错一个字节就会编译失败。
 
 ### 四条切换路径
 
@@ -351,7 +352,7 @@ cmake --build build/examples/integer
 python tools/check.py build/examples/integer
 ```
 
-不要手工只改 `-mabi=ilp32` 而保留 `-march=rv32imafc`，那样编译器仍可能生成硬件浮点指令，启动关闭 `mstatus.FS` 后执行到浮点指令会立即进 `HardFault`。`WCH_INTEGER_ONLY=ON` 会同步切换编译、链接和启动 `mstatus`（`0x1800`），[frame.h](../ports/threadx/qingke/frame.h) 在编译期、[check.py](../tools/check.py) 检查 `.riscv.attributes` 时也会做双重校验。切回浮点模式时同样要全量重编。
+不要手工只改 `-mabi=ilp32` 而保留 `-march=rv32imafc`，那样编译器仍可能生成硬件浮点指令，启动关闭 `mstatus.FS` 后执行到浮点指令会立即进 `HardFault`。`WCH_INTEGER_ONLY=ON` 会同步切换编译、链接和启动 `mstatus`（`0x1800`），[frame.h](../ports/threadx/qingke/i/frame.h) 在编译期、[check.py](../tools/check.py) 检查 `.riscv.attributes` 时也会做双重校验。切回浮点模式时同样要全量重编。
 
 ### 常用 CMake 开关速查
 
@@ -398,16 +399,16 @@ volatile struct {
 | `0xE1` | `ports/threadx/qingke/dispatch.c` | 中断系统栈底部的 `0xA5A5A5A5` 哨兵被改写，说明 ISR 栈溢出 |
 | `0xE2` | `soc/dual/user_memory.c` | U 态中断权限或软件压栈锁定配置读回不一致 |
 | `0xE3` | `soc/dual/user_memory.c` | PMP 地址或策略读回不一致，停止启动 |
-| `0xE4` | `ports/threadx/qingke/user.c` | 终止出错的当前线程后意外返回 |
+| `0xE4` | `ports/threadx/qingke/i/user.c` | 终止出错的当前线程后意外返回 |
 | `0xF0` | `boot.c` 或 `context.S` | 纯 M 下的 HardFault，或混合态下的 NMI、M 态 ECALL 和不可恢复的 M 态异常。结合 `pc` 和 `cause` 查指令 |
 | `0x100 + status` | `examples/dual/app.c` | ThreadX API 调用失败。减去 `0x100` 就是 `tx_api.h` 中的错误码 |
 
 ## 十、移植到其他沁恒 RISC-V 芯片时的核对项
 
-把 ThreadX 搬到 CH32V307、CH592、CH583 等其他青稞芯片时，先核对下面五点。各系列的接入顺序见[适配计划](../ROADMAP.md)。
+CH32V307、CH592、CH583 等型号已使用[单核启动和节拍配置](single.md)。再接入同类芯片时先核对下面五点。各系列的验收顺序见[适配计划](../ROADMAP.md)。
 
-1. 核对内核指令集和寄存器数。标准 RV32I（32 个通用寄存器，无浮点或带单精度 FPU，如青稞 V4F/V4C/V3F/V5F）基本可以直接复用 [ports/threadx/qingke/](../ports/threadx/qingke/README.md)；RV32E（16 个通用寄存器，如 CH32V003）需要单独写 16 寄存器的栈帧布局。
-2. 核对原厂启动汇编的 `mstatus` 和 `0x804`（`INTSYSCR`）。检查进 `main` 前 `mstatus` 是否掉进 U 态或提前开了 `MPIE`/`MIE`，改为 M 态加关中断；进 `main` 后关掉硬件自动压栈和嵌套；确认 `mtvec` 模式和向量表符号能被 `WCH_THREADX_IRQ` 正常覆盖。
+1. 核对指令集、寄存器数和 ABI。32 个通用寄存器的内核选 [qingke/i/](../ports/threadx/qingke/i/README.md)，CH32V003 等 RV32E 型号选 [qingke/e/](../ports/threadx/qingke/e/README.md)。两者共用 [qingke/](../ports/threadx/qingke/README.md) 下的调度和中断绑定。
+2. 核对原厂启动汇编的 `mstatus`，进入 `main` 时保持 M 态并关闭 `MPIE`/`MIE`。在支持 `INTSYSCR` 的内核上关闭硬件压栈和嵌套，V3A 不写 `0x804`。确认 `mtvec` 模式和向量名与 `WCH_THREADX_IRQ` 一致。
 3. 核对链接脚本的堆、栈和空闲内存。查看原厂 `_sbrk` 用到的符号（通常是 `_end`、`_heap_end`），按本文第二节分开 C 库堆和 `__tx_free_memory_start .. __tx_free_memory_end`，确认栈 16 字节对齐。
-4. 选一个空闲的基础定时器或通用定时器配出 1 kHz 更新中断，用 `WCH_THREADX_IRQ` 绑到 `wch_tick_isr()` 再调用 `_tx_timer_interrupt()`。
+4. 选一个空闲定时器配出 1 kHz 更新中断，用 `WCH_THREADX_IRQ` 绑定 `wch_tick_isr()`。确认中断源后调用上游节拍入口或 [C 版入口](../ports/threadx/qingke/compact_tick.h)。
 5. 编好后先跑 `check.py` 检查向量、ABI 和内存边界，再跑 Unicorn 仿真和 ThreadX 官方回归用例，最后上板做多轮冷启动复位和长时间运行测试。

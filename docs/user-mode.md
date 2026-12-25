@@ -10,7 +10,7 @@
 
 ## 构建开关
 
-[dual-user](../README.md#试一下-mu-混合运行) 预设让计数线程在 U 态运行，定时器和打印线程留在 M 态。只启用 `WCH_USER_MODE` 时可以调试换栈，硬件内存隔离还需要 `WCH_PMP`。
+[dual-user](../examples/dual/README.md#把计数线程切到-u-态) 预设让计数线程在 U 态运行，定时器和打印线程留在 M 态。只启用 `WCH_USER_MODE` 时可以调试换栈，硬件内存隔离还需要 `WCH_PMP`。
 
 | CMake 选项 | 默认 | 打开后的作用 |
 | --- | --- | --- |
@@ -20,7 +20,7 @@
 
 ## 怎样加一个用户线程
 
-在 M 态先创建通信对象，再按[计数器示例](../examples/dual/app.c)填好 `wch_user_config`，调用 `wch_user_thread_create()`。普通 `tx_thread_create()` 仍创建 M 线程。定义见 [wch_user.h](../ports/threadx/qingke/wch_user.h)。
+在 M 态先创建通信对象，再按[计数器示例](../examples/dual/app.c)填好 `wch_user_config`，调用 `wch_user_thread_create()`。普通 `tx_thread_create()` 仍创建 M 线程。定义见 [wch_user.h](../ports/threadx/qingke/i/wch_user.h)。
 
 | 参数 | 放哪里 | 怎么填 |
 | --- | --- | --- |
@@ -37,7 +37,7 @@
 
 每个授权项只允许一种操作。例如 `{WCH_U_QUEUE_SEND, &messages}` 只允许发送。U 线程传入这项在本线程授权表里的下标。拿同一个下标去收消息会返回 `TX_CALLER_ERROR`。
 
-用户线程使用 [wch_user.h](../ports/threadx/qingke/wch_user.h) 的内联函数。直接调用普通 `tx_*`、串口打印、外设驱动或未放进用户区的库函数，可能在取指或读写时触发异常。编译器生成的跳转表、字符串常量和辅助函数也要检查链接映射。
+用户线程使用 [wch_user.h](../ports/threadx/qingke/i/wch_user.h) 的内联函数。直接调用普通 `tx_*`、串口打印、外设驱动或未放进用户区的库函数，可能在取指或读写时触发异常。编译器生成的跳转表、字符串常量和辅助函数也要检查链接映射。
 
 | 服务 | U 态入口 | 说明 |
 | --- | --- | --- |
@@ -70,7 +70,7 @@
 
 | 现象 | 先看哪里 |
 | --- | --- |
-| 创建或调用返回 `TX_PTR_ERROR`、`TX_SIZE_ERROR` | 检查入口、两块栈和缓冲区的范围、大小和对齐。配置检查见 [user.c](../ports/threadx/qingke/user.c) |
+| 创建或调用返回 `TX_PTR_ERROR`、`TX_SIZE_ERROR` | 检查入口、两块栈和缓冲区的范围、大小和对齐。配置检查见 [user.c](../ports/threadx/qingke/i/user.c) |
 | 返回 `TX_CALLER_ERROR` | 检查句柄下标及其授权的操作是否匹配 |
 | 线程状态为 `TX_COMPLETED` | 用户入口已经返回。示例遇到 API 错误也会主动返回，先查最后一次调用的结果 |
 | 线程状态为 `TX_TERMINATED` 且 `wch_user_fault.count` 增加 | 看本核最近一次用户异常的 `thread`、`cause`、`pc`、`address` 和 `sp` |
