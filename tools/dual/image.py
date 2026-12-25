@@ -19,7 +19,7 @@ class Image(ElfImage):
         """@brief 收集一个 ELF 的可加载段和板级配置。"""
         self.name = name
         board = target or from_build(build or directory)
-        require(board.series == "h417" and board.lock == LOCK, "H417 镜像与目标板不匹配")
+        require(board.series == "dual" and board.lock == LOCK, "H4 双核镜像与目标板不匹配")
         self.legacy = not ((build or directory) / "wch-target.json").is_file()
         self.layout = IMAGES[name]
         self.core = self.layout.index

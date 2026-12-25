@@ -49,7 +49,7 @@ def export(directory, folder, commands, target, mode, board):
     if target in KERNELS:
         use_v5_kernel = core == "V5F" and any(" -DWCH_SINGLE_CSR_RESTORE" in c["command"]
                                               for c in commands)
-        units.update(("threadx_v5f" if use_v5_kernel else "threadx", "qingke"))
+        units.update(("threadx_v5f" if use_v5_kernel else "threadx", board.port))
     entries = [c for c in commands if any("/CMakeFiles/" + unit + ".dir/" in
                c["output"].replace("\\", "/") for unit in units)]
     sources = {Path(c["file"]).resolve() for c in entries}
@@ -63,8 +63,8 @@ def export(directory, folder, commands, target, mode, board):
         raise ValueError(f"{target}: {defines}")
     groups = {"Core": EVT / "SRC/Core", "Debug": EVT / "SRC/Debug",
               "Startup": EVT / "SRC/Startup", "Driver": EVT / "SRC/Peripheral/src",
-              "System": EXAMPLE / core / "User", "Board": ROOT / "boards" / board.board_dir,
-              "SoC": ROOT / "soc" / board.soc, "Kernel": TX / "common/src",
+              "System": EXAMPLE / core / "User", "Board": ROOT / "boards" / board.series,
+              "SoC": ROOT / "soc" / board.series, "Kernel": TX / "common/src",
               "RV32": TX / "ports/risc-v32/gnu/src", "Port": ROOT / "ports/threadx" / board.port,
               "Example": ROOT / "examples" / board.series, "Tests": ROOT / "tests" / board.series,
               "Profile": ROOT / "tests" / board.series / "profile"}
@@ -113,6 +113,9 @@ def export(directory, folder, commands, target, mode, board):
 def generate(directory, board):
     """@brief 分开生成三个模式的工程，避免一个核误用另外一种模式的宏或链接脚本。"""
     commands = json.loads((directory / "compile_commands.json").read_text(encoding="utf8"))
+    sources = {Path(c["file"]) for c in commands}
+    if not {ROOT / "ports/threadx" / board.port / "context.S", ROOT / "boards" / board.series / "boot.c"} <= sources:
+        raise ValueError("旧清单仍使用原目录，请重新配置并构建后再导出")
     template = (EXAMPLE / "GPIO_Toggle.wvsln").read_text(encoding="utf-8-sig")
     groups = (("V3Only", MODES["v3f"]), ("V5Only", ("v5f_boot", *MODES["v5f"])), ("AMP", MODES["amp"]))
     for mode, (name, targets) in enumerate(groups):

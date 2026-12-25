@@ -6,7 +6,7 @@
 
 这是针对沁恒（WCH）青稞 RISC-V 单片机的 Eclipse ThreadX 移植工程。
 
-CH32H417QEU6 官方开发板已有上板记录。[其他 H4 封装](boards/ch32h417qeu6/README.md)支持 CH32H415REU6、CH32H416RDU6、CH32H417MEU6 和 CH32H417WEU6，默认关闭串口，目前只做了离线验证。
+CH32H417QEU6 官方开发板已有上板记录。[其他 H4 封装](boards/dual/README.md)支持 CH32H415REU6、CH32H416RDU6、CH32H417MEU6 和 CH32H417WEU6，默认关闭串口，目前只做了离线验证。
 
 H4 支持三种运行模式。
 
@@ -14,9 +14,11 @@ H4 支持三种运行模式。
 - V5F 单核：V3F 配完时钟并唤醒 V5F 后休眠，ThreadX 运行在 V5F（400 MHz）上。
 - 双核 AMP：V3F 和 V5F 各自运行一套独立的 ThreadX，通过片上 IPC 和 HSEM1 互相发送递增序号握手。
 
-默认示例在 [examples/h417/app.c](examples/h417/app.c)：一个 10 ms 软件定时器释放信号量，计数线程收到后把计数写入队列，更高优先级的打印线程取出消息，每满 1 秒从串口打印一次计数（AMP 模式下同时打印收到的对端序号）。移植底层细节见[移植详解](docs/porting.md)。
+默认示例在 [examples/dual/app.c](examples/dual/app.c)：一个 10 ms 软件定时器释放信号量，计数线程收到后把计数写入队列，更高优先级的打印线程取出消息，每满 1 秒从串口打印一次计数（AMP 模式下同时打印收到的对端序号）。移植底层细节见[移植详解](docs/porting.md)。
 
 ## 先跑起来
+
+H4 的 V3F 单核、V5F 单核和 AMP 都从 `dual/` 构建。原来的 `h417-*` 预设仍能用，首次切换目录后请重新配置、构建并导出 MRS 3 工程。
 
 以下命令都在仓库根目录执行。环境要求如下：
 
@@ -32,11 +34,11 @@ python -m pip install -r tools/requirements.txt
 python tools/fetch.py
 
 # 3. 配置并编译 Release 示例（生成 5 个 ELF）
-cmake --preset h417-release
-cmake --build --preset h417-release
+cmake --preset dual-release
+cmake --build --preset dual-release
 
 # 4. 校验 ELF 的向量表、ABI、内存边界，并拼出双核组合 BIN
-python tools/check.py build/examples/h417-release
+python tools/check.py build/examples/dual-release
 ```
 
 `fetch.py` 会从[沁恒官网](https://www.wch.cn/downloads/CH32H417EVT_ZIP.html)下载 `CH32H417EVT-1.81`，从 [Eclipse ThreadX](https://github.com/eclipse-threadx/threadx/tree/v6.5.2.202603b_rel) 下载 `v6.5.2.202603b_rel`。版本号和 SHA-256 锁定在 [manifests/versions.cmake](manifests/versions.cmake) 中，构建过程不改动原厂目录文件。
@@ -56,7 +58,7 @@ python tools/check.py build/examples/h417-release
 接好 WCH-Link，下面命令会烧录并运行 AMP 双核示例（带上 `--flash` 才会擦写 Flash，去掉 `--flash` 仅校验板内固件并复位）：
 
 ```powershell
-python tools/flash.py build/examples/h417-release amp --flash
+python tools/flash.py build/examples/dual-release amp --flash
 ```
 
 串口输出走 USART2（PA2 发送），将 PA2 接到串口模块的 RX 并共地，波特率 115200、8N1。看到每秒加一的输出即运行正常（第一列 `3` 或 `5` 表示输出核，最后一列为 8 位十六进制数）：
@@ -73,25 +75,25 @@ python tools/flash.py build/examples/h417-release amp --flash
 按上面的步骤编译并生成组合镜像后，可以只读复核 ELF、BIN、向量表和内存布局。检查过程不连接调试器。
 
 ```powershell
-python tools/check.py build/examples/h417-release --check-only
+python tools/check.py build/examples/dual-release --check-only
 ```
 
-如果需要导出为 MounRiver Studio 3 工程（`.wvsln` / `.wvproj`）用于浏览或单步调试，运行 `python tools/mrs.py build/examples/h417-release`，详见[工具说明](tools/README.md)。
+如果需要导出为 MounRiver Studio 3 工程（`.wvsln` / `.wvproj`）用于浏览或单步调试，运行 `python tools/mrs.py build/examples/dual-release`，详见[工具说明](tools/README.md)。
 
 ## 试一下 M/U 混合运行
 
 默认构建全部运行在 M 态。要让计数线程运行在 U 态并用 PMP 限制其内存访问范围，单独构建下面的预设：
 
 ```powershell
-cmake --preset h417-user
-cmake --build --preset h417-user
-python tools/check.py build/examples/h417-user
-python tools/flash.py build/examples/h417-user amp --flash
+cmake --preset dual-user
+cmake --build --preset dual-user
+python tools/check.py build/examples/dual-user
+python tools/flash.py build/examples/dual-user amp --flash
 ```
 
 最后一行会覆盖板上固件。单核测试时把 `amp` 换成 `v3f` 或 `v5f`。串口出现 `M/U PMP 00000001` 后会每秒输出一次 `count`，AMP 模式下还会输出 `peer`。
 
-该预设打开 `WCH_USER_MODE` 和 `WCH_PMP`（两项默认关闭）。只开 `WCH_USER_MODE` 可以切换特权级，但没有硬件内存隔离。编写自己的用户线程前，可以先看[示例说明](examples/h417/README.md)和[系统调用与内存范围](docs/user-mode.md)。
+该预设打开 `WCH_USER_MODE` 和 `WCH_PMP`（两项默认关闭）。只开 `WCH_USER_MODE` 可以切换特权级，但没有硬件内存隔离。编写自己的用户线程前，可以先看[示例说明](examples/dual/README.md)和[系统调用与内存范围](docs/user-mode.md)。
 
 混合态默认启用快速 ECALL，传入 `-DWCH_FAST_ECALL=OFF` 可切回完整现场保存，不影响纯 M 示例。
 
@@ -103,16 +105,16 @@ python tools/flash.py build/examples/h417-user amp --flash
 
 | 预设名 | 构建目录 | 用途 |
 | --- | --- | --- |
-| `h417-debug` | `build/examples/h417-debug` | 带调试信息的示例固件 |
-| `h417-release` | `build/examples/h417-release` | 优化后的示例固件（日常验证推荐） |
-| `h417-user` | `build/examples/h417-user` | M/U 混合运行，计数线程在 U 态，启用 PMP |
+| `dual-debug` | `build/examples/dual-debug` | 带调试信息的示例固件 |
+| `dual-release` | `build/examples/dual-release` | 优化后的示例固件（日常验证推荐） |
+| `dual-user` | `build/examples/dual-user` | M/U 混合运行，计数线程在 U 态，启用 PMP |
 
 示例可独立构建。板端测试、采集脚本和实测数据单独保留，当前版本不包含 `tests/`。装有本地测试套件时，`CMakeUserPresets.json` 会提供额外的回归和计时预设。
 
 常用的两个定制选项：
 
 - 切到纯整数模式（关闭硬件浮点，减小栈帧并提速）：传入 `-DWCH_INTEGER_ONLY=ON`，建议用 `-B build/examples/integer` 单独输出目录。
-- 更换系统节拍定时器（默认 V3F 用 TIM6，V5F 用 TIM7）：修改 [configs/h417/wch_timers.h](configs/h417/wch_timers.h)，或在配置时传 `-DWCH_V3F_TIM=.. -DWCH_V5F_TIM=..`（支持 TIM2～TIM7，两核不能重复）。
+- 更换系统节拍定时器（默认 V3F 用 TIM6，V5F 用 TIM7）：修改 [configs/dual/wch_timers.h](configs/dual/wch_timers.h)，或在配置时传 `-DWCH_V3F_TIM=.. -DWCH_V5F_TIM=..`（支持 TIM2～TIM7，两核不能重复）。
 
 其余开关（快速切换、内联临界区、C 库堆大小、合并节拍等）见[移植说明的开关表](docs/porting.md#常用-cmake-开关速查)。
 

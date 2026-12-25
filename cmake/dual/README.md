@@ -2,7 +2,7 @@
      @file README.md
      @brief H417 节拍、引导和链接脚本的构建分工。 -->
 
-# H417 镜像怎么生成
+# H4 双核镜像怎么生成
 
 | 文件 | 作用 |
 | --- | --- |
@@ -10,6 +10,6 @@
 | [images.cmake](images.cmake) | 在构建目录生成链接脚本和启动汇编，接入板级启动、片上外设、AMP 以及各自的内核库 |
 | [user-mode.cmake](user-mode.cmake) | 开启混合态时为代码、用户栈、向量和计时对照区安排地址，并加入链接断言 |
 
-`v5f_boot` 只负责唤醒 V5F，登记时传空内核名。其余四个镜像都链接 ThreadX，分别参加官方回归。组合 BIN 由 [check.py](../../tools/check.py) 校验后再生成，V5F 起点和两核 RAM 范围见 [layout.py](../../tools/h417/layout.py)。
+`v5f_boot` 只负责唤醒 V5F，登记时传空内核名。其余四个镜像都链接 ThreadX，分别参加官方回归。组合 BIN 由 [check.py](../../tools/check.py) 校验后再生成，V5F 起点和两核 RAM 范围见 [layout.py](../../tools/dual/layout.py)。
 
-回归用的额外定时器、栈和探针由本地套件中的 `tests/cmake/h417/options.cmake` 配置。
+回归用的额外定时器、栈和探针由本地套件中的 `tests/cmake/dual/options.cmake` 配置。

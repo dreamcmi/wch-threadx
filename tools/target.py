@@ -67,11 +67,6 @@ class Target:
     flash: int = 0
 
     @property
-    def board_dir(self):
-        """@brief H4 共用双核板级代码，仍按完整料号核对目标身份。"""
-        return "ch32h417qeu6" if self.series == "h417" else self.name
-
-    @property
     def lock(self):
         """@brief 取得此板实际使用的两个版本锁。"""
         return sdk_lock(self.sdk)
@@ -103,10 +98,11 @@ def select(name):
 
 def add_target(parser, *, default=DEFAULT):
     """@brief 未构建时用默认板型。已有构建目录时可用此参数额外指定期望的板型。"""
-    parser.add_argument("--target", choices=sorted(TARGETS), default=default, help="目标板目录名")
+    parser.add_argument("--target", choices=sorted(TARGETS), metavar="WCH_TARGET", default=default,
+                        help="目标型号，运行 python tools/fetch.py --list-targets 查看")
 
 
-def source_target(directory, cache, *, legacy):
+def source_target(directory, cache, *, legacy, series=None):
     """@brief 从实际参与编译的板级源码识别板型。没有构建标记的旧工程还要核对芯片和原厂包。"""
     commands = json.loads((directory / "compile_commands.json").read_bytes())
     # 仓库自身也可能放在 D:/boards/... 下。先去掉当时的源码根目录，再找项目内的板级文件。
@@ -118,15 +114,25 @@ def source_target(directory, cache, *, legacy):
     board_path = boards.pop()
     ids = {value for row in commands
            for value in re.findall(r"-DWCH_BOARD_ID=([a-z0-9_]+)\b", row.get("command", ""))}
-    if ids:
+    # H4 旧工程从板名识别官方板，其他封装额外带有 WCH_BOARD_ID。
+    # 新工程的双核目录由多个型号共用，绝不能靠目录猜默认板。
+    archived_h4 = board_path == "ch32h417qeu6"
+    if board_path == "dual" or ids:
         require(not legacy, "共用板级目录的工程缺少构建身份")
         require(len(ids) == 1, "编译清单缺少唯一的目标型号")
         board = select(ids.pop())
-        require(board.board_dir == board_path, "板级源码和目标不匹配")
+        require(board.series == board_path or (archived_h4 and board.series == "dual"), "板级源码和目标不匹配")
         require(all(f"-DWCH_BOARD_ID={board.name}" in row["command"].split() for row in commands),
                 "有编译单元未声明正确的目标型号")
     else:
+        require(archived_h4, "无法识别旧工程的板级目录")
         board = select(board_path)
+    if not legacy:
+        expected_series = "h417" if archived_h4 else board.series
+        require(series == expected_series, f"{directory}: series 与板级源码不符，请重新配置")
+        soc_dir = board.soc if archived_h4 else board.series
+        soc_paths = {f.split("/")[2] for f in files if f.startswith("/soc/")}
+        require(soc_paths == {soc_dir}, "芯片源码与板级目录不匹配")
     if legacy:
         require(any(f"/soc/{board.soc}/" in f for f in files), "旧工程的芯片与板型不符")
         label = board.lock["WCH_LABEL"]
@@ -147,10 +153,11 @@ def from_build(directory, expected=None):
         board = select(info["target"])
         require(keys.get("WCH_TARGET") == keys.get("WCH_CONFIGURED_TARGET") == board.name,
                 f"{directory}: 构建目录与目标板不符")
-        require(source_target(directory, cache, legacy=False) == board, f"{directory}: 参与编译的板型不符")
+        require(source_target(directory, cache, legacy=False, series=info.get("series")) == board,
+                f"{directory}: 参与编译的板型不符")
         lock = board.lock
         layout = board.tool("layout")
-        fields = dict(series=board.series, soc=board.soc, port=board.port, evt=lock["WCH_LABEL"],
+        fields = dict(soc=board.soc, port=board.port, evt=lock["WCH_LABEL"],
                       threadx=lock["TX_TAG"], commit=lock["TX_REV"],
                       images=list(layout.IMAGES), kernels=list(layout.KERNELS))
         for key, value in fields.items():

@@ -1,10 +1,11 @@
-<!-- @file README.md
+<!-- SPDX-License-Identifier: Apache-2.0
+     @file README.md
      @brief 开发板板级引导目录说明。 -->
 
 # 开发板目录（`boards/`）
 
-这里按具体开发板存放板级 `main` 入口、时钟与串口引脚初始化以及故障现场保存。
+按芯片核数选择板级 `main` 入口、时钟、串口和故障处理。构建时由 `WCH_BOARD_ID` 区分完整料号。
 
-- [ch32h417qeu6/](ch32h417qeu6/README.md) 放 CH32H417QEU6 官方板和其他 H4 封装共用的双核启动代码。
+- [dual/](dual/README.md) 放 CH32H417QEU6 官方板和其他 H4 封装共用的双核启动代码。
 
 如果以后把工程搬到同系列（CH32H417/416/415）的另一块自制板子上，主要核对三件事：外部晶振频率（EVT 默认按 25 MHz HSE 配时钟）、串口引脚（官方板默认走 USART2 的 PA2）以及芯片 Flash/SRAM 容量。

@@ -1,9 +1,10 @@
-<!-- @file README.md
+<!-- SPDX-License-Identifier: Apache-2.0
+     @file README.md
      @brief CH32H417QEU6 官方板的启动顺序、串口归属和故障现场说明。 -->
 
-# CH32H417QEU6 官方开发板（`boards/ch32h417qeu6/`）
+# H4 双核板级启动（`boards/dual/`）
 
-本目录包含单个源文件 [boot.c](boot.c)，作为 V3F 和 V5F 镜像共同的 C 语言 `main()` 入口。
+[boot.c](boot.c) 是 V3F 和 V5F 共同的 `main()` 入口。默认板为 CH32H417QEU6 官方开发板，另外四个封装也走同一份引导，串口设置见下文。
 
 ## 其他 H4 型号怎么用
 
@@ -11,7 +12,7 @@ CH32H415REU6、CH32H416RDU6、CH32H417MEU6、CH32H417WEU6 共用这里的引导�
 
 ```powershell
 python tools/fetch.py --target ch32h416rdu6
-cmake --preset h417-release -B build/examples/h416-release -DWCH_TARGET=ch32h416rdu6
+cmake --preset dual-release -B build/examples/h416-release -DWCH_TARGET=ch32h416rdu6
 cmake --build build/examples/h416-release
 python tools/check.py build/examples/h416-release --target ch32h416rdu6
 python tools/flash.py build/examples/h416-release amp --plan
@@ -30,7 +31,7 @@ python tools/flash.py build/examples/h416-release amp --plan
 
 接 WCH-Link 或 USB 转串口模块时：
 
-- `h417-debug`、`h417-release` 和 `h417-user` 都用 PA2 接适配器 RX，共地，115200 8N1。
+- `dual-debug`、`dual-release` 和 `dual-user` 都用 PA2 接适配器 RX，共地，115200 8N1。
 - 使用本地计时固件做双向应答测试时，再把 PA3 接到适配器 TX。
 
 ## 故障现场（`wch_fault`）

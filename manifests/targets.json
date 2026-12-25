@@ -4,8 +4,8 @@
   "@brief": "H4 共用启动代码，按完整型号选择配置。flash 以 KiB 为单位。",
   "default": "ch32h417qeu6",
   "profiles": {
-    "h4_960": {"series": "h417", "soc": "ch32h417", "sdk": "H417", "port": "qingke", "gcc": 12, "flash": 960},
-    "h4_480": {"series": "h417", "soc": "ch32h417", "sdk": "H417", "port": "qingke", "gcc": 12, "flash": 480}
+    "h4_960": {"series": "dual", "soc": "ch32h417", "sdk": "H417", "port": "qingke", "gcc": 12, "flash": 960},
+    "h4_480": {"series": "dual", "soc": "ch32h417", "sdk": "H417", "port": "qingke", "gcc": 12, "flash": 480}
   },
   "targets": {
     "ch32h415reu6": "h4_960",
@@ -13,7 +13,7 @@
     "ch32h417meu6": "h4_960",
     "ch32h417weu6": "h4_960",
     "ch32h417qeu6": {
-      "series": "h417",
+      "series": "dual",
       "soc": "ch32h417",
       "sdk": "H417",
       "port": "qingke",

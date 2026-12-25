@@ -1,7 +1,8 @@
-<!-- @file README.md
+<!-- SPDX-License-Identifier: Apache-2.0
+     @file README.md
      @brief CH32H417 的 ThreadX 用户配置与节拍定时器选择。 -->
 
-# CH32H417 配置（`configs/h417/`）
+# H4 双核配置（`configs/dual/`）
 
 V3F 和 V5F 两个调度器共用这两个头文件，但编出来的镜像各自独立运行、互不共享内存对象：
 
@@ -19,14 +20,14 @@ V3F 和 V5F 两个调度器共用这两个头文件，但编出来的镜像各�
 除了直接改 `wch_timers.h`，也可以在 CMake 配置时用命令行参数覆盖（命令行显式编号优先级高于头文件）：
 
 ```powershell
-cmake --preset h417-release -DWCH_V3F_TIM=4 -DWCH_V5F_TIM=5
-cmake --build --preset h417-release
+cmake --preset dual-release -DWCH_V3F_TIM=4 -DWCH_V5F_TIM=5
+cmake --build --preset dual-release
 ```
 
 可选编号范围是 2 到 7（TIM2～TIM7），两核不能选同一个编号，否则 CMake 和 `timer_select.h` 都会报错。切回读取 `wch_timers.h` 的默认设置，将两个参数改回 `auto` 即可：
 
 ```powershell
-cmake --preset h417-release -DWCH_V3F_TIM=auto -DWCH_V5F_TIM=auto
+cmake --preset dual-release -DWCH_V3F_TIM=auto -DWCH_V5F_TIM=auto
 ```
 
 改完定时器或 `tx_user.h` 里的任何宏之后，都要重新编译并跑一遍 `tools/check.py`；如果用 MRS3 工程，也要重新运行 `tools/mrs.py` 导出。

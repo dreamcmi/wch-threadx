@@ -12,7 +12,7 @@ import tempfile
 import zlib
 
 from probe import parse_words, read_words
-from target import ROOT, from_build, require
+from target import from_build, require
 from .layout import LOCK
 
 
@@ -26,7 +26,7 @@ def build_loader(directory, work):
                     "-Os", "-march=rv32imafc", "-mabi=ilp32f", "-msmall-data-limit=0",
                     "-mno-save-restore", "-ffunction-sections", "-fdata-sections", "-nostdlib",
                     "-nostartfiles", "-Wl,--gc-sections,-Ttext=0x20100000,-e,_start",
-                    ROOT / "tools/h417/evt_load.c", evt / "SRC/Peripheral/src/ch32h417_flash.c",
+                    Path(__file__).with_name("evt_load.c"), evt / "SRC/Peripheral/src/ch32h417_flash.c",
                     "-o", "download.elf"], cwd=work, check=True)
     subprocess.run([gcc.with_name("riscv-wch-elf-objcopy.exe"), "-O", "binary",
                     "download.elf", "ram.bin"], cwd=work, check=True)

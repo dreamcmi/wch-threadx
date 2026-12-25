@@ -10,7 +10,7 @@
 
 整套机制建立在三个基础上：计数线程从头到尾只有一个 `TX_THREAD` 控制块，优先级、时间片和阻塞链表全部沿用 ThreadX 原有实现，没有另建代理线程；每个用户线程配两块独立的栈，用户栈放业务代码自己的局部变量，内核栈供 ThreadX 调度、系统调用和保存用户寄存器现场使用，哪怕用户栈指针损坏，异常入口也能通过 `mscratch` 找回内核栈；U 态拿不到 `&pulse`、`&messages` 这类内核对象指针，只传静态授权表的下标，由 M 态查表校验后再调用内核接口。
 
-下文以 [examples/h417/app.c](../examples/h417/app.c) 为例展开。目标板是 CH32H417QEU6，依赖 [CH32H417EVT-1.81](https://www.wch.cn/downloads/CH32H417EVT_ZIP.html) 和 [ThreadX v6.5.2.202603b_rel](https://github.com/eclipse-threadx/threadx/tree/v6.5.2.202603b_rel)。纯 M 态的移植过程见[基础移植说明](porting.md)。
+下文以 [examples/dual/app.c](../examples/dual/app.c) 为例展开。目标板是 CH32H417QEU6，依赖 [CH32H417EVT-1.81](https://www.wch.cn/downloads/CH32H417EVT_ZIP.html) 和 [ThreadX v6.5.2.202603b_rel](https://github.com/eclipse-threadx/threadx/tree/v6.5.2.202603b_rel)。纯 M 态的移植过程见[基础移植说明](porting.md)。
 
 - 改动应用代码，先看[跑通计数器示例](#一先跑通计数器示例)和[把现成线程改到 U 态](#二把一个现成的线程改到-u-态)。
 - 修改端口底层，按顺序看[启动与 PMP 隔离](#三启动改造内存布局与-pmp-隔离)、[第一次进 U 态](#四用户线程是怎么第一次进-u-态的)、[阻塞与两次 mret](#五等一次信号量为什么要两次-mret)、[队列传参拷贝](#六发队列时为什么要多拷贝一次)。
@@ -32,9 +32,9 @@ M 态  print_count() 收消息，每满 100 条（1 秒）从 PA2 串口打印�
 先按[根目录说明](../README.md#先跑起来)准备好工具链和依赖。下面的构建命令都在仓库根目录的 PowerShell 中执行，不需要连接开发板。要查参数和返回码，可以直接看 [M/U 接口速查](user-mode.md)。
 
 ```powershell
-cmake --preset h417-user -DWCH_FAST_ECALL=ON -DWCH_INTEGER_ONLY=OFF
-cmake --build --preset h417-user --parallel 4
-python tools/check.py build/examples/h417-user
+cmake --preset dual-user -DWCH_FAST_ECALL=ON -DWCH_INTEGER_ONLY=OFF
+cmake --build --preset dual-user --parallel 4
+python tools/check.py build/examples/dual-user
 ```
 
 镜像检查通过后，可以[上板看串口](#2-在板上看计数器输出)。
@@ -48,12 +48,12 @@ python tools/check.py build/examples/h417-user
 | `WCH_FAST_ECALL` | `ON` | 仅在混合态生效，缩短同步系统调用的关中断时间；关闭后改为每次保存和恢复全部寄存器 |
 | `WCH_FAST_SWITCH` | `ON` | 控制线程主动交出 CPU 时的现场精简，与 `WCH_FAST_ECALL` 互不冲突 |
 
-`h417-user` 预设默认打开 `WCH_USER_MODE` 和 `WCH_PMP`，纯 M 态的 `h417-release` 默认都关。只开 `WCH_USER_MODE`、关闭 `WCH_PMP` 可以单独调试换栈，但硬件不会拦截 U 态改写内核内存。
+`dual-user` 预设默认打开 `WCH_USER_MODE` 和 `WCH_PMP`，纯 M 态的 `dual-release` 默认都关。只开 `WCH_USER_MODE`、关闭 `WCH_PMP` 可以单独调试换栈，但硬件不会拦截 U 态改写内核内存。
 
 调试汇编时，可以另外编一份关闭快速 ECALL 的完整现场版本留作对照：
 
 ```powershell
-cmake --preset h417-user -B build/examples/mu-guide-full -DWCH_FAST_ECALL=OFF
+cmake --preset dual-user -B build/examples/mu-guide-full -DWCH_FAST_ECALL=OFF
 cmake --build build/examples/mu-guide-full --parallel 4
 python tools/check.py build/examples/mu-guide-full
 ```
@@ -75,7 +75,7 @@ CMake 会缓存上次传入的 `-D` 选项，不同配置建议用 `-B` 放进�
 
 ### 2. 把对象指针换成授权表下标
 
-[examples/h417/app.c](../examples/h417/app.c) 里用 `#ifdef WCH_USER_MODE` 分开了两种写法。原来纯 M 态的代码如下：
+[examples/dual/app.c](../examples/dual/app.c) 里用 `#ifdef WCH_USER_MODE` 分开了两种写法。原来纯 M 态的代码如下：
 
 ```c
 static void count_samples(ULONG unused)
@@ -154,17 +154,17 @@ check(wch_user_thread_create(&producer, "counter", &counter,
 
 ### 1. 源文件和宏定义
 
-参照[青稞端口](../cmake/ports/qingke.cmake)和 [h417_image()](../cmake/h417/images.cmake) 配置。手工搭建 MRS 工程时，记得同时核对 C 文件、汇编和链接脚本。
+参照[青稞端口](../cmake/ports/qingke.cmake)和 [dual_image()](../cmake/dual/images.cmake) 配置。手工搭建 MRS 工程时，记得同时核对 C 文件、汇编和链接脚本。
 
 - 通用端口编入 [user.c](../ports/threadx/qingke/user.c)，让它与 [dispatch.c](../ports/threadx/qingke/dispatch.c)、[context.S](../ports/threadx/qingke/context.S) 一起定义 `WCH_USER_MODE`。
-- 每个跑 ThreadX 的核编入 [user_memory.c](../soc/ch32h417/user_memory.c)，让 [boot.c](../boards/ch32h417qeu6/boot.c)、应用代码和 [vectors.S](../soc/ch32h417/vectors.S) 看到同一个宏。只做 V5F 唤醒引导的 `v5f_boot` 不需要加。
+- 每个跑 ThreadX 的核编入 [user_memory.c](../soc/dual/user_memory.c)，让 [boot.c](../boards/dual/boot.c)、应用代码和 [vectors.S](../soc/dual/vectors.S) 看到同一个宏。只做 V5F 唤醒引导的 `v5f_boot` 不需要加。
 - 汇编文件扩展名必须用大写 `.S`，GCC 才会先运行 C 预处理器。
 - 源码里多处使用 `#ifdef WCH_USER_MODE` 和 `#ifdef WCH_PMP`。手工关闭功能时要删掉宏定义，写成 `#define WCH_USER_MODE 0` 仍然会进入条件分支。
 
 刚改完启动文件或链接脚本时，可以先关闭 PMP 和快速 ECALL，用可信的计数器单独测换栈和 ECALL（软件依然检查入口和缓冲区范围，只是硬件不拦越界访存）：
 
 ```powershell
-cmake --preset h417-user -B build/examples/mu-guide-switch -DWCH_PMP=OFF -DWCH_FAST_ECALL=OFF
+cmake --preset dual-user -B build/examples/mu-guide-switch -DWCH_PMP=OFF -DWCH_FAST_ECALL=OFF
 cmake --build build/examples/mu-guide-switch --parallel 4
 python tools/check.py build/examples/mu-guide-switch
 ```
@@ -175,10 +175,10 @@ CH32H417 复位后通过执行一条 `mret` 跳进 `main()`。单步跟到这里
 
 启动过程分四步完成：
 
-1. [images.cmake](../cmake/h417/images.cmake) 在构建目录生成 EVT 启动汇编的副本，把初始化 `mstatus` 的 `0x6088`（原厂配置为 `MPP=0` 进 U 态且 `MPIE=1` 开中断）替换成 `0x7800`（单精度）或 `0x1800`（纯整数），让 `mret` 以 `MPP=3`（M 态）、`MPIE=0`（关中断）进入 `main()`。升级 EVT 时要重新核对这一行。
-2. [boot.c](../boards/ch32h417qeu6/boot.c) 的 `main()` 先关中断、将 `0x804`（`INTSYSCR`）清零以关闭硬件自动压栈和嵌套，混合态下同时清零 `mscratch`（确立 M 态运行期间 `mscratch == 0` 的约定）。接着由 V3F 初始化时钟、统一分配定时器中断（默认 V3F 用 TIM6，V5F 用 TIM7），并按模式唤醒 V5F。
+1. [images.cmake](../cmake/dual/images.cmake) 在构建目录生成 EVT 启动汇编的副本，把初始化 `mstatus` 的 `0x6088`（原厂配置为 `MPP=0` 进 U 态且 `MPIE=1` 开中断）替换成 `0x7800`（单精度）或 `0x1800`（纯整数），让 `mret` 以 `MPP=3`（M 态）、`MPIE=0`（关中断）进入 `main()`。升级 EVT 时要重新核对这一行。
+2. [boot.c](../boards/dual/boot.c) 的 `main()` 先关中断、将 `0x804`（`INTSYSCR`）清零以关闭硬件自动压栈和嵌套，混合态下同时清零 `mscratch`（确立 M 态运行期间 `mscratch == 0` 的约定）。接着由 V3F 初始化时钟、统一分配定时器中断（默认 V3F 用 TIM6，V5F 用 TIM7），并按模式唤醒 V5F。
 3. `tx_kernel_enter()` 调用 [dispatch.c](../ports/threadx/qingke/dispatch.c) 中的 `_tx_initialize_low_level()`，建好 4 KiB 中断栈和 1 KiB 空闲栈，随后调用 `wch_user_setup()`，最后才初始化节拍定时器。走到 `tx_application_define()` 时，特权锁和 PMP 已经就位。
-4. `wch_user_setup()`（位于 [user_memory.c](../soc/ch32h417/user_memory.c)）设置青稞的两个专用控制位：
+4. `wch_user_setup()`（位于 [user_memory.c](../soc/dual/user_memory.c)）设置青稞的两个专用控制位：
 
 ```c
 /* 清掉 CSR 0xBC0 第 5 位：关闭 U 态经 CSR 0x800 修改 MIE/MPIE 的通道。
@@ -190,7 +190,7 @@ __asm__ volatile("csrc 0xbc0, %0\ncsrw 0x804, %1" : : "r"(1u << 5), "r"(1u << 31
 
 ### 3. 链接脚本中的三个地址符号
 
-用户段由 [cmake/h417/user-mode.cmake](../cmake/h417/user-mode.cmake) 中的 `h417_user_sections()` 注入链接脚本。要调整区域大小直接改这个文件，`build` 目录下的 `v3f.ld` 和 `v3f.map` 用于核对生成结果。
+用户段由 [cmake/dual/user-mode.cmake](../cmake/dual/user-mode.cmake) 中的 `dual_user_sections()` 注入链接脚本。要调整区域大小直接改这个文件，`build` 目录下的 `v3f.ld` 和 `v3f.map` 用于核对生成结果。
 
 | 输入段 | 放置位置 | 复位后由谁处理 |
 | --- | --- | --- |
@@ -216,7 +216,7 @@ __wch_user_data_end    0x20116000  ┘ PMP 硬件规则覆盖到此（共 8 KiB�
 
 ### 4. PMP 寄存器的编码和差异
 
-[soc/ch32h417/user_memory.c](../soc/ch32h417/user_memory.c) 使用 RISC-V 的 NAPOT 模式描述自然对齐的 2 的幂区域。给定基址 `base` 和字节数 `size`，写给 `pmpaddrN` 的公式为（详见 [RISC-V 特权架构 PMP 章节](https://docs.riscv.org/reference/isa/v20240411/priv/machine.html#pmp)）：
+[soc/dual/user_memory.c](../soc/dual/user_memory.c) 使用 RISC-V 的 NAPOT 模式描述自然对齐的 2 的幂区域。给定基址 `base` 和字节数 `size`，写给 `pmpaddrN` 的公式为（详见 [RISC-V 特权架构 PMP 章节](https://docs.riscv.org/reference/isa/v20240411/priv/machine.html#pmp)）：
 
 ```c
 pmpaddr = (base >> 2) | ((size >> 3) - 1);
@@ -269,7 +269,7 @@ V3F 多出第 2 项是因为实板行为差异：在 V3F 上，U 态代码能正
 
 ### 3. 两块栈在内存里的布局
 
-下面的地址来自 WCH GCC 12.2 编译的 `h417-user`，在 Unicorn 仿真中跟完 V3F 单核第一轮计数。RISC-V 栈向低地址增长，标注的“栈顶”是空栈初始 `sp`，写入的数据都在它下方。
+下面的地址来自 WCH GCC 12.2 编译的 `dual-user`，在 Unicorn 仿真中跟完 V3F 单核第一轮计数。RISC-V 栈向低地址增长，标注的“栈顶”是空栈初始 `sp`，写入的数据都在它下方。
 
 ```text
 M 态内核栈：producer_stack（2048 B）
@@ -446,7 +446,7 @@ static UINT queue_call(TX_QUEUE *queue, UINT service, ULONG *buffer, ULONG wait)
 1. 在 [wch_user.h](../ports/threadx/qingke/wch_user.h) 的 `wch_user_service` 末尾追加服务号，写好内联封装并定下 `a0..a4` 参数顺序（`wch_u_flags_get` 用 `a0` 传句柄、`a1` 传掩码、`a2` 传选项、`a3` 传输出地址 `actual`、`a4` 传等待节拍）。
 2. 若涉及内核对象，在 [user.c](../ports/threadx/qingke/user.c) 的 `valid_grants()` 中补上控制块大小检查，再给需要的线程配置授权项（像 `WCH_U_TIME_GET` 这样的无对象服务不需要授权项）。
 3. 在 `service_call()` 中校验权限与缓冲区，用 M 态临时变量中转并调用官方 API，逐一核对每种返回值下输出参数的语义。`tx_event_flags_get()` 在 `TX_SUCCESS`、`TX_NO_EVENTS`、`TX_WAIT_ABORTED`、`TX_DELETED` 四种返回值下都会写回 `actual`，不能照搬队列接收只在 `TX_SUCCESS` 拷贝的做法。
-4. 用同一组输入对照运行 M 态原 API 和 U 态封装，比较返回码、输出数据和唤醒顺序，再补测错误句柄、越界地址、超时和等待中止。新服务的回归放进本地 `tests/h417/`，不改动计数示例。
+4. 用同一组输入对照运行 M 态原 API 和 U 态封装，比较返回码、输出数据和唤醒顺序，再补测错误句柄、越界地址、超时和等待中止。新服务的回归放进本地 `tests/dual/`，不改动计数示例。
 
 ## 七、外设中断怎么接，线程不动了怎么查
 
@@ -454,7 +454,7 @@ static UINT queue_call(TX_QUEUE *queue, UINT service, ULONG *buffer, ULONG wait)
 
 只要某个外设中断有可能在 U 线程运行时触发，即便中断里只收一个字节、完全不调 ThreadX，也必须经过统一的换栈入口。否则进入中断时 `sp` 仍指着用户栈、`gp` 也可能被用户代码改过，普通 C 中断函数一压栈就会踩坏用户栈。
 
-H417 启动时配置 `mtvec = _vector_base | 3` 使用地址向量表。先确认启动文件里的弱符号已被端口覆盖，特别是 3 号 `HardFault_Handler`、8 号 `Ecall_U_Mode_Handler` 和 9 号 `Break_Point_Handler`。节拍与软件中断绑定在 [soc/ch32h417/vectors.S](../soc/ch32h417/vectors.S) 中。要加 USART2 接收中断时，在同一个大写 `.S` 汇编文件里加一行即可：
+H417 启动时配置 `mtvec = _vector_base | 3` 使用地址向量表。先确认启动文件里的弱符号已被端口覆盖，特别是 3 号 `HardFault_Handler`、8 号 `Ecall_U_Mode_Handler` 和 9 号 `Break_Point_Handler`。节拍与软件中断绑定在 [soc/dual/vectors.S](../soc/dual/vectors.S) 中。要加 USART2 接收中断时，在同一个大写 `.S` 汇编文件里加一行即可：
 
 ```asm
 /* @brief USART2 先经过统一的换栈入口，再调用普通 C 回调 serial_rx_isr。 */
@@ -504,7 +504,7 @@ WCH_THREADX_IRQ USART2_IRQHandler, serial_rx_isr
 前文列出的地址只对应本次构建，换核、改编译选项或增删代码都会挪动位置。把 MounRiver Studio 3 里 WCH GCC 12 的 `bin` 目录加入当前 PowerShell 的 `PATH`，运行下面几行（最后一行两个地址替换成上一行反汇编里的 `ecall` 地址）：
 
 ```powershell
-$elf = "build/examples/h417-user/v3f.elf"
+$elf = "build/examples/dual-user/v3f.elf"
 riscv-wch-elf-nm -n $elf | Where-Object { $_ -match '__wch_user_|count_samples|user_stack|producer_stack|wch_ecall_' }
 riscv-wch-elf-objdump -d --disassemble=count_samples $elf
 riscv-wch-elf-addr2line -f -i -e $elf 0x2010702e 0x2010701c
@@ -521,14 +521,14 @@ riscv-wch-elf-addr2line -f -i -e $elf 0x2010702e 0x2010701c
 | 5 | `0x2010701C`、`_tx_queue_send` | 循环回跳后执行发队列 `ecall`（`a7 = 6`）。对比两处 `a1`，一次在 U 栈，一次在 M 栈副本 |
 | 6 | `0x20107020` | 消息发送完成回到 U 态，确认 `a0 == 0`，再进入下一轮等待 |
 
-调试 AMP 时分别加载 `amp_v3f.elf` 和 `amp_v5f.elf`。两核各有独立的 `producer`、授权表、`wch_user_fault` 和 ThreadX 内核，V3F 的句柄在 V5F 上没有对应含义。需要对照两核时先同时暂停，单核长时间停住可能触发对端 5 秒超时（`0xA1`）。要在 MRS3 中查看工程，运行 `python tools/mrs.py build/examples/h417-user`。
+调试 AMP 时分别加载 `amp_v3f.elf` 和 `amp_v5f.elf`。两核各有独立的 `producer`、授权表、`wch_user_fault` 和 ThreadX 内核，V3F 的句柄在 V5F 上没有对应含义。需要对照两核时先同时暂停，单核长时间停住可能触发对端 5 秒超时（`0xA1`）。要在 MRS3 中查看工程，运行 `python tools/mrs.py build/examples/dual-user`。
 
 ### 2. 在板上看计数器输出
 
 把 PA2 接到 WCH-LinkE 串口的 RX，两边共地，串口设为 115200、8N1。下面这条命令会覆盖板上固件。只跑一个核时，把 `amp` 换成 `v3f` 或 `v5f`。
 
 ```powershell
-python tools/flash.py build/examples/h417-user amp --flash
+python tools/flash.py build/examples/dual-user amp --flash
 ```
 
 V5F 单核使用带 V3F 引导的 `v5f_pair.bin`，`v5f_boot` 唤醒 V5F 后休眠。AMP 使用 `amp_pair.bin`，两核各跑一套计数器，只有 V3F 从串口输出。下面是 AMP 的前三行计数日志。

@@ -10,7 +10,7 @@
 
 ## 构建开关
 
-[h417-user](../README.md#试一下-mu-混合运行) 预设让计数线程在 U 态运行，定时器和打印线程留在 M 态。只启用 `WCH_USER_MODE` 时可以调试换栈，硬件内存隔离还需要 `WCH_PMP`。
+[dual-user](../README.md#试一下-mu-混合运行) 预设让计数线程在 U 态运行，定时器和打印线程留在 M 态。只启用 `WCH_USER_MODE` 时可以调试换栈，硬件内存隔离还需要 `WCH_PMP`。
 
 | CMake 选项 | 默认 | 打开后的作用 |
 | --- | --- | --- |
@@ -20,7 +20,7 @@
 
 ## 怎样加一个用户线程
 
-在 M 态先创建通信对象，再按[计数器示例](../examples/h417/app.c)填好 `wch_user_config`，调用 `wch_user_thread_create()`。普通 `tx_thread_create()` 仍创建 M 线程。定义见 [wch_user.h](../ports/threadx/qingke/wch_user.h)。
+在 M 态先创建通信对象，再按[计数器示例](../examples/dual/app.c)填好 `wch_user_config`，调用 `wch_user_thread_create()`。普通 `tx_thread_create()` 仍创建 M 线程。定义见 [wch_user.h](../ports/threadx/qingke/wch_user.h)。
 
 | 参数 | 放哪里 | 怎么填 |
 | --- | --- | --- |
@@ -51,7 +51,7 @@
 
 ## PMP 的实际范围
 
-[链接布局](../cmake/h417/user-mode.cmake) 使用代码的 SRAM 运行地址。用户代码和常量随 EVT 的 `.highcode` 一起搬运，用户零初始化数据和栈随 `.bss` 清零。[硬件初始化](../soc/ch32h417/user_memory.c) 在每个核运行调度器前执行一次，读回不一致就停机。V5F 单核运行时的 V3F 引导镜像不启用混合态。
+[链接布局](../cmake/dual/user-mode.cmake) 使用代码的 SRAM 运行地址。用户代码和常量随 EVT 的 `.highcode` 一起搬运，用户零初始化数据和栈随 `.bss` 清零。[硬件初始化](../soc/dual/user_memory.c) 在每个核运行调度器前执行一次，读回不一致就停机。V5F 单核运行时的 V3F 引导镜像不启用混合态。
 
 | 编号 | V3F | V5F |
 | --- | --- | --- |

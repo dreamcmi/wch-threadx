@@ -3,7 +3,7 @@
 # @brief H417 的 U 代码放入 EVT 搬运的运行段，用户栈放入 EVT 清零的 BSS。
 
 # @brief 两个区域分别按自身大小对齐，供 PMP 的 NAPOT 模式使用。
-function(h417_user_sections output cpu)
+function(dual_user_sections output cpu)
     set(layout "${${output}}")
     # GCC 为自定义栈段标注 PROGBITS。显式声明 NOLOAD，避免把整块零值 BSS 写进 Flash。
     string(REPLACE ".bss :" ".bss (NOLOAD) :" layout "${layout}")

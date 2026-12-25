@@ -10,9 +10,9 @@
 | 层级 | 目录 / 文件 | 负责内容 |
 | --- | --- | --- |
 | 处理器端口层 | [ports/threadx/qingke/](../ports/threadx/qingke/README.md) | 栈帧布局、寄存器保存恢复、首次调度、主动切换、中断统一入口 |
-| 芯片支持层 | [soc/ch32h417/](../soc/ch32h417/README.md) | TIM 节拍驱动、中断向量绑定、双核 IPC/HSEM 通信 |
-| 板级引导层 | [boards/ch32h417qeu6/boot.c](../boards/ch32h417qeu6/boot.c) | 关硬件压栈、配时钟、分配双核中断、唤醒 V5F、串口日志和故障现场 |
-| 配置与构建 | [configs/h417/](../configs/h417/README.md)、[H417 构建](../cmake/h417/README.md) | 节拍频率、定时器编号、ABI 开关、生成原厂启动和链接脚本的构建副本 |
+| 芯片支持层 | [soc/dual/](../soc/dual/README.md) | TIM 节拍驱动、中断向量绑定、双核 IPC/HSEM 通信 |
+| 板级引导层 | [boards/dual/boot.c](../boards/dual/boot.c) | 关硬件压栈、配时钟、分配双核中断、唤醒 V5F、串口日志和故障现场 |
+| 配置与构建 | [configs/dual/](../configs/dual/README.md)、[H417 构建](../cmake/dual/README.md) | 节拍频率、定时器编号、ABI 开关、生成原厂启动和链接脚本的构建副本 |
 
 ## 一、为什么不能直接用 ThreadX 官方 RISC-V 端口
 
@@ -26,7 +26,7 @@ Eclipse ThreadX 的 `ports/risc-v32/gnu/` 自带一套 RISC-V32 端口，但在 
 
 ## 二、不动原厂文件，改造启动汇编和链接脚本
 
-仓库保留 `third_party/` 下的原厂文件。[fetch.py](../tools/fetch.py) 每次都会校验 SHA-256。[H417 的 h417_image()](../cmake/h417/images.cmake) 在配置阶段读入启动汇编和链接脚本，按规则替换后将副本写入构建目录。
+仓库保留 `third_party/` 下的原厂文件。[fetch.py](../tools/fetch.py) 每次都会校验 SHA-256。[H417 的 dual_image()](../cmake/dual/images.cmake) 在配置阶段读入启动汇编和链接脚本，按规则替换后将副本写入构建目录。
 
 这样升级 EVT 版本时不会丢改动；替换前也带有格式校验，如果新版 EVT 改了原厂写法，CMake 会直接报错提示核对。
 
@@ -100,7 +100,7 @@ C 库堆大小通过 `-DWCH_LIBC_HEAP_SIZE=4096` 调整（不用 `malloc` 可以
 
 ## 三、板级启动与双核初始化（`boot.c`）
 
-复位后启动汇编执行 `mret` 进入 [boards/ch32h417qeu6/boot.c](../boards/ch32h417qeu6/boot.c) 的 `main()`。
+复位后启动汇编执行 `mret` 进入 [boards/dual/boot.c](../boards/dual/boot.c) 的 `main()`。
 
 ```c
 __asm__ volatile("csrci mstatus, 8\ncsrw 0x804, zero" ::: "memory");
@@ -142,7 +142,7 @@ void _tx_initialize_low_level(void)
 
 这里依次确保 `mstatus.MIE = 0`；准备好 16 字节对齐的 4 KiB 独立中断栈 `irq_stack[1024]` 并填满 `0xA5`（既供水位扫描，也在每次中断退出时由 `wch_irq_dispatch()` 检查栈底 `irq_stack[0] == 0xA5A5A5A5u`，被踩坏直接 `wch_panic(0xE1)`）；把链接脚本划出的 `__tx_free_memory_start` 交给 `_tx_initialize_unused_memory`（即 `tx_application_define` 收到的 `first_unused_memory`）；在 1 KiB 独立空闲栈 `idle_stack[256]` 顶构造初始帧 `idle_frame`，指向 `idle()`（循环执行 `wfi`，开 `TX_NO_WFI=ON` 时执行 `nop`），无就绪线程时切到这里等中断，不占业务线程栈也不占中断栈；最后调用 `wch_tick_init()` 配好节拍定时器（此时 CPU 全局中断 `MIE` 仍关闭，不会提前触发）。
 
-之后 ThreadX 初始化调度结构、创建系统定时器线程（栈大小在 [tx_user.h](../configs/h417/tx_user.h) 中设为 2048 B），再调用 `tx_application_define()`。`tx_application_define()` 运行在首个线程启动前，只用于创建对象和线程，不能阻塞等待。
+之后 ThreadX 初始化调度结构、创建系统定时器线程（栈大小在 [tx_user.h](../configs/dual/tx_user.h) 中设为 2048 B），再调用 `tx_application_define()`。`tx_application_define()` 运行在首个线程启动前，只用于创建对象和线程，不能阻塞等待。
 
 ### 3. 构造新线程首帧：`_tx_thread_stack_build`（`dispatch.c`）
 
@@ -268,15 +268,15 @@ RISC-V 的 `x0` 恒为 0 不用存，`x2`（`sp`）出栈时靠加帧长还原�
 
 ### 1. 为什么用 TIM6 / TIM7 做节拍而不是 SysTick
 
-[soc/ch32h417/tick.c](../soc/ch32h417/tick.c) 没有用芯片自带的 `SysTick0` 和 `SysTick1`，而是默认选了 TIM6（V3F）和 TIM7（V5F）：
+[soc/dual/tick.c](../soc/dual/tick.c) 没有用芯片自带的 `SysTick0` 和 `SysTick1`，而是默认选了 TIM6（V3F）和 TIM7（V5F）：
 
 - 原厂 `debug.c` 里的 `Delay_Us` / `Delay_Ms` 会操作 `SysTick0` / `SysTick1`，仓库性能测试也把它们留作 100 MHz 自由运行的计时器，分开用互不干扰。
 - TIM6 和 TIM7 是基础定时器，不带 PWM、捕获和比较通道，拿来做 1 kHz 节拍不浪费引脚资源，两核的更新标志和中断向量也彼此独立。
-- 如果项目要用 TIM6 或 TIM7，改 [configs/h417/wch_timers.h](../configs/h417/wch_timers.h) 或在 CMake 传 `-DWCH_V3F_TIM=.. -DWCH_V5F_TIM=..` 可换成 TIM2～TIM7 中的任意两个，只要两核不重复，[timer_select.h](../soc/ch32h417/timer_select.h) 和 CMake 会自动校验冲突并替换对应的时钟、IRQ 号和向量名。
+- 如果项目要用 TIM6 或 TIM7，改 [configs/dual/wch_timers.h](../configs/dual/wch_timers.h) 或在 CMake 传 `-DWCH_V3F_TIM=.. -DWCH_V5F_TIM=..` 可换成 TIM2～TIM7 中的任意两个，只要两核不重复，[timer_select.h](../soc/dual/timer_select.h) 和 CMake 会自动校验冲突并替换对应的时钟、IRQ 号和向量名。
 
 `wch_tick_init()` 先检查 `HCLKClock`（默认 100 MHz）能否被 1 MHz 整除、1 MHz 能否被 `TX_TIMER_TICKS_PER_SECOND`（1000）整除、分频和重装值是否不超过 16 位（65536），不满足就调 `wch_panic(0x10)`。接着配出 1 MHz 计数基准（`PSC = HCLKClock / 1000000 - 1`）和 1 ms 周期（`ATRLR = 1000 - 1`），把节拍中断优先级设为较低的 `0xE0`，使能 `TIM_UIE` 和 `Software_IRQn` 后启动计数。
 
-节拍中断经 [vectors.S](../soc/ch32h417/vectors.S) 进 `wch_tick_isr()`，清 `TIM_UIF`、递增不受 `tx_time_set()` 影响的硬件单调计数 `wch_ticks`（供 AMP 超时判断使用），再调上游 `_tx_timer_interrupt()` 推进系统时钟、软件定时器和时间片。开启实验选项 `-DWCH_COMPACT_TICK=ON` 时，不链接上游 `tx_timer_interrupt.S`，改走 `tick.c` 内联的 `advance_tick()`，省一次汇编跳转，语义经 1,008 轮官方用例核对一致。
+节拍中断经 [vectors.S](../soc/dual/vectors.S) 进 `wch_tick_isr()`，清 `TIM_UIF`、递增不受 `tx_time_set()` 影响的硬件单调计数 `wch_ticks`（供 AMP 超时判断使用），再调上游 `_tx_timer_interrupt()` 推进系统时钟、软件定时器和时间片。开启实验选项 `-DWCH_COMPACT_TICK=ON` 时，不链接上游 `tx_timer_interrupt.S`，改走 `tick.c` 内联的 `advance_tick()`，省一次汇编跳转，语义经 1,008 轮官方用例核对一致。
 
 ### 2. 给自己的应用接入外设中断
 
@@ -313,7 +313,7 @@ void my_timer_isr(void)
 
 ### 1. 五个 ELF 与两个组合 BIN
 
-CMake 一次生成 5 个 ELF，对应三种运行模式。[tools/check.py](../tools/check.py) 加载 [H417 校验规则](../tools/h417/image.py)，核对各 ELF 的入口地址、向量表、ABI、内存边界和版本串，再按偏移拼出双核整包 BIN。中间间隙填 `0xFF`。
+CMake 一次生成 5 个 ELF，对应三种运行模式。[tools/check.py](../tools/check.py) 加载 [H417 校验规则](../tools/dual/image.py)，核对各 ELF 的入口地址、向量表、ABI、内存边界和版本串，再按偏移拼出双核整包 BIN。中间间隙填 `0xFF`。
 
 | 运行模式 | Flash 偏移 `0x00000` | Flash 偏移 `0x10000` | 实际烧录文件 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -325,11 +325,11 @@ CMake 一次生成 5 个 ELF，对应三种运行模式。[tools/check.py](../to
 
 ### 2. 双核 AMP 各自独立
 
-AMP 模式下，V3F 和 V5F 各自链接一份完整的 ThreadX 静态库，拥有独立的 RAM、节拍定时器、线程表、就绪队列和内核对象。即使像 [examples/h417/app.c](../examples/h417/app.c) 那样编译同一份源码，两核里的 `messages` 和 `pulse` 地址不同、数据隔离。一个核不能操作另一个核的 `TX_QUEUE *` 或 `TX_SEMAPHORE *`，也不支持跨核迁移线程。
+AMP 模式下，V3F 和 V5F 各自链接一份完整的 ThreadX 静态库，拥有独立的 RAM、节拍定时器、线程表、就绪队列和内核对象。即使像 [examples/dual/app.c](../examples/dual/app.c) 那样编译同一份源码，两核里的 `messages` 和 `pulse` 地址不同、数据隔离。一个核不能操作另一个核的 `TX_QUEUE *` 或 `TX_SEMAPHORE *`，也不支持跨核迁移线程。
 
-### 3. 核间通信实现（`soc/ch32h417/amp.c`）
+### 3. 核间通信实现（`soc/dual/amp.c`）
 
-[amp.c](../soc/ch32h417/amp.c) 组合了三个硬件资源实现握手通道：
+[amp.c](../soc/dual/amp.c) 组合了三个硬件资源实现握手通道：
 
 - 共享 RAM（`0x2017F000`，4 KiB）存放 `amp_shared` 结构体，记录魔数 `AMP_MAGIC`（`0x414D5031`，即 ASCII `"AMP1"`）、两核发送计数 `counts[2]`、累计总数 `total` 和校验载荷 `payload[2]`。
 - 硬件信号量 `HSEM_ID1`（`HSEM_FastTake` / `HSEM_ReleaseOneSem`）给共享区加互斥锁，拿不到锁不死等，直接返回等下一轮。
@@ -346,7 +346,7 @@ AMP 模式下，V3F 和 V5F 各自链接一份完整的 ThreadX 静态库，拥�
 确认应用、中断回调、外设驱动和链接库都不用硬件浮点后，可以开启 `WCH_INTEGER_ONLY=ON`。完整帧从 272 B 缩到 144 B，快速主动帧从 272 B 缩到 80 B。建议用独立目录构建，并在实际负载下核对耗时。
 
 ```powershell
-cmake --preset h417-release -B build/examples/integer -DWCH_INTEGER_ONLY=ON
+cmake --preset dual-release -B build/examples/integer -DWCH_INTEGER_ONLY=ON
 cmake --build build/examples/integer
 python tools/check.py build/examples/integer
 ```
@@ -367,14 +367,14 @@ python tools/check.py build/examples/integer
 | `WCH_COMPACT_TICK` | `OFF` | 用 `tick.c` 中的合并版 `advance_tick()` 代替上游 `tx_timer_interrupt.S` |
 | `TX_NO_WFI` | `OFF` | 空闲线程不执行 `wfi`，改为开中断 `nop` 轮询 |
 | `TX_ENABLE_EXECUTION_CHANGE_NOTIFY` | `OFF` | 打开 ThreadX 执行通知钩子（`_tx_execution_*`），供分析工具统计各线程和 ISR 耗时 |
-| `WCH_V3F_TIM` / `WCH_V5F_TIM` | `auto`（6 / 7） | 覆盖 [wch_timers.h](../configs/h417/wch_timers.h) 的节拍定时器编号，可选 2～7，两核不能重复 |
+| `WCH_V3F_TIM` / `WCH_V5F_TIM` | `auto`（6 / 7） | 覆盖 [wch_timers.h](../configs/dual/wch_timers.h) 的节拍定时器编号，可选 2～7，两核不能重复 |
 | `WCH_LIBC_HEAP_SIZE` | `4096` | 每核给 EVT `_sbrk` 预留的 C 库堆字节数，16 字节对齐，之后为 ThreadX 空闲内存 |
 
 测试和性能诊断开关（`WCH_SMOKE_TESTS`、`WCH_API_TESTS`、`WCH_PROFILE`、`WCH_UPSTREAM_TESTS` 等）需要本地测试套件。
 
 ## 九、调试排错与常见故障码
 
-板子卡住时，用 GDB 或 OpenOCD 停核查看 [boot.c](../boards/ch32h417qeu6/boot.c) 里的 `wch_fault`。`wch_panic(code)` 关掉中断，记录错误码和当时的 `mepc`、`mcause`、`mstatus`，随后停机。混合态下如果只是一个 U 线程停止，先查本核的 [wch_user_fault](user-mode.md#用户线程停止时查哪里)。
+板子卡住时，用 GDB 或 OpenOCD 停核查看 [boot.c](../boards/dual/boot.c) 里的 `wch_fault`。`wch_panic(code)` 关掉中断，记录错误码和当时的 `mepc`、`mcause`、`mstatus`，随后停机。混合态下如果只是一个 U 线程停止，先查本核的 [wch_user_fault](user-mode.md#用户线程停止时查哪里)。
 
 ```c
 volatile struct {
@@ -385,22 +385,22 @@ volatile struct {
 } wch_fault;
 ```
 
-下表列出板级启动、端口和普通示例的故障码。运行测试固件时，回归断言和计时探针故障码另见本地 `tests/h417/README.md`。
+下表列出板级启动、端口和普通示例的故障码。运行测试固件时，回归断言和计时探针故障码另见本地 `tests/dual/README.md`。
 
 | 故障码 | 来源文件 | 含义 |
 | --- | --- | --- |
-| `0x10` | `soc/ch32h417/tick.c` | `HCLKClock` 或 `TX_TIMER_TICKS_PER_SECOND` 算不出合法的 1 MHz 分频 / 16 位重装值 |
-| `0x11` | `boards/ch32h417qeu6/boot.c` | 串口发送轮询 `TXE` 超时（检查引脚、时钟或是否抢串口） |
-| `0x12` | `boards/ch32h417qeu6/boot.c` | `tx_kernel_enter()` 意外返回 |
-| `0xA1` | `soc/ch32h417/amp.c` | 双核 AMP 对端超过 5 秒无新应答（检查对端是否启动、是否高频调 `amp_poll`） |
-| `0xA2` | `soc/ch32h417/amp.c` | 共享区 `0x2017F000` 的魔数不对，或 `total != counts[0] + counts[1]` |
-| `0xA3` | `soc/ch32h417/amp.c` | IPC 收到的序号不是递增 +1，或 `payload` 异或校验失败 |
+| `0x10` | `soc/dual/tick.c` | `HCLKClock` 或 `TX_TIMER_TICKS_PER_SECOND` 算不出合法的 1 MHz 分频 / 16 位重装值 |
+| `0x11` | `boards/dual/boot.c` | 串口发送轮询 `TXE` 超时（检查引脚、时钟或是否抢串口） |
+| `0x12` | `boards/dual/boot.c` | `tx_kernel_enter()` 意外返回 |
+| `0xA1` | `soc/dual/amp.c` | 双核 AMP 对端超过 5 秒无新应答（检查对端是否启动、是否高频调 `amp_poll`） |
+| `0xA2` | `soc/dual/amp.c` | 共享区 `0x2017F000` 的魔数不对，或 `total != counts[0] + counts[1]` |
+| `0xA3` | `soc/dual/amp.c` | IPC 收到的序号不是递增 +1，或 `payload` 异或校验失败 |
 | `0xE1` | `ports/threadx/qingke/dispatch.c` | 中断系统栈底部的 `0xA5A5A5A5` 哨兵被改写，说明 ISR 栈溢出 |
-| `0xE2` | `soc/ch32h417/user_memory.c` | U 态中断权限或软件压栈锁定配置读回不一致 |
-| `0xE3` | `soc/ch32h417/user_memory.c` | PMP 地址或策略读回不一致，停止启动 |
+| `0xE2` | `soc/dual/user_memory.c` | U 态中断权限或软件压栈锁定配置读回不一致 |
+| `0xE3` | `soc/dual/user_memory.c` | PMP 地址或策略读回不一致，停止启动 |
 | `0xE4` | `ports/threadx/qingke/user.c` | 终止出错的当前线程后意外返回 |
 | `0xF0` | `boot.c` 或 `context.S` | 纯 M 下的 HardFault，或混合态下的 NMI、M 态 ECALL 和不可恢复的 M 态异常。结合 `pc` 和 `cause` 查指令 |
-| `0x100 + status` | `examples/h417/app.c` | ThreadX API 调用失败。减去 `0x100` 就是 `tx_api.h` 中的错误码 |
+| `0x100 + status` | `examples/dual/app.c` | ThreadX API 调用失败。减去 `0x100` 就是 `tx_api.h` 中的错误码 |
 
 ## 十、移植到其他沁恒 RISC-V 芯片时的核对项
 

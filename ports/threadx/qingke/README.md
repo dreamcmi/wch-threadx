@@ -8,7 +8,7 @@
 | 文件 | 内容 |
 | --- | --- |
 | [wch_user.h](wch_user.h) | 用户线程的配置、授权表和 `wch_u_*` 内联接口 |
-| [user.c](user.c) | M 态的参数检查、对象授权、阻塞调用和用户故障处理，硬件设置见 [user_memory.c](../../../soc/ch32h417/user_memory.c) |
+| [user.c](user.c) | M 态的参数检查、对象授权、阻塞调用和用户故障处理，硬件设置见 [user_memory.c](../../../soc/dual/user_memory.c) |
 | [tx_port.h](tx_port.h) | 包含 `frame.h` 和上游 `tx_port_riscv32_common.h`，定义版本号 `_tx_version_id`，提供可选的 V5F 单条 CSR 临界区恢复覆盖（`WCH_SINGLE_CSR_RESTORE`） |
 | [frame.h](frame.h) | C 和汇编共用的栈帧常量表，在预处理期核对指令集与 ABI（拒绝 RV32E、RVV 或混用软硬浮点），给出单精度（272 B）和纯整数（完整 144 B / 快速 80 B）的字节偏移 |
 | [context.S](context.S) | 汇编切换核心：`_tx_thread_schedule`（首次调度）、`_tx_thread_system_return`（主动切换）、`wch_irq_entry`（异步中断公共入口）及 `.Lrestore` / `.Lrestore_call`（按目标帧的 `call_frame` 标记恢复现场并 `mret`） |

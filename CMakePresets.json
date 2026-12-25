@@ -4,39 +4,41 @@
     "wch-threadx.local/metadata": {
       "SPDX-License-Identifier": "Apache-2.0",
       "@file": "CMakePresets.json",
-      "@brief": "H417 的 Debug、Release 和 M/U 示例构建预设。"
+      "@brief": "H4 双核示例预设，保留已有 H417 构建命令。"
     }
   },
   "configurePresets": [
     {
-      "name": "h417-debug",
+      "name": "wch-base",
+      "hidden": true,
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/examples/${presetName}",
       "toolchainFile": "${sourceDir}/cmake/wch.cmake",
-      "cacheVariables": {
-        "WCH_TARGET": "ch32h417qeu6",
-        "CMAKE_BUILD_TYPE": "Debug",
-        "CMAKE_EXPORT_COMPILE_COMMANDS": true
-      }
+      "cacheVariables": { "CMAKE_EXPORT_COMPILE_COMMANDS": true }
     },
     {
-      "name": "h417-release",
-      "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build/examples/${presetName}",
-      "toolchainFile": "${sourceDir}/cmake/wch.cmake",
-      "cacheVariables": {
-        "WCH_TARGET": "ch32h417qeu6",
-        "CMAKE_BUILD_TYPE": "Release",
-        "CMAKE_EXPORT_COMPILE_COMMANDS": true
-      }
+      "name": "dual-debug",
+      "inherits": "wch-base",
+      "cacheVariables": { "WCH_TARGET": "ch32h417qeu6", "CMAKE_BUILD_TYPE": "Debug" }
     },
     {
-      "name": "h417-user",
-      "inherits": "h417-release",
+      "name": "dual-release",
+      "inherits": "wch-base",
+      "cacheVariables": { "WCH_TARGET": "ch32h417qeu6", "CMAKE_BUILD_TYPE": "Release" }
+    },
+    {
+      "name": "dual-user",
+      "inherits": "dual-release",
       "cacheVariables": { "WCH_USER_MODE": "ON", "WCH_PMP": "ON" }
-    }
+    },
+    { "name": "h417-debug", "inherits": "dual-debug", "displayName": "兼容旧命令 h417-debug" },
+    { "name": "h417-release", "inherits": "dual-release", "displayName": "兼容旧命令 h417-release" },
+    { "name": "h417-user", "inherits": "dual-user", "displayName": "兼容旧命令 h417-user" }
   ],
   "buildPresets": [
+    { "name": "dual-debug", "configurePreset": "dual-debug" },
+    { "name": "dual-release", "configurePreset": "dual-release" },
+    { "name": "dual-user", "configurePreset": "dual-user" },
     {
       "name": "h417-debug",
       "configurePreset": "h417-debug"

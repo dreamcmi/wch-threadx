@@ -18,16 +18,18 @@
 | 位置 | 负责的内容 |
 | --- | --- |
 | [ports/threadx/](ports/threadx/README.md) | 按内核和 ABI 放栈帧、临界区、调度、上下文切换、通用中断入口和可选的用户态服务。具体引脚和外设地址留在板级或芯片层 |
-| [`soc/<芯片>/`](soc/README.md) | 同一芯片各开发板共用的节拍驱动、向量绑定、芯片专用 CSR、PMP、核间通信 |
-| [`boards/<板型>/`](boards/README.md) | 具体板子的 `main`、引导顺序、晶振、时钟、引脚、串口、调试和故障现场 |
-| [`configs/<系列>/`](configs/README.md) | `tx_user.h`、内核裁剪、节拍频率和可覆盖的定时器默认值 |
-| [`examples/<系列>/`](examples/README.md) | 能直接编译运行的最小应用。用线程、定时器、信号量、队列展示实际协作，写明如何看到运行结果 |
-| [cmake/](cmake/README.md)、[manifests/](manifests/README.md) | 按板型登记系列、芯片、端口、SDK 和工具链。端口选项在 `cmake/ports/`，启动、布局和镜像登记放 `cmake/<系列>/` |
-| [tools/](tools/README.md) | 拉取依赖、校验镜像、烧录、导出 MRS3 工程。芯片专用辅助程序放 `tools/<系列>/` |
-| `tests/<系列>/`、`tests/<系列>/profile/` | 板端回归、故障注入、官方用例适配和计时探针。H417 的板端测试说明在 `tests/h417/README.md` |
-| `tests/scripts/`、`tests/cmake/` | 公共命令和上游用例构建。各系列的仿真、采样和回归组合放 `tests/scripts/targets/<系列>/`，板端专用测试配置放 `tests/cmake/<系列>/` |
+| [`soc/<分组>/`](soc/README.md) | 同一芯片各开发板共用的节拍驱动、向量绑定、芯片专用 CSR、PMP、核间通信 |
+| [`boards/<分组>/`](boards/README.md) | 具体板子的 `main`、引导顺序、晶振、时钟、引脚、串口、调试和故障现场 |
+| [`configs/<分组>/`](configs/README.md) | `tx_user.h`、内核裁剪、节拍频率和可覆盖的定时器默认值 |
+| [`examples/<分组>/`](examples/README.md) | 能直接编译运行的最小应用。用线程、定时器、信号量、队列展示实际协作，写明如何看到运行结果 |
+| [cmake/](cmake/README.md)、[manifests/](manifests/README.md) | 按板型登记系列、芯片、端口、SDK 和工具链。端口选项在 `cmake/ports/`，启动、布局和镜像登记放 `cmake/<分组>/` |
+| [tools/](tools/README.md) | 拉取依赖、校验镜像、烧录、导出 MRS3 工程。芯片专用辅助程序放 `tools/<分组>/` |
+| `tests/<分组>/`、`tests/<分组>/profile/` | 板端回归、故障注入、官方用例适配和计时探针。H417 的板端测试说明在 `tests/dual/README.md` |
+| `tests/scripts/`、`tests/cmake/` | 公共命令和上游用例构建。各系列的仿真、采样和回归组合放 `tests/scripts/targets/<分组>/`，板端专用测试配置放 `tests/cmake/<分组>/` |
 
-芯片和板型目录沿用现有的小写命名。H417 对应 `soc/ch32h417/`、`boards/ch32h417qeu6/`、`configs/h417/`、`examples/h417/` 和 `tests/h417/`。同一系列的预设、脚本和结果目录使用同一个系列简称。
+上表里的 `<分组>` 由清单的 `series` 指定。按芯片实际核数分组，构建、配置、板级、芯片、示例、工具和测试各层统一。H4 只跑 V3F 或 V5F 时也用 `dual/`。芯片和板型有专用实现时再放到对应分组下面，不在同一级混用料号和核数。
+
+H4 预设以 `dual-` 开头。已有 `h417-*` 命令保留为兼容入口，继承对应的 `dual-*` 配置。改目录时保留历史记录里的原料号、包名、镜像名和摘要。
 
 示例、功能回归、性能测量、官方用例使用独立构建目标或预设。每个运行 ThreadX 的镜像只链接一个 `tx_application_define()`。压测循环、故障注入、测试断言、打点和采集脚本都放 `tests/`，普通示例不依赖测试固件或探针。
 
@@ -36,7 +38,7 @@
 - 根目录 [README.md](README.md) 维护已支持的目标、快速上手和常用入口。[ROADMAP.md](ROADMAP.md) 维护计划、未完成事项和验收条件。区分计划支持、已编译、已仿真和已上板。
 - [docs/](docs/README.md) 只放长期有用的移植教程、接口说明、使用方法和排错指南。讲设计取舍时简述原因并链接对应报告。性能对比、回归记录和测试命令清单放在测试目录。
 - 新建或调整源码目录时，补齐对应的中文 `README.md`，简要说明每个文件的用途、入口和必要配置。示例的接线、运行方法和预期输出跟着示例放。相同内容维护一份，其余地方用相对链接。
-- `tests/README.md` 是本地测试入口。芯片专用测量与复现步骤放 `tests/<系列>/measure.md`。按 `tests/results/README.md` 的约定把实测报告、优化前后对照、JSON、SVG 和可重放的原始帧放到 `tests/results/<系列>/`，更新该目录索引。
+- `tests/README.md` 是本地测试入口。芯片专用测量与复现步骤放 `tests/<分组>/measure.md`。按 `tests/results/README.md` 的约定把实测报告、优化前后对照、JSON、SVG 和可重放的原始帧放到 `tests/results/<分组>/`，更新该目录索引。
 - 临时日志留在 `build/board/`。归档时保留原始记录和当时的源码位置，另存新基线。移动文件后检查入口、相对路径、标题锚点、图片、脚本命令和数据链接，清掉失效引用。
 
 ## 代码和注释
@@ -47,8 +49,8 @@
 - 自写的 C 和头文件遵循根目录 [.clang-format](.clang-format)。4 个空格、禁用 Tab、100 列、Allman 大括号、指针靠变量名、保留包含顺序。仅格式化本次改动的自写文件。下面以一个文件为例，实际换成改动路径。
 
 ```powershell
-clang-format --style=file -i examples/h417/app.c
-clang-format --style=file --dry-run --Werror examples/h417/app.c
+clang-format --style=file -i examples/dual/app.c
+clang-format --style=file --dry-run --Werror examples/dual/app.c
 ```
 
 ## 依赖和构建
@@ -78,7 +80,13 @@ clang-format --style=file --dry-run --Werror examples/h417/app.c
 
 ## 测试与验收
 
-按改动范围选检查项。只改文档时检查内容、链接和命令，涉及报告时核对原始数据和重放结果。改动通用端口、ABI、启动、链接或调度时，回归所有受影响的目标和配置。
+**按实际影响选检查项。小改动做完必要检查就停，不默认跑全量回归，也不在后台继续跑。**
+
+- 只改文档、注释或排版，核对改动内容、相关链接、锚点和命令，检查 Git 差异即可。改了报告数据或结论，再核对对应的原始记录。无需编译、仿真或上板。
+- 只移动目录、调整文件名或同步引用，查找残留的旧路径，按需核对头文件、CMake、脚本导入和工程导出路径。涉及构建入口时，先验证配置能否生成。仍需确认编译或链接时，只选受影响的代表目标做最小验证。
+- 实际修改了通用端口、ABI、启动、链接或调度行为，再对受影响的目标和配置做针对性回归。检查发现异常时，先定位原因，按影响范围扩大验证。只有用户明确要求，或改动确实影响全系列且局部验证不足时，才跑全量回归。
+
+下表用于新目标适配和功能验收，按本次改动选用。
 
 | 检查项 | 验收要求 |
 | --- | --- |
@@ -90,9 +98,9 @@ clang-format --style=file --dry-run --Werror examples/h417/app.c
 
 ### H417 离线检查
 
-命令在仓库根目录运行。H417 使用 WCH GCC 12。单独构建时按[快速上手](README.md#先跑起来)运行 `cmake --preset h417-release`、`cmake --build --preset h417-release` 和 `python tools/check.py build/examples/h417-release`。新芯片要扩展对应的构建、校验、仿真和实板脚本，核对实际运行的镜像和用例清单。仅 H417 通过不能证明其他芯片可用。
+命令在仓库根目录运行。H417 使用 WCH GCC 12。单独构建时按[快速上手](README.md#先跑起来)运行 `cmake --preset dual-release`、`cmake --build --preset dual-release` 和 `python tools/check.py build/examples/dual-release`。新芯片要扩展对应的构建、校验、仿真和实板脚本，核对实际运行的镜像和用例清单。仅 H417 通过不能证明其他芯片可用。
 
-下表的命令使用本地 `tests/` 和 `CMakeUserPresets.json`。提交前还要在不含这两项的目录中确认示例能独立构建和校验。
+下表的命令使用本地 `tests/` 和 `CMakeUserPresets.json`。改动涉及示例对本地测试文件的依赖时，提交前再确认示例能在不含这两项的目录中独立构建和校验。
 
 | 命令 | 用途 |
 | --- | --- |
@@ -101,13 +109,13 @@ clang-format --style=file --dry-run --Werror examples/h417/app.c
 | `python tests/scripts/verify.py --upstream` | ThreadX 官方回归 |
 | `python tests/scripts/verify.py --user-upstream` | 在 M/U 与 PMP 构建里分别运行单精度和纯整数官方回归 |
 | `python tests/scripts/verify.py --matrix` | 完整离线配置矩阵，包含混合态和官方回归 |
-| `python tests/scripts/baseline.py --target ch32h417qeu6` | 对照 `tests/results/h417/baseline-20261225.json`，从空目录验证原厂版本、历史记录和 BIN 摘要 |
+| `python tests/scripts/baseline.py --target ch32h417qeu6` | 对照 `tests/results/dual/baseline-20261225.json`，从空目录验证原厂版本、历史记录和 BIN 摘要 |
 
-只调整工程分层或工具时，检查受影响的固件能否逐字节重现。基线有意变化时先说明原因，保留旧基线，另存新记录。核对已有产物时参照 `tests/README.md` 中的预设基线和官方回归记录。
+工程分层或工具改动可能影响固件内容时，选代表镜像与已有基线做逐字节对比。基线有意变化时先说明原因，保留旧基线，另存新记录。核对已有产物时参照 `tests/README.md` 中的预设基线和官方回归记录。
 
 ### 实板回归和结果判定
 
-- 真机操作按 `tests/README.md` 执行，性能测量另看 `tests/h417/measure.md`。`--flash` 会覆盖板上固件。H417 标准稳定性回归按 V3F、V5F、AMP 顺序，每种约 10 分钟，合计约半小时，另做多次冷启动和复位检查。专项测试按对应方案和用户指定时长执行。实测耗时和复位次数如实记录。
+- 真机操作按 `tests/README.md` 执行，性能测量另看 `tests/dual/measure.md`。`--flash` 会覆盖板上固件。H417 标准稳定性回归按 V3F、V5F、AMP 顺序，每种约 10 分钟，合计约半小时，另做多次冷启动和复位检查。专项测试按对应方案和用户指定时长执行。实测耗时和复位次数如实记录。
 - 出现死锁、异常复位、意外故障、进度停滞或结果偏差时，先保存现场，修复后重跑失败用例和关联配置。不要用放宽阈值、关闭断言或删掉失败样本来换取通过。
 - 汇报时列出目标、配置、实际执行的测试、结果和未验证项。归档时写清板型、EVT 和 ThreadX 版本、编译选项、镜像 SHA-256、采样轮次和时长。仿真不能证明真机时延和 PMP 拦截，重放历史数据不能代替新固件上板。
 - 极小容量型号经合理裁剪仍无法稳定运行时，记录裁剪选项、最小线程配置、链接报告和 Flash/RAM 缺口。能运行时补上实际栈水位。有实证的资源限制才可单列例外。缺板、工具链问题和未定位故障分别记录。

@@ -1,9 +1,10 @@
-<!-- @file README.md
+<!-- SPDX-License-Identifier: Apache-2.0
+     @file README.md
      @brief CH32H417 两线程计数器示例的代码流程、串口输出与修改指南。 -->
 
-# CH32H417 计数器示例（`examples/h417/`）
+# H4 双核计数器示例（`examples/dual/`）
 
-本目录只有一个源文件 [app.c](app.c)，演示 CH32H417 上标准 ThreadX 应用的基本结构。板级 `main()` 在 [boot.c](../../boards/ch32h417qeu6/boot.c) 中配好时钟、串口和节拍，最后调用 `tx_kernel_enter()`，ThreadX 初始化完成后会进入 `tx_application_define()`。
+本目录只有一个源文件 [app.c](app.c)，演示 CH32H417 上标准 ThreadX 应用的基本结构。板级 `main()` 在 [boot.c](../../boards/dual/boot.c) 中配好时钟、串口和节拍，最后调用 `tx_kernel_enter()`，ThreadX 初始化完成后会进入 `tx_application_define()`。
 
 ## 示例结构
 
@@ -34,13 +35,13 @@
 在仓库根目录执行下面四行（前三行只构建和校验，最后一行会把双核示例写入开发板）：
 
 ```powershell
-cmake --preset h417-user
-cmake --build --preset h417-user
-python tools/check.py build/examples/h417-user
-python tools/flash.py build/examples/h417-user amp --flash
+cmake --preset dual-user
+cmake --build --preset dual-user
+python tools/check.py build/examples/dual-user
+python tools/flash.py build/examples/dual-user amp --flash
 ```
 
-该预设同时打开 `WCH_USER_MODE` 和 `WCH_PMP`，默认的 `h417-release` 不开这两个宏。结合 [app.c](app.c) 中的 `grants` 和 `count_samples`，执行过程如下：
+该预设同时打开 `WCH_USER_MODE` 和 `WCH_PMP`，默认的 `dual-release` 不开这两个宏。结合 [app.c](app.c) 中的 `grants` 和 `count_samples`，执行过程如下：
 
 1. M 态定时器每 10 ms 释放一次 `pulse`。
 2. U 态计数线程通过 `wch_u_semaphore_get(WAIT_PULSE, TX_WAIT_FOREVER)` 等信号，信号未到时由 ThreadX 调度其他线程。
@@ -62,5 +63,5 @@ python tools/flash.py build/examples/h417-user amp --flash
 没有开发板时，可先按[快速上手](../../README.md#先跑起来)生成固件，再从仓库根目录核对镜像内容和双核布局。
 
 ```powershell
-python tools/check.py build/examples/h417-release --check-only
+python tools/check.py build/examples/dual-release --check-only
 ```
