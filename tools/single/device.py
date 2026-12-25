@@ -1,0 +1,94 @@
+# SPDX-License-Identifier: Apache-2.0
+"""@file device.py
+@brief 单核芯片的指令集、存储范围和节拍路由。生成镜像和独立检查都按目标料号查表。
+"""
+import json
+from target import ROOT, require
+
+TABLE = ROOT / "soc/single/devices.json"
+DEVICES = json.loads(TABLE.read_bytes())["devices"]
+FLOAT_CORES = {"V3F", "V4F"}
+WIRELESS = {"CH572", "CH573", "CH581", "CH583", "CH585", "CH587", "CH592", "CH595"}
+RAM_VECTOR = WIRELESS - {"CH595"}
+
+
+def abi(board, integer):
+    """@brief 只启用实际使用的 ISA。V2C 支持乘法子集，V3V 基线不启用向量。"""
+    require(integer or board.core in FLOAT_CORES, f"{board.name} 不支持单精度浮点上下文，请设 WCH_INTEGER_ONLY=ON")
+    if not integer:
+        return "rv32imafc", "ilp32f"
+    if board.rv32e:
+        return ("rv32ec" if board.core == "V2A" else "rv32ec_zmmul"), "ilp32e"
+    if board.core in {"V3B", "V3C"}:
+        return "rv32imc", "ilp32"
+    require(board.core in FLOAT_CORES | {"V3V", "V3A", "V4A", "V4B", "V4C", "V4J"},
+            f"未知内核 {board.core}")
+    return "rv32imac", "ilp32"
+
+
+def memory(board):
+    """@brief 返回可用 Flash 上界、普通 RAM 首尾和启动栈大小。区间均为左闭右开。"""
+    origin = 0x20003800 if board.sdk == "CH573" else 0x20000000
+    start = origin + (1024 if board.sdk == "V407" else 0)
+    # 首次调度后中断使用独立栈。32 KiB 及以下保留 1 KiB 启动栈，余下空间留给线程。
+    boot = 320 if board.ram == 2 else 512 if board.ram <= 8 else 1024 if board.ram <= 32 else 2048
+    return board.flash * 1024, start, origin + board.ram * 1024, boot
+
+
+def routes(board):
+    """@brief 返回定时器编号到 (IRQ、处理函数前缀) 的映射。小封装只开放已核对的通道。"""
+    hw = DEVICES[board.sdk]
+    if board.name == "ch571k":
+        return {0: (12, "SysTick")}
+    mapping = {}
+    for key, irq in hw["timers"].items():
+        number = int(key)
+        # CH32V307DS0 表 1-1-1。V303 的 128 KiB 版只有 TIM1 和 TIM2～4。
+        if board.name in {"ch32v303cbt6", "ch32v303rbt6"} and number > 4:
+            continue
+        # CH32V103DS0 第 2 页。C6T6 只有两个通用定时器，不能照搬 C8/R8 的 TIM4。
+        if board.name == "ch32v103c6t6" and number == 4:
+            continue
+        if board.name in {"ch592d", "ch595d"} and number > 1:
+            continue
+        if board.name in {"ch571d", "ch591d", "ch596d"} and number > 2:
+            continue
+        if board.sdk == "CH572":
+            stem = "TMR"
+        elif hw["bus"] == "TMR":
+            stem = ("TIM" if board.sdk == "CH564" else "TMR") + key
+        else:
+            update = number == 1 or (number == 2 and board.sdk in {"X035", "CH643"})
+            stem = "TIM" + key + ("_UP" if update else "")
+        mapping[number] = (irq, stem)
+    return mapping
+
+
+def default_timer(board):
+    """@brief 同一份 V30x 启动表涵盖不同容量。没有基础定时器时改用 TIM2。"""
+    if board.name in {"ch32v303cbt6", "ch32v303rbt6"}:
+        return 2
+    return DEVICES[board.sdk]["default"]
+
+
+def handler(stem):
+    """@brief SysTick 属于异常表，其余为外设向量。"""
+    return stem + ("_Handler" if stem == "SysTick" else "_IRQHandler")
+
+
+def vector(board):
+    """@brief V3A 用跳转表，部分新核从零地址直接查表，其余用独立向量段。"""
+    base = "_start" if board.sdk in {"M030", "V003", "V006", "V205", "V407", "X315", "CH641"} else "_vector_base"
+    return base, 1 if board.core == "V3A" else 3
+
+
+def startup(board):
+    """@brief 选择 EVT 文件名，保留大小写以支持区分大小写的文件系统。"""
+    if board.sdk == "CH564":
+        return "startup_ch564_ram_64k.S"
+    if board.sdk in {"V307", "V20X"}:
+        return "startup_" + board.define[:5].lower() + board.define[5:] + ".S"
+    if board.sdk == "CH569":
+        return "startup_CH56x.S"
+    stem = board.sdk if board.sdk in WIRELESS else DEVICES[board.sdk]["header"]
+    return f"startup_{stem}.S"

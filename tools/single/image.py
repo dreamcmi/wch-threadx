@@ -1,0 +1,139 @@
+# SPDX-License-Identifier: Apache-2.0
+"""@file image.py
+@brief 独立核对单核 ELF、BIN、向量、ABI、内存和定时器。校验不依赖开发板。
+"""
+import re
+import struct
+
+from elf_image import ElfImage
+from target import require
+from .device import abi, default_timer, DEVICES, RAM_VECTOR, memory, routes, vector, handler
+
+
+def jump(pc, word):
+    """@brief 解码 JAL x0, offset，V3A 指令表和复位入口均使用 4 字节槽。"""
+    require(word & 0xfff == 0x6f, f"{pc:#x}: 不是 JAL x0, offset ({word:#x})")
+    relative = ((word >> 31) << 20 | (word & 0xff000) | ((word >> 20) & 1) << 11 |
+                ((word >> 21) & 0x3ff) << 1)
+    return pc + relative - ((relative & 0x100000) << 1)
+
+
+class Image(ElfImage):
+    """@brief Flash 容量和普通 RAM 范围由型号约束，不能从待检 ELF 反推。"""
+    flash = 0
+
+    def __init__(self, directory, name, *, target=None, build=None):
+        if target is None:
+            from target import from_build
+            target = from_build(build or directory)
+        self.name = name
+        self.target = target
+        self.directory = directory
+        self.read_elf(directory, 0)
+        self.limit, self.begin, self.end, self.boot = memory(target)
+        base, self.mode = vector(target)
+        self.base = self.sym[base]
+        self.config = dict(re.findall(r"^(WCH_\w+):\w+=(.*)$",
+                                      ((build or directory) / "CMakeCache.txt").read_text(encoding="utf8"), re.M))
+        self.example = "example_count" in self.sym
+        self.fast_switch = self.config["WCH_FAST_SWITCH"].upper() in {"1", "ON", "TRUE", "YES"}
+        self.integer = self.config["WCH_INTEGER_ONLY"].upper() in {"1", "ON", "TRUE", "YES"}
+        self.timer, self.irq, self.clock, self.hz = struct.unpack("<4I", self.data(self.sym["wch_tick_config"], 16))
+
+    def data(self, address, count):
+        """@brief 按运行地址读出真正有加载数据的字节，适用于搬到 SRAM 的向量表。"""
+        for start, _, _, raw in self.segments:
+            offset = address - start
+            if 0 <= offset and offset + count <= len(raw):
+                return raw[offset:offset + count]
+        raise ValueError(f"{self.name}: 缺少加载数据 {address:#x}")
+
+    def vector(self, index):
+        """@brief 返回向量所指的中断入口，区分 V3A 指令表和其他核的地址表。"""
+        pc = self.base + 4 * index
+        word = int.from_bytes(self.data(pc, 4), "little")
+        return jump(pc, word) if self.mode == 1 else word
+
+    def check_regions(self):
+        """@brief 校验每个运行段、数据搬运范围、启动栈、IRQ 栈、空闲栈以及应用空闲区。"""
+        s = self.sym
+        high = 0
+        for start, load, size, raw in sorted(self.segments):
+            if not size:
+                continue
+            require(start >= high, f"运行段重叠 {start:#x}")
+            high = start + size
+            require((start == load and high <= self.limit) or (self.begin <= start and high <= self.end),
+                    f"运行段越界 {start:#x}..{high:#x}")
+            require(not raw or load + len(raw) <= self.limit, "段加载地址越界")
+        require(self.begin <= s["_data_vma"] <= s["_edata"] <= s["_sbss"] <= s["_ebss"] <=
+                s["__tx_free_memory_start"] <= s["__tx_free_memory_end"] == s["_susrstack"] <
+                s["_eusrstack"] == self.end, "数据段或启动栈范围错误")
+        require(s["_eusrstack"] - s["_susrstack"] == self.boot, "启动栈大小不符")
+        requested = int(self.config["WCH_LIBC_HEAP_SIZE"])
+        require(requested >= 0 and s["end"] == s["_end"] == (s["_ebss"] + 15) & ~15 and
+                s["_heap_end"] == s["__tx_free_memory_start"] == s["_end"] + ((requested + 15) & ~15),
+                "C 库堆和 ThreadX 应用区不符")
+        require(s["__tx_free_memory_start"] % 16 == 0 and s["_eusrstack"] % 16 == 0, "栈或空闲区对齐错误")
+        for name in ("irq_stack", "idle_stack"):
+            require(s[name] % 16 == 0 and s["_sbss"] <= s[name] < s[name] + self.sizes[name] <= s["_ebss"],
+                    f"{name} 未对齐或越界")
+        self.free = s["__tx_free_memory_end"] - s["__tx_free_memory_start"]
+        ram_vector = self.target.sdk in RAM_VECTOR
+        require(ram_vector == (self.begin <= self.base < self.end) and self.base % 4 == 0, "向量区不符")
+        if ram_vector:
+            require(self.base < s["_data_vma"], "向量表与数据区重叠")
+        if self.target.sdk == "CH595":
+            require(self.base % 1024 == 0, "CH595/596 Flash 向量表须按 1 KiB 对齐")
+        for part in ("_highcode_init", "_highcode", "_data"):
+            if part + "_lma" not in s:
+                continue
+            start, stop = ((s["_data_vma"], s["_edata"]) if part == "_data" else
+                           (s[part + "_vma_start"], s[part + "_vma_end"]))
+            source = s[part + "_lma"]
+            require(self.begin <= start <= stop <= s["_sbss"] and (source | start | stop) % 4 == 0,
+                    f"{part} 搬运越界或未对齐")
+            if stop > start:
+                require(self.data(start, stop - start) == self.binary[source:source + stop - start],
+                        f"{part} 加载地址错误")
+
+    def verify(self):
+        """@brief 同时核对指令集、镜像身份和真正接管原厂弱向量的强符号。"""
+        board = self.target
+        march, _ = abi(board, self.integer)
+        small = board.rv32e
+        flags = {"rv32e" if small else "rv32i", *march.split("_")[0][5:]}
+        if board.core == "V2C":
+            flags.add("zmmul")
+        if board.sdk == "CH564":
+            flags.add("xw")
+        self.check_abi(flags, 0 if self.integer else 2, reduced=small)
+        require(board.core != "V2A" or "zmmul" not in self.isa, "V2A 不支持硬件乘法")
+        self.verify_load(0, self.limit, board.lock)
+        version = board.lock["WCH_LABEL"] + " ThreadX-" + board.lock["TX_TAG"] + " " + board.name
+        require(self.data(self.sym["wch_firmware"], len(version) + 1) == version.encode() + b"\0",
+                "镜像型号或版本不符")
+        require(self.sym["_start"] == 0 and jump(0, int.from_bytes(self.binary[:4], "little")) ==
+                self.sym["handle_reset"], "复位入口错误")
+        self.check_regions()
+        hw = DEVICES[board.sdk]
+        expected = self.config["WCH_TIM"]
+        require(self.timer == (default_timer(board) if expected == "auto" else int(expected)), "定时器与缓存不一致")
+        irq, stem = routes(board)[self.timer]
+        require((self.irq, self.clock, self.hz) == (irq, hw["mhz"] * 1000000, 1000), "节拍参数错误")
+        for index, symbol in [(2, "NMI_Handler"), (3, "HardFault_Handler"), (irq, handler(stem))]:
+            require(symbol in self.strong and self.vector(index) == self.sym[symbol],
+                    f"向量 {index} 未进入 {symbol}")
+        # 官方 initialize_kernel_setup 用自带的入口只执行内核预初始化，不创建应用。
+        setup = (self.config.get("WCH_TESTCONTROL") == "ON" and
+                 self.directory.parent.name == "upstream" and self.directory.name == "initialize_kernel_setup")
+        if setup:
+            require({"__wrap__tx_initialize_kernel_enter", "_tx_initialize_kernel_setup",
+                     "__wrap_exit"} <= self.strong, "错误的预初始化入口")
+        else:
+            require("tx_application_define" in self.strong, "未链接 tx_application_define")
+        for key in ("_tx_thread_schedule", "wch_irq_entry", "wch_tick_isr",
+                    "_tx_thread_stack_build", "_tx_thread_system_return", "wch_context_mret"):
+            require(key in self.strong, f"未链接 {key}")
+        print(f"{board.name} {board.core} {march} {stem} IRQ{irq} "
+              f"BIN={len(self.binary)} 空闲 RAM={self.free} B OK")
