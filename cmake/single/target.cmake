@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 ## @file target.cmake
-# @brief 单核青稞纯 M 态。先核对芯片与官方包，再装配相同 ABI 的端口、内核和应用。
-if(WCH_USER_MODE OR WCH_PMP OR WCH_PROFILE OR WCH_USER_BENCH OR WCH_ECALL_TIMING OR
-   WCH_USER_TESTS OR WCH_VECTOR OR DEFINED WCH_V3F_TIM OR DEFINED WCH_V5F_TIM)
-    message(FATAL_ERROR "单核目标只开放 M 态标量移植，请通过 WCH_TIM 选择定时器")
+# @brief 单核青稞目标配置。默认纯 M 态，可按芯片硬件能力开启 M/U 模式切换与 PMP。
+if(WCH_PROFILE OR WCH_USER_BENCH OR WCH_ECALL_TIMING OR
+   WCH_VECTOR OR DEFINED WCH_V3F_TIM OR DEFINED WCH_V5F_TIM)
+    message(FATAL_ERROR "单核目标不支持 H417 双核计时、向量或双定时器选项，请通过 WCH_TIM 选择时基")
 endif()
+include("${CMAKE_CURRENT_LIST_DIR}/user-mode.cmake")
 option(WCH_INTEGER_ONLY "单核默认使用纯整数 ABI，带单精度 FPU 的型号可关闭" ON)
 set(WCH_TIM "auto" CACHE STRING
     "单核 ThreadX 时基：auto/systick 默认使用内核 SysTick（启用 SysTick 时禁止在内核启动后调用原厂 SDK 的 Delay_Init/Delay_Us/Delay_Ms 及 CH569 mDelayuS/mDelaymS），也可指定硬件 TIM/TMR 编号")
@@ -23,15 +24,16 @@ if(WCH_INTEGER_ONLY)
 else()
     set(integer 0)
 endif()
+single_user_prepare_args(user_prepare_args)
 execute_process(
     COMMAND "${Python3_EXECUTABLE}" -B "${single_tools}/prepare.py" "${WCH_TARGET}" "${generated}" "${WCH_TIM}" ${integer}
-            --heap "${WCH_LIBC_HEAP_SIZE}"
+            --heap "${WCH_LIBC_HEAP_SIZE}" ${user_prepare_args}
     COMMAND_ERROR_IS_FATAL ANY)
 include("${generated}/device.cmake")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${WCH_SOC_DIR}/devices.json" "${single_tools}/prepare.py" "${single_tools}/device.py"
     "${PROJECT_SOURCE_DIR}/tools/target.py" ${WCH_VENDOR_FILES})
-message(STATUS "${WCH_MARCH} / ${WCH_MABI}, ${WCH_RAM_KB} KiB, WCH_TIM=${WCH_TIM}")
+message(STATUS "${WCH_MARCH} / ${WCH_MABI}, ${WCH_RAM_KB} KiB, WCH_TIM=${WCH_TIM}, M/U=${WCH_USER_MODE}, PMP=${WCH_PMP}")
 if(WCH_TIM MATCHES "^(auto|systick|SYSTICK|255)$")
     message(STATUS "提示：单核当前使用 SysTick 作为 RTOS 时基，内核启动后禁止调用原厂 SDK 的 SysTick 延时函数（Delay_Init / Delay_Us / Delay_Ms，CH569 含 mDelayuS / mDelaymS），任务内延时请改用 tx_thread_sleep()")
 endif()

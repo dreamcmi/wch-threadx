@@ -47,10 +47,12 @@ void *__wrap__sbrk(ptrdiff_t increment)
     return (void *)old;
 }
 
-/** @brief 报告初始化失败、栈溢出或意外的内核退出。 */
+/** @brief 报告初始化失败、栈溢出或意外的内核退出，并保存当前异常上下文供调试器查看。 */
 _Noreturn void wch_panic(unsigned code)
 {
     __asm__ volatile("csrci mstatus, 8" ::: "memory");
+    __asm__ volatile("csrr %0, mepc" : "=r"(wch_fault_mepc));
+    __asm__ volatile("csrr %0, mcause" : "=r"(wch_fault_mcause));
     wch_fault = code;
     for (;;)
         __asm__ volatile("nop");

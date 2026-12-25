@@ -27,6 +27,11 @@
       "cacheVariables": { "WCH_TARGET": "ch32v307rct6", "CMAKE_BUILD_TYPE": "Release" }
     },
     {
+      "name": "single-user",
+      "inherits": "single-release",
+      "cacheVariables": { "WCH_USER_MODE": "ON", "WCH_PMP": "ON" }
+    },
+    {
       "name": "dual-debug",
       "inherits": "wch-base",
       "cacheVariables": { "WCH_TARGET": "ch32h417qeu6", "CMAKE_BUILD_TYPE": "Debug" }
@@ -48,6 +53,7 @@
   "buildPresets": [
     { "name": "single-debug", "configurePreset": "single-debug" },
     { "name": "single-release", "configurePreset": "single-release" },
+    { "name": "single-user", "configurePreset": "single-user" },
     { "name": "dual-debug", "configurePreset": "dual-debug" },
     { "name": "dual-release", "configurePreset": "dual-release" },
     { "name": "dual-user", "configurePreset": "dual-user" },

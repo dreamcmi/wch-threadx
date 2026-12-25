@@ -113,7 +113,8 @@ ASSERT(__tx_free_memory_start < __tx_free_memory_end, \"No ThreadX application R
             wch_user_definitions(${name})
         endif()
         if(WCH_USER_TESTS)
-            target_sources(${name} PRIVATE "${WCH_TEST_DIR}/user_mode.c" "${WCH_TEST_DIR}/ecall_regs.S")
+            target_sources(${name} PRIVATE "${WCH_TEST_DIR}/user_mode.c"
+                                           "${PROJECT_SOURCE_DIR}/tests/common/ecall_regs.S")
             target_link_options(${name} PRIVATE -Wl,--wrap=wch_irq_dispatch,--wrap=wch_user_dispatch)
         elseif(WCH_SELFTEST)
             dual_test_program(${name} ${core})
