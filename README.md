@@ -91,6 +91,9 @@ python tools/flash.py build/examples/dual-release amp --flash
 - 烧录模式 `amp` 为双核 AMP，可按需换为单核 `v3f` 或 `v5f`；如需体验 M/U 混合特权级与 PMP，改用 `dual-user` 预设。
 - 串口观察、其他封装配置、常用 CMake 开关与移植原理详见[双核示例](examples/dual/README.md)、[双核板级说明](boards/dual/README.md)、[移植说明](docs/porting.md)和 [M/U 指南](docs/user-mode.md)。
 
+> [!WARNING]
+> 单核与双核默认均使用内核 **SysTick** 作为 RTOS 时基（释放全部硬件 TIM/TMR）。**使用 SysTick 时，内核启动后禁止调用原厂 SDK 的 SysTick 延时函数（`Delay_Init` / `Delay_Us` / `Delay_Ms`，CH569 含 `mDelayuS` / `mDelaymS`）**，否则会破坏 SysTick 配置导致系统节拍停振或异常；任务延时请使用 `tx_thread_sleep()`。如需释放 SysTick 给原厂延时或外设，可通过 `-DWCH_TIM=<编号>`（单核）或 `-DWCH_V3F_TIM` / `-DWCH_V5F_TIM`（双核）切回硬件定时器。
+
 ## 目录与文档
 
 | 目录 | 说明 |

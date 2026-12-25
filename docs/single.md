@@ -8,31 +8,31 @@
 
 [单核示例](../examples/single/README.md)能直接构建。想知道某个料号选了什么参数，运行 `python tools/fetch.py --list-targets`，再到 [targets.json](../manifests/targets.json) 查它对应的 `profiles`。下面按原厂包分组。时钟是示例的运行频率，编号是这一组能选的定时器并集。每个封装具体能用哪些，看 [routes()](../tools/single/device.py) 和构建生成的 `device/wch_device.h`。
 
-| 芯片 | 型号数 | 内核 | 原厂依赖 | 时钟 / MHz | 默认节拍源 | 可选编号 |
+| 芯片 | 型号数 | 内核 | 原厂依赖 | 时钟 / MHz | 默认时基 | 可选硬件定时器编号 |
 | --- | ---: | --- | --- | --- | --- | --- |
-| CH32L103、CH32M103 | 7 | V4C | [CH32L103EVT-2.22](https://www.wch.cn/downloads/CH32L103EVT_ZIP.html) | HSI 8 | TIM2 | 2、3、4 |
-| CH32M030 | 7 | V3B | [CH32M030EVT-1.72](https://www.wch.cn/downloads/CH32M030EVT_ZIP.html) | HSI 8 | TIM3 | 2、3 |
-| CH32V003 | 4 | V2A | [CH32V003EVT-2.2](https://www.wch.cn/downloads/CH32V003EVT_ZIP.html) | HSI 24 | TIM2 | 1、2 |
-| CH32M007、CH32V002、CH32V004、CH32V005、CH32V006、CH32V007 | 26 | V2C | [CH32V006EVT-1.72](https://www.wch.cn/downloads/CH32V006EVT_ZIP.html) | HSI 24 | TIM2 | 1、2 |
-| CH32V103 | 4 | V3A | [CH32V103EVT-2.9](https://www.wch.cn/downloads/CH32V103EVT_ZIP.html) | HSI 8 | TIM2 | 2、3、4 |
-| CH32V203CCT6、CH32V205 | 4 | V3B | [CH32V205EVT-1.52](https://www.wch.cn/downloads/CH32V205EVT_ZIP.html) | HSI 8 | TIM2 | 2、3、4 |
-| CH32V203（除 CCT6）、CH32V208 | 16 | V4B、V4C | [CH32V20xEVT-2.52](https://www.wch.cn/downloads/CH32V20xEVT_ZIP.html) | HSI 8 | TIM2 | 2、3、4 |
-| CH32V303、CH32V305、CH32V307、CH32V317 | 15 | V4F | [CH32V307EVT-3.22](https://www.wch.cn/downloads/CH32V307EVT_ZIP.html) | HSI 8 | TIM6 或 TIM2 | 2、3、4、5、6、7 |
-| CH32V407、CH32V467 | 7 | V3V | [CH32V407EVT-1.52](https://www.wch.cn/downloads/CH32V407EVT_ZIP.html) | HSI 20 | TIM6 | 2、3、4、5、6、7 |
-| CH32X033、CH32X035 | 8 | V4C | [CH32X035EVT-2.32](https://www.wch.cn/downloads/CH32X035EVT_ZIP.html) | HSI 48 | TIM3 | 2、3 |
-| CH32X305、CH32X315 | 4 | V3F | [CH32X315EVT-1.22](https://www.wch.cn/downloads/CH32X315EVT_ZIP.html) | 复位 HSI 20 | TIM2 | 2、3、4 |
-| CH564 | 4 | V4J | CH564MRS-1.0.0 | HSI 120 | TIM0 | 0、1、2、3 |
-| CH565、CH569 | 3 | V3A | [CH569EVT-2.0](https://www.wch.cn/downloads/CH569EVT_ZIP.html) | PLL 80 | TMR0 | 0、1、2 |
-| CH570、CH572 | 6 | V3C | [CH572EVT-1.5](https://www.wch.cn/downloads/CH572EVT_ZIP.html) | PLL 100 | TMR0 | 0 |
-| CH571、CH573 | 7 | V3A | [CH573EVT-2.6](https://www.wch.cn/downloads/CH573EVT_ZIP.html) | HSE 8 | TMR0 或 SysTick | 0、1、2、3 |
-| CH581M | 1 | V3C | CH581MRS-1.0.0 | HSI 16 | TMR0 | 0、1、2、3 |
-| CH582、CH583 | 3 | V4A | [CH583EVT-2.4](https://www.wch.cn/downloads/CH583EVT_ZIP.html) | PLL 60 | TMR0 | 0、1、2、3 |
-| CH584、CH585 | 7 | V3C | [CH585EVT-1.9](https://www.wch.cn/downloads/CH585EVT_ZIP.html) | HSI 16 | TMR0 | 0、1、2、3 |
-| CH586、CH587 | 7 | V3C | [CH587EVT-1.3](https://www.wch.cn/downloads/CH587EVT_ZIP.html) | HSI 16 | TMR0 | 0、1、2、3 |
-| CH591、CH592 | 7 | V4C | [CH592EVT-1.9](https://www.wch.cn/downloads/CH592EVT_ZIP.html) | PLL 60 | TMR0 | 0、1、2、3 |
-| CH595、CH596 | 4 | V3C | [CH595EVT-1.1](https://www.wch.cn/downloads/CH595EVT_ZIP.html) | HSI 16 | TMR0 | 0、1、2、3 |
-| CH641 | 4 | V2A | [CH641EVT-1.5](https://www.wch.cn/downloads/CH641EVT_ZIP.html) | HSI 24 | TIM2 | 1、2 |
-| CH643 | 4 | V4C | [CH643EVT-2.3](https://www.wch.cn/downloads/CH643EVT_ZIP.html) | HSI 48 | TIM3 | 2、3 |
+| CH32L103、CH32M103 | 7 | V4C | [CH32L103EVT-2.22](https://www.wch.cn/downloads/CH32L103EVT_ZIP.html) | HSI 8 | SysTick | 2、3、4 |
+| CH32M030 | 7 | V3B | [CH32M030EVT-1.72](https://www.wch.cn/downloads/CH32M030EVT_ZIP.html) | HSI 8 | SysTick | 2、3 |
+| CH32V003 | 4 | V2A | [CH32V003EVT-2.2](https://www.wch.cn/downloads/CH32V003EVT_ZIP.html) | HSI 24 | SysTick | 1、2 |
+| CH32M007、CH32V002、CH32V004、CH32V005、CH32V006、CH32V007 | 26 | V2C | [CH32V006EVT-1.72](https://www.wch.cn/downloads/CH32V006EVT_ZIP.html) | HSI 24 | SysTick | 1、2 |
+| CH32V103 | 4 | V3A | [CH32V103EVT-2.9](https://www.wch.cn/downloads/CH32V103EVT_ZIP.html) | HSI 8 | SysTick（HCLK/8） | 2、3、4 |
+| CH32V203CCT6、CH32V205 | 4 | V3B | [CH32V205EVT-1.52](https://www.wch.cn/downloads/CH32V205EVT_ZIP.html) | HSI 8 | SysTick | 2、3、4 |
+| CH32V203（除 CCT6）、CH32V208 | 16 | V4B、V4C | [CH32V20xEVT-2.52](https://www.wch.cn/downloads/CH32V20xEVT_ZIP.html) | HSI 8 | SysTick | 2、3、4 |
+| CH32V303、CH32V305、CH32V307、CH32V317 | 15 | V4F | [CH32V307EVT-3.22](https://www.wch.cn/downloads/CH32V307EVT_ZIP.html) | HSI 8 | SysTick | 2、3、4、5、6、7 |
+| CH32V407、CH32V467 | 7 | V3V | [CH32V407EVT-1.52](https://www.wch.cn/downloads/CH32V407EVT_ZIP.html) | HSI 20 | SysTick | 2、3、4、5、6、7 |
+| CH32X033、CH32X035 | 8 | V4C | [CH32X035EVT-2.32](https://www.wch.cn/downloads/CH32X035EVT_ZIP.html) | HSI 48 | SysTick | 2、3 |
+| CH32X305、CH32X315 | 4 | V3F | [CH32X315EVT-1.22](https://www.wch.cn/downloads/CH32X315EVT_ZIP.html) | 复位 HSI 20 | SysTick | 2、3、4 |
+| CH564 | 4 | V4J | CH564MRS-1.0.0 | HSI 120 | SysTick | 0、1、2、3 |
+| CH565、CH569 | 3 | V3A | [CH569EVT-2.0](https://www.wch.cn/downloads/CH569EVT_ZIP.html) | PLL 80 | SysTick | 0、1、2 |
+| CH570、CH572 | 6 | V3C | [CH572EVT-1.5](https://www.wch.cn/downloads/CH572EVT_ZIP.html) | PLL 100 | SysTick | 0 |
+| CH571、CH573 | 7 | V3A | [CH573EVT-2.6](https://www.wch.cn/downloads/CH573EVT_ZIP.html) | HSE 8 | SysTick | 0、1、2、3（CH571K 仅 SysTick） |
+| CH581M | 1 | V3C | CH581MRS-1.0.0 | HSI 16 | SysTick | 0、1、2、3 |
+| CH582、CH583 | 3 | V4A | [CH583EVT-2.4](https://www.wch.cn/downloads/CH583EVT_ZIP.html) | PLL 60 | SysTick | 0、1、2、3 |
+| CH584、CH585 | 7 | V3C | [CH585EVT-1.9](https://www.wch.cn/downloads/CH585EVT_ZIP.html) | HSI 16 | SysTick | 0、1、2、3 |
+| CH586、CH587 | 7 | V3C | [CH587EVT-1.3](https://www.wch.cn/downloads/CH587EVT_ZIP.html) | HSI 16 | SysTick | 0、1、2、3 |
+| CH591、CH592 | 7 | V4C | [CH592EVT-1.9](https://www.wch.cn/downloads/CH592EVT_ZIP.html) | PLL 60 | SysTick | 0、1、2、3 |
+| CH595、CH596 | 4 | V3C | [CH595EVT-1.1](https://www.wch.cn/downloads/CH595EVT_ZIP.html) | HSI 16 | SysTick | 0、1、2、3 |
+| CH641 | 4 | V2A | [CH641EVT-1.5](https://www.wch.cn/downloads/CH641EVT_ZIP.html) | HSI 24 | SysTick | 1、2 |
+| CH643 | 4 | V4C | [CH643EVT-2.3](https://www.wch.cn/downloads/CH643EVT_ZIP.html) | HSI 48 | SysTick | 2、3 |
 
 表中的 EVT 链接指向沁恒发布页。下载用的文件地址和 SHA-256 都在[版本清单](../manifests/versions.cmake)。官网可能用新包替换旧文件，摘要不一致时先确认版本和差异，不能跳过校验。CH596 沿用 [CH595 的例程](https://www.wch.cn/products/CH596.html)。
 
@@ -63,7 +63,12 @@ V3A 用跳转向量，其他单核目标用地址表。CH571、CH573 的跳转�
 
 ## 定时器怎么换
 
-先选功能简单且有独立更新中断的空闲定时器。下面把 CH32V307RCT6 的节拍改用 TIM7。
+单核默认使用内核 **SysTick**（`WCH_TIM=auto` / `systick`，生成头文件内宏值 `WCH_TIM_SYSTICK = 255`）作为 1 kHz RTOS 时基，释放全部硬件 TIM/TMR 给应用外设。
+
+> [!WARNING]
+> **使用 SysTick 作为 RTOS 时基时，严禁在内核启动后调用原厂 SDK 的 SysTick 延时函数**（`debug.c` 里的 `Delay_Init` / `Delay_Us` / `Delay_Ms`，以及 CH569 `CH56x_sys.c` 里的 `mDelayuS` / `mDelaymS`），也不要在 BLE 协议栈初始化中覆盖 `SysTick_Config`。这些函数会改写 `SysTick->CTLR / CNT / CMP / SR` 并关闭计数，直接导致 RTOS 节拍停振或调度异常。任务内延时请改用 `tx_thread_sleep()`；若业务必须使用原厂 SDK 延时或将 SysTick 留给 BLE TMOS，请通过 `-DWCH_TIM=<硬件定时器编号>` 切回硬件 TIM/TMR。
+
+下面把 CH32V307RCT6 的节拍改用硬件 TIM7：
 
 ```powershell
 cmake --preset single-release -B build/examples/v307-tim7 -DWCH_TARGET=ch32v307rct6 -DWCH_TIM=7
@@ -71,12 +76,17 @@ cmake --build build/examples/v307-tim7
 python tools/check.py build/examples/v307-tim7
 ```
 
-`WCH_TIM` 是定时器编号，默认 `auto`。配置阶段把它写进生成的头文件，C 和预处理汇编共用这一份。外部工程要用宏覆盖时，驱动和向量汇编都要定义同一个 `WCH_TIM`。切换后重新配置、编译、导出工程。
+`WCH_TIM` 支持 `auto`（默认 SysTick）、`systick`（或 `255`）及各芯片允许的硬件定时器编号。配置阶段把它写进生成的 `device/wch_device.h`，C 和预处理汇编共用这一份。外部工程要用宏覆盖时，驱动和向量汇编都要定义同一个 `WCH_TIM`。切换后重新配置、编译、导出工程。
 
+- **SysTick 硬件差异**已由 [soc/single/tick.c](../soc/single/tick.c) 自动适配：
+  - 绝大多数型号（V2A/V2C/V3B/V3C/V3F/V3V/V4A/V4B/V4C/V4F/V4J，共 21 份 SDK）使用 `CTLR = 0x0F`（自动重装 + HCLK + 开中断 + 使能）和 `SR` bit 0 标志（写 0 清零）。
+  - CH569、CH573（V3A）使用 `CTLR = 0x107`（`RELOAD | CLKSOURCE | TICKINT | ENABLE`）和 `CNTFG` bit 1（`CNTIF`，写 0 清零，保留 bit 0 `SWIE`）。
+  - CH32V103（V3A）的 SysTick 固定使用 `HCLK / 8`、无硬件自动重装和 `SR` 标志，ISR 中按原厂约定停表清零字节计数寄存器再重启；对零抖动有严格要求的场景建议传 `-DWCH_TIM=2` 使用 TIM2。
+  - CH564 的 `SystemInit()` 在复位阶段会短暂用 `Delay_Us` 等待时钟稳定，进入 `tx_kernel_enter()` 后 `wch_tick_init()` 会重置并接管 SysTick；内核启动后应用仍禁止调用 `Delay_*`。
 - CH32V303CBT6、CH32V303RBT6 没有 TIM6、TIM7，按 [CH32V307DS0 表 1-1-1](https://www.wch.cn/downloads/CH32V307DS0_PDF.html) 仅开放 TIM2～4。共用启动文件里能找到向量名，不能据此认定芯片上有这个定时器。
 - [CH32V103DS0](https://www.wch.cn/downloads/CH32V103DS0_PDF.html) 第 2 页列出 C6T6 只有两个通用定时器。该型号只开放 TIM2、TIM3，C8 和 R8 另可选 TIM4。
 - CH32V006 等型号的精简 TIM3 无法提供这里需要的更新中断，保留 TIM2。CH32L103、CH32V205 和 CH32X315 的 TIM4 使用专门的 32 位重装字段。
-- CH571K 用 SysTick，配置编号为 0。CH570、CH572 的 TMR 使用共用入口。CH592D、CH595D 仅开放 0、1。CH571D、CH591D、CH596D 仅开放 0～2。
+- CH571K 仅支持 SysTick（`auto` / `systick`）。CH570、CH572 的 TMR 使用共用入口。CH592D、CH595D 仅开放 0、1。CH571D、CH591D、CH596D 仅开放 0～2。
 - 普通 TIM 先分到 1 MHz，每 1000 个计数触发一次，更新标志写零清除。TMR 按实际系统频率设置周期，周期标志写一清除。回调发现没有到期标志时直接返回，避免多计一拍。
 
 要增加其他外设中断，在 `.S` 里按 [vectors.S](../soc/single/vectors.S) 的写法调用 `WCH_THREADX_IRQ 向量名, C函数名`。向量名以本型号的启动文件为准。C 回调先确认并清掉中断源，再调用允许在 ISR 中使用的 ThreadX 服务，等待参数用 `TX_NO_WAIT`。不要再加 `interrupt` 属性或自行开启嵌套。

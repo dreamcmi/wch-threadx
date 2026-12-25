@@ -6,7 +6,7 @@
 
 | 文件 | 作用 |
 | --- | --- |
-| [target.cmake](target.cmake) | 读取 TIM6 / TIM7 默认值和 CMake 覆盖项，拒绝编号冲突，设置启动时的 `mstatus` 和 C 库堆上限 |
+| [target.cmake](target.cmake) | 读取 [wch_timers.h](../../configs/dual/wch_timers.h)（默认 SysTick0 / SysTick1）和 CMake 覆盖项（`systick` 或 `2`～`7`），拒绝两核共用同一 TIM，打印 SysTick 禁调 SDK 延时提示，并设置启动时的 `mstatus` 和 C 库堆上限 |
 | [images.cmake](images.cmake) | 在构建目录生成链接脚本和启动汇编，接入板级启动、片上外设、AMP 以及各自的内核库 |
 | [user-mode.cmake](user-mode.cmake) | 开启混合态时为代码、用户栈、向量和计时对照区安排地址，并加入链接断言 |
 

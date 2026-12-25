@@ -29,4 +29,5 @@ python tools/mrs.py $out
 
 - `wch_fault` 正常为 0，`wch_timer_hz` 是启动时核对过的时钟频率。
 - 放开运行 1 秒再暂停，`wch_ticks` 应约增加 1000，`example_count` 应约增加 10。调试器暂停的时间不能算在里面。
+- 默认使用内核 SysTick 作为时基（`WCH_TIM=auto` / `systick`）；启用 SysTick 时禁止在任务或中断中调用原厂 SDK 的 SysTick 延时函数（`Delay_Init` / `Delay_Us` / `Delay_Ms`，CH569 含 `mDelayuS` / `mDelaymS`），任务延时请用 `tx_thread_sleep()`，或传 `-DWCH_TIM=<硬件定时器编号>` 切回硬件 TIM/TMR。
 - 计数停了，先查 [启动和节拍排错](../../docs/single.md#运行不起来时先看哪儿)。

@@ -22,13 +22,13 @@
 
 ```text
 3 CH32H417EVT-1.81 ThreadX-v6.5.2.202603b_rel 05F5E100
-3 tick TIM 00000006
+3 tick SysTick 00000000
 3 count 00000001
 3 count 00000002
 3 count 00000003
 ```
 
-第一行末尾 `05F5E100` 为 100,000,000（HCLK 100 MHz）。AMP 模式下，每行 `count` 后会紧跟一行 `3 peer XXXXXXXX`。
+第一行末尾 `05F5E100` 为 100,000,000（HCLK 100 MHz）；第二行表示当前使用 `SysTick0`（切回硬件 TIM 时输出 `tick TIM 00000006`）。AMP 模式下，每行 `count` 后会紧跟一行 `3 peer XXXXXXXX`。默认使用 SysTick 时，请勿在应用代码中调用原厂 `Delay_Init` / `Delay_Us` / `Delay_Ms`，任务内延时请改用 `tx_thread_sleep()`。
 
 ## 把计数线程切到 U 态
 

@@ -267,17 +267,17 @@ RISC-V 的 `x0` 恒为 0 不用存，`x2`（`sp`）出栈时靠加帧长还原�
 
 ## 六、系统节拍（Tick）与外设中断接入
 
-### 1. 为什么用 TIM6 / TIM7 做节拍而不是 SysTick
+### 1. 系统节拍：默认使用 SysTick0 / SysTick1，支持切回 TIM2～TIM7
 
-[soc/dual/tick.c](../soc/dual/tick.c) 没有用芯片自带的 `SysTick0` 和 `SysTick1`，而是默认选了 TIM6（V3F）和 TIM7（V5F）：
+[soc/dual/tick.c](../soc/dual/tick.c) 默认使用芯片自带的 `SysTick0`（V3F，`SysTick0_IRQn = 12`）和 `SysTick1`（V5F，`SysTick1_IRQn = 13`）作为 1 kHz 系统节拍，将全部硬件 TIM 释放给应用业务：
 
-- 原厂 `debug.c` 里的 `Delay_Us` / `Delay_Ms` 会操作 `SysTick0` / `SysTick1`，仓库性能测试也把它们留作 100 MHz 自由运行的计时器，分开用互不干扰。
-- TIM6 和 TIM7 是基础定时器，不带 PWM、捕获和比较通道，拿来做 1 kHz 节拍不浪费引脚资源，两核的更新标志和中断向量也彼此独立。
-- 如果项目要用 TIM6 或 TIM7，改 [configs/dual/wch_timers.h](../configs/dual/wch_timers.h) 或在 CMake 传 `-DWCH_V3F_TIM=.. -DWCH_V5F_TIM=..` 可换成 TIM2～TIM7 中的任意两个，只要两核不重复，[timer_select.h](../soc/dual/timer_select.h) 和 CMake 会自动校验冲突并替换对应的时钟、IRQ 号和向量名。
+- **禁止调用原厂 SDK 延时函数**：使用 SysTick 作为 RTOS 时基时，严禁在内核启动后调用原厂 `debug.c` 里的 `Delay_Init` / `Delay_Us` / `Delay_Ms`，这些函数会改写 `SysTick0` / `SysTick1` 的控制与比较寄存器并关闭计数，导致 RTOS 节拍停振或异常；任务内延时请改用 `tx_thread_sleep()`。
+- **双核共享状态寄存器原子清除**：CH32H417 的 `SysTick0->ISR`（`0xE000F004`）由两核共享（bit 0 为 SysTick0，bit 1 为 SysTick1，均为 RW0 写 0 清零、写 1 无效）。驱动不采用存在跨核竞态的 `ISR &= ~bit`，而是由 V3F 直接写 `(1u << 1)`、V5F 直接写 `(1u << 0)`，单次写操作原子清除本核标志且绝不误清对端标志。
+- **切回硬件 TIM**：如果应用必须使用原厂 `Delay_*` 延时函数，或启用了占用 SysTick 作自由周期计数器的性能计时开关（`WCH_PROFILE` / `WCH_ECALL_TIMING`），可改 [configs/dual/wch_timers.h](../configs/dual/wch_timers.h) 或在 CMake 传 `-DWCH_V3F_TIM=6 -DWCH_V5F_TIM=7`（可选 TIM2～TIM7，两核不能重复），[timer_select.h](../soc/dual/timer_select.h) 和 CMake 会自动校验冲突并切换对应的时钟、IRQ 号和向量名。
 
-`wch_tick_init()` 先检查 `HCLKClock`（默认 100 MHz）能否被 1 MHz 整除、1 MHz 能否被 `TX_TIMER_TICKS_PER_SECOND`（1000）整除、分频和重装值是否不超过 16 位（65536），不满足就调 `wch_panic(0x10)`。接着配出 1 MHz 计数基准（`PSC = HCLKClock / 1000000 - 1`）和 1 ms 周期（`ATRLR = 1000 - 1`），把节拍中断优先级设为较低的 `0xE0`，使能 `TIM_UIE` 和 `Software_IRQn` 后启动计数。
+SysTick 模式下，`wch_tick_init()` 检查 `HCLKClock` 能被 `TX_TIMER_TICKS_PER_SECOND`（1000）整除后设置 `CMP = HCLKClock / 1000 - 1`、`CTLR = 0x0F`（自动重装 + HCLK + 开中断 + 使能）并打开对应 SysTick 与 `Software_IRQn` 中断（优先级 `0xE0`）。切到硬件 TIM 模式时，则先分频出 1 MHz 基准（`PSC = HCLKClock / 1000000 - 1`）和 1 ms 重装值（`ATRLR = 1000 - 1`），不满足整除或位宽条件则调 `wch_panic(0x10)`。
 
-节拍中断经 [vectors.S](../soc/dual/vectors.S) 进 `wch_tick_isr()`，清 `TIM_UIF`、递增不受 `tx_time_set()` 影响的硬件单调计数 `wch_ticks`（供 AMP 超时判断使用），再调上游 `_tx_timer_interrupt()` 推进系统时钟、软件定时器和时间片。开启实验选项 `-DWCH_COMPACT_TICK=ON` 时，不链接上游 `tx_timer_interrupt.S`，改走 `tick.c` 内联的 `advance_tick()`，省一次汇编跳转，语义经 1,008 轮官方用例核对一致。
+节拍中断经 [vectors.S](../soc/dual/vectors.S) 进 `wch_tick_isr()`，先清本核时基到期标志、递增不受 `tx_time_set()` 影响的硬件单调计数 `wch_ticks`（供 AMP 超时判断使用），再调上游 `_tx_timer_interrupt()` 推进系统时钟、软件定时器和时间片。开启选项 `-DWCH_COMPACT_TICK=ON` 时，不链接上游 `tx_timer_interrupt.S`，改走 `tick.c` 内联的 `advance_tick()`，省一次汇编跳转。
 
 ### 2. 给自己的应用接入外设中断
 
@@ -368,7 +368,7 @@ python tools/check.py build/examples/integer
 | `WCH_COMPACT_TICK` | `OFF` | 用 `tick.c` 中的合并版 `advance_tick()` 代替上游 `tx_timer_interrupt.S` |
 | `TX_NO_WFI` | `OFF` | 空闲线程不执行 `wfi`，改为开中断 `nop` 轮询 |
 | `TX_ENABLE_EXECUTION_CHANGE_NOTIFY` | `OFF` | 打开 ThreadX 执行通知钩子（`_tx_execution_*`），供分析工具统计各线程和 ISR 耗时 |
-| `WCH_V3F_TIM` / `WCH_V5F_TIM` | `auto`（6 / 7） | 覆盖 [wch_timers.h](../configs/dual/wch_timers.h) 的节拍定时器编号，可选 2～7，两核不能重复 |
+| `WCH_V3F_TIM` / `WCH_V5F_TIM` | `auto`（默认 `systick`） | 覆盖 [wch_timers.h](../configs/dual/wch_timers.h) 的时基配置，可选 `systick`（`255`，禁止调用 SDK `Delay_*`）或 `2`～`7`（两核不可共用同一 TIM） |
 | `WCH_LIBC_HEAP_SIZE` | `4096` | 每核给 EVT `_sbrk` 预留的 C 库堆字节数，16 字节对齐，之后为 ThreadX 空闲内存 |
 
 测试和性能诊断开关（`WCH_SMOKE_TESTS`、`WCH_API_TESTS`、`WCH_PROFILE`、`WCH_UPSTREAM_TESTS` 等）需要本地测试套件。
