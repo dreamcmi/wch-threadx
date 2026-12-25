@@ -2,11 +2,13 @@
 """@file image.py
 @brief 独立核对单核 ELF、BIN、向量、ABI、内存和定时器。校验不依赖开发板。
 """
+import json
+from pathlib import Path
 import re
 import struct
 
 from elf_image import ElfImage
-from target import require
+from target import ROOT, require
 from .device import abi, DEVICES, RAM_VECTOR, memory, parse_timer, routes, user_caps, vector, handler
 
 
@@ -36,6 +38,15 @@ class Image(ElfImage):
         self.config = dict(re.findall(r"^(WCH_\w+):\w+=(.*)$",
                                       ((build or directory) / "CMakeCache.txt").read_text(encoding="utf8"), re.M))
         self.example = "example_count" in self.sym
+        self.example_name = None
+        commands_path = (build or directory) / "compile_commands.json"
+        if self.example and commands_path.is_file():
+            example_root = (ROOT / "examples" / "single").resolve()
+            for row in json.loads(commands_path.read_bytes()):
+                src = Path(row["file"]).resolve()
+                if src.is_relative_to(example_root):
+                    self.example_name = src.stem
+                    break
         self.fast_switch = self.config["WCH_FAST_SWITCH"].upper() in {"1", "ON", "TRUE", "YES"}
         self.integer = self.config["WCH_INTEGER_ONLY"].upper() in {"1", "ON", "TRUE", "YES"}
         self.user_mode = self.config.get("WCH_USER_MODE", "OFF").upper() in {"1", "ON", "TRUE", "YES"}
@@ -138,6 +149,12 @@ class Image(ElfImage):
                      "__wrap_exit"} <= self.strong, "错误的预初始化入口")
         else:
             require("tx_application_define" in self.strong, "未链接 tx_application_define")
+        if self.example:
+            if self.example_name in ("basic", "timer"):
+                require(self.sym["worker_stack"] % 16 == 0, "worker_stack 未对齐")
+            elif self.example_name in ("queue", "user_mode"):
+                require(self.sym["sender_stack"] % 16 == 0 and self.sym["receiver_stack"] % 16 == 0,
+                        "示例线程栈未对齐")
         for key in ("_tx_thread_schedule", "wch_irq_entry", "wch_tick_isr",
                     "_tx_thread_stack_build", "_tx_thread_system_return", "wch_context_mret"):
             require(key in self.strong, f"未链接 {key}")
@@ -204,10 +221,10 @@ class Image(ElfImage):
                     s["wch_ecall_restore"] < s["wch_ecall_commit"] < code,
                     "快速 ECALL 入口或返回点越出内核区")
         if self.example:
-            require(code <= s["send_value"] < code_used and
+            require(code <= s["sender_entry"] < code_used and
                     data <= s["user_stack"] < s["user_stack"] + self.sizes["user_stack"] <= data_used and
                     s["sender_stack"] < data and s["receiver_stack"] < data and
-                    (s["receive"] < code or s["receive"] >= code_end), "单核混合态示例分区不符")
+                    (s["receiver_entry"] < code or s["receiver_entry"] >= code_end), "单核混合态示例分区不符")
         elif self.user_tests:
             require("__wrap_wch_irq_dispatch" in self.strong and
                     "__wrap_wch_user_dispatch" in self.strong and

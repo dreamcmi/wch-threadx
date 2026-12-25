@@ -326,7 +326,7 @@ CMake 一次生成 5 个 ELF，对应三种运行模式。[tools/check.py](../to
 
 ### 2. 双核 AMP 各自独立
 
-AMP 模式下，V3F 和 V5F 各自链接一份完整的 ThreadX 静态库，拥有独立的 RAM、节拍定时器、线程表、就绪队列和内核对象。即使像 [examples/dual/app.c](../examples/dual/app.c) 那样编译同一份源码，两核里的 `messages` 和 `pulse` 地址不同、数据隔离。一个核不能操作另一个核的 `TX_QUEUE *` 或 `TX_SEMAPHORE *`，也不支持跨核迁移线程。
+AMP 模式下，V3F 和 V5F 各自链接一份完整的 ThreadX 静态库，拥有独立的 RAM、节拍定时器、线程表、就绪队列和内核对象。即使像 [examples/dual/amp.c](../examples/dual/amp.c) 或 [examples/dual/user_amp.c](../examples/dual/user_amp.c) 那样编译同一份源码，两核里的线程与内核对象地址不同、数据隔离。一个核不能操作另一个核的 `TX_QUEUE *` 或 `TX_SEMAPHORE *`，也不支持跨核迁移线程。
 
 ### 3. 核间通信实现（`soc/dual/amp.c`）
 
@@ -394,7 +394,7 @@ extern volatile uint32_t wch_fault_detail; /* 附加诊断值（如 ThreadX stat
 | --- | --- | --- | --- |
 | `0x10` | `WCH_FAULT_CLOCK` | `soc/*/tick.c` | 时钟频率回读不符，或算不出合法的 1 MHz 分频 / 16 位重装值（`detail` 为时钟值） |
 | `0x11` | `WCH_FAULT_CONSOLE` | `boards/dual/boot.c` | 串口发送轮询 `TXE` 超时（检查引脚、时钟或是否抢串口） |
-| `0x20` | `WCH_FAULT_APP_API` | `examples/*/app.c`、`user_app.c` | 应用层 ThreadX API 返回非 `TX_SUCCESS`（`detail` 为真实 `status`，`caller` 为调用点 PC） |
+| `0x20` | `WCH_FAULT_APP_API` | 应用层（按需调用） | 应用层 ThreadX API 返回非 `TX_SUCCESS` 时可调用 `wch_panic_detail(WCH_FAULT_APP_API, status)` 停机定位 |
 | `0xA1` | `WCH_FAULT_AMP_TIMEOUT` | `soc/dual/amp.c` | 双核 AMP 对端超过 5 秒无新应答（检查对端是否启动、是否高频调 `amp_poll`） |
 | `0xA2` | `WCH_FAULT_AMP_HEADER` | `soc/dual/amp.c` | 共享区 `0x2017F000` 的魔数不对，或 `total != counts[0] + counts[1]` |
 | `0xA3` | `WCH_FAULT_AMP_SEQ` | `soc/dual/amp.c` | IPC 收到的序号不是递增 +1，或 `payload` 异或校验失败 |

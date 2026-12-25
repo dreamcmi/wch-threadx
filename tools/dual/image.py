@@ -2,10 +2,12 @@
 """@file image.py
 @brief 校验 H417 各 ELF 的向量、内存、指令集、二进制和运行模式。
 """
+import json
+from pathlib import Path
 import re
 
 from elf_image import ElfImage
-from target import from_build, require
+from target import ROOT, from_build, require
 from .layout import IMAGES, IRQS, KERNELS, LOCK, MODES, SYSTICK_HANDLERS, SYSTICK_ID, SYSTICK_IRQS
 
 API_FIELDS = ("interrupts", "received", "redirects", "rounds", "inherited", "aborted",
@@ -29,6 +31,17 @@ class Image(ElfImage):
         cache = ((build or directory) / "compile_commands.json").read_text(encoding="utf8")
         self.regression = build is not None
         self.example = "-DWCH_EXAMPLE" in cache and not self.boot
+        self.example_name = None
+        if self.example:
+            example_root = (ROOT / "examples" / "dual").resolve()
+            for row in json.loads(cache):
+                if f"/CMakeFiles/{name}.dir/" not in row["output"].replace("\\", "/"):
+                    continue
+                src = Path(row["file"]).resolve()
+                if src.is_relative_to(example_root):
+                    self.example_name = src.stem
+                    break
+            require(self.legacy or self.example_name is not None, f"{name}: 缺少双核示例源码")
         self.user_mode = bool(re.search(r"-DWCH_USER_MODE\b", cache)) and not self.boot
         self.fast_ecall = "-DWCH_FAST_ECALL" in cache and not self.boot
         self.ecall_timing = "-DWCH_ECALL_TIMING" in cache and not self.boot
@@ -160,7 +173,8 @@ class Image(ElfImage):
                             <= self.sym["__wch_user_data_used"] for k in ("registers", "user_stacks")),
                         "寄存器对照区或用户栈越界")
         require(("_tx_thread_schedule" in self.sym) != self.boot, "boot image")
-        require(("amp_poll" in self.sym) == self.amp, "AMP objects")
+        uses_amp_poll = self.amp and (not self.example or self.example_name in ("amp", "user_amp", "app", None))
+        require(("amp_poll" in self.sym) == uses_amp_poll, "AMP objects")
         require(("api_report" in self.sym) == bool(self.probe and not self.user_bench), "test profile")
         require(("perf_info" in self.sym) == (self.profile and not self.user_bench), "performance profile")
         require(("bench_info" in self.sym) == self.user_bench, "独立特权计时负载")
@@ -231,14 +245,29 @@ class Image(ElfImage):
             if self.example:
                 require(not self.probe and not self.profile and "wch_report" not in self.sym
                         and "api_report" not in self.sym, "示例混入了测试代码")
-                require(all(k in self.sym for k in ("tx_application_define", "count_samples",
-                                                    "print_count", "on_timer")), "示例入口不完整")
-                stacks.extend(("producer_stack", "consumer_stack"))
-                if self.user_mode:
+                require("tx_application_define" in self.sym, "示例入口不完整")
+                if self.example_name in ("basic", "amp"):
+                    require("worker_entry" in self.sym, "示例入口不完整")
+                    stacks.append("worker_stack")
+                elif self.example_name == "timer":
+                    require({"on_timer", "worker_entry"} <= self.sym.keys(), "定时器示例入口不完整")
+                    stacks.append("worker_stack")
+                elif self.example_name == "queue":
+                    require({"sender_entry", "receiver_entry"} <= self.sym.keys(), "队列示例入口不完整")
+                    stacks.extend(("sender_stack", "receiver_stack"))
+                elif self.example_name in ("user_mode", "user_amp"):
+                    require({"count_samples", "print_count"} <= self.sym.keys(), "混合态示例入口不完整")
+                    stacks.extend(("producer_stack", "consumer_stack"))
                     require(code <= self.sym["count_samples"] < self.sym["__wch_user_code_used"]
                             and data <= self.sym["user_stack"] < self.sym["__wch_user_data_used"]
                             and self.sym["producer_stack"] < data
                             and self.sym["print_count"] < code, "混合态示例分区")
+                elif self.legacy:
+                    require(all(k in self.sym for k in ("count_samples", "print_count", "on_timer")),
+                            "示例入口不完整")
+                    stacks.extend(("producer_stack", "consumer_stack"))
+                else:
+                    raise ValueError(f"未知双核示例: {self.example_name}")
             elif self.user_tests:
                 require(self.user_mode and "__wrap_wch_irq_dispatch" in self.strong,
                         "缺少用户态抢占测试入口")

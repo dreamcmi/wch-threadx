@@ -9,6 +9,12 @@ include("${CMAKE_CURRENT_LIST_DIR}/user-mode.cmake")
 option(WCH_INTEGER_ONLY "单核默认使用纯整数 ABI，带单精度 FPU 的型号可关闭" ON)
 set(WCH_TIM "auto" CACHE STRING
     "单核 ThreadX 时基：auto/systick 默认使用内核 SysTick（启用 SysTick 时禁止在内核启动后调用原厂 SDK 的 Delay_Init/Delay_Us/Delay_Ms 及 CH569 mDelayuS/mDelaymS），也可指定硬件 TIM/TMR 编号")
+set(WCH_EXAMPLE "auto" CACHE STRING
+    "单核示例程序：auto（默认，纯 M 用 basic，M/U 用 user_mode）、basic、timer、queue、user_mode")
+set_property(CACHE WCH_EXAMPLE PROPERTY STRINGS auto basic timer queue user_mode)
+if(NOT WCH_EXAMPLE MATCHES "^(auto|basic|timer|queue|user_mode)$")
+    message(FATAL_ERROR "Invalid WCH_EXAMPLE=${WCH_EXAMPLE}，单核仅支持 auto、basic、timer、queue、user_mode")
+endif()
 set(WCH_LIBC_HEAP_SIZE "0" CACHE STRING "预留的 C 库堆字节数，向上按 16 字节对齐，默认不分配")
 if(NOT WCH_LIBC_HEAP_SIZE MATCHES "^(0|[1-9][0-9]*)$")
     message(FATAL_ERROR "Invalid WCH_LIBC_HEAP_SIZE")

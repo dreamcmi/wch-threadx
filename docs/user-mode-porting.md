@@ -10,7 +10,7 @@
 
 整套机制建立在三个基础上：计数线程从头到尾只有一个 `TX_THREAD` 控制块，优先级、时间片和阻塞链表全部沿用 ThreadX 原有实现，没有另建代理线程；每个用户线程配两块独立的栈，用户栈放业务代码自己的局部变量，内核栈供 ThreadX 调度、系统调用和保存用户寄存器现场使用，哪怕用户栈指针损坏，异常入口也能通过 `mscratch` 找回内核栈；U 态拿不到 `&pulse`、`&messages` 这类内核对象指针，只传静态授权表的下标，由 M 态查表校验后再调用内核接口。
 
-下文以 [examples/dual/app.c](../examples/dual/app.c) 为例展开。目标板是 CH32H417QEU6，依赖 [CH32H417EVT-1.81](https://www.wch.cn/downloads/CH32H417EVT_ZIP.html) 和 [ThreadX v6.5.2.202603b_rel](https://github.com/eclipse-threadx/threadx/tree/v6.5.2.202603b_rel)。纯 M 态的移植过程见[基础移植说明](porting.md)。
+下文以双核 M/U 混合态示例（[examples/dual/user_mode.c](../examples/dual/user_mode.c) 与 [examples/dual/user_amp.c](../examples/dual/user_amp.c)）为例展开。目标板是 CH32H417QEU6，依赖 [CH32H417EVT-1.81](https://www.wch.cn/downloads/CH32H417EVT_ZIP.html) 和 [ThreadX v6.5.2.202603b_rel](https://github.com/eclipse-threadx/threadx/tree/v6.5.2.202603b_rel)。纯 M 态的移植过程见[基础移植说明](porting.md)。
 
 - 改动应用代码，先看[跑通计数器示例](#一先跑通计数器示例)和[把现成线程改到 U 态](#二把一个现成的线程改到-u-态)。
 - 修改端口底层，按顺序看[启动与 PMP 隔离](#三启动改造内存布局与-pmp-隔离)、[第一次进 U 态](#四用户线程是怎么第一次进-u-态的)、[阻塞与两次 mret](#五等一次信号量为什么要两次-mret)、[队列传参拷贝](#六发队列时为什么要多拷贝一次)。
@@ -58,7 +58,7 @@ cmake --build build/examples/mu-guide-full --parallel 4
 python tools/check.py build/examples/mu-guide-full
 ```
 
-CMake 会缓存上次传入的 `-D` 选项，不同配置建议用 `-B` 放进不同目录。改动开关后要重新配置、编译并运行 `check.py`；不要只在 `app.c` 里手写 `#define WCH_USER_MODE`，那样汇编和链接脚本都不会同步切换。
+CMake 会缓存上次传入的 `-D` 选项，不同配置建议用 `-B` 放进不同目录。改动开关后要重新配置、编译并运行 `check.py`；不要只在示例 `.c` 里手写 `#define WCH_USER_MODE`，那样汇编和链接脚本都不会同步切换。
 
 ## 二、把一个现成的线程改到 U 态
 
@@ -75,7 +75,7 @@ CMake 会缓存上次传入的 `-D` 选项，不同配置建议用 `-B` 放进�
 
 ### 2. 把对象指针换成授权表下标
 
-[examples/dual/app.c](../examples/dual/app.c) 里用 `#ifdef WCH_USER_MODE` 分开了两种写法。原来纯 M 态的代码如下：
+当前仓库已把纯 M 示例与混合态示例拆成独立文件（双核见 [examples/dual/queue.c](../examples/dual/queue.c)、[examples/dual/user_mode.c](../examples/dual/user_mode.c) 与 [examples/dual/user_amp.c](../examples/dual/user_amp.c)，单核见 [examples/single/queue.c](../examples/single/queue.c) 与 [examples/single/user_mode.c](../examples/single/user_mode.c)），方便对照阅读。下文仍以“定时发信号量 + 队列上报”的完整改造场景为例，展示把现成纯 M 线程迁到 U 态的每一步（原来纯 M 态的代码如下）：
 
 ```c
 static void count_samples(ULONG unused)

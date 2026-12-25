@@ -49,8 +49,8 @@
 - 自写的 C 和头文件遵循根目录 [.clang-format](.clang-format)。4 个空格、禁用 Tab、100 列、Allman 大括号、指针靠变量名、保留包含顺序。仅格式化本次改动的自写文件。下面以一个文件为例，实际换成改动路径。
 
 ```powershell
-clang-format --style=file -i examples/dual/app.c
-clang-format --style=file --dry-run --Werror examples/dual/app.c
+clang-format --style=file -i examples/dual/basic.c
+clang-format --style=file --dry-run --Werror examples/dual/basic.c
 ```
 
 ## 依赖和构建

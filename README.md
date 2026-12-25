@@ -77,7 +77,7 @@ python tools/check.py $out --target $chip
 python tools/flash.py $out single --plan
 ```
 
-确认覆盖板上固件后，将 `--plan` 换为 `--flash` 即可经 WCH-Link 烧录并回读校验；也可执行 `python tools/mrs.py $out` 导出 MRS3 工程。单核默认关闭 M/U 与 PMP；在支持 U 态和 PMP 的单核芯片上可改用 `single-user` 预设（或传 `-DWCH_USER_MODE=ON -DWCH_PMP=ON`，无硬件 PMP 的 V4B/V3B 传 `-DWCH_PMP=OFF`），详见[单核示例](examples/single/README.md)、[单核说明](docs/single.md)与 [M/U 与 PMP 指南](docs/user-mode.md)。
+确认覆盖板上固件后，将 `--plan` 换为 `--flash` 即可经 WCH-Link 烧录并回读校验；也可执行 `python tools/mrs.py $out` 导出 MRS3 工程。默认构建最简的 `basic` 示例，可传 `-DWCH_EXAMPLE=timer` 或 `queue` 切换示例；单核默认关闭 M/U 与 PMP，支持 U 态的型号可改用 `single-user` 预设（无硬件 PMP 的 V4B/V3B 追加 `-DWCH_PMP=OFF`），详见[单核示例](examples/single/README.md)、[单核说明](docs/single.md)与 [M/U 与 PMP 指南](docs/user-mode.md)。
 
 ### 双核示例
 
@@ -89,7 +89,7 @@ python tools/check.py build/examples/dual-release
 python tools/flash.py build/examples/dual-release amp --flash
 ```
 
-- 烧录模式 `amp` 为双核 AMP，可按需换为单核 `v3f` 或 `v5f`；如需体验 M/U 混合特权级与 PMP，改用 `dual-user` 预设。
+- 烧录模式 `amp` 为双核 AMP，可按需换为单核 `v3f` 或 `v5f`；也可传 `-DWCH_EXAMPLE=basic|timer|queue|amp` 切换示例，或改用 `dual-user` 预设体验 M/U 混合特权级与 PMP。
 - 串口观察、其他封装配置、常用 CMake 开关与移植原理详见[双核示例](examples/dual/README.md)、[双核板级说明](boards/dual/README.md)、[移植说明](docs/porting.md)和 [M/U 指南](docs/user-mode.md)。
 
 > [!WARNING]

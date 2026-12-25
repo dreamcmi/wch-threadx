@@ -10,7 +10,7 @@
 
 ## 构建开关
 
-[dual-user](../examples/dual/README.md#把计数线程切到-u-态) 与 [single-user](../examples/single/README.md) 预设分别用于双核和单核的 M/U + PMP 示例。只启用 `WCH_USER_MODE` 时可以调试换栈，硬件内存隔离还需要 `WCH_PMP`。
+[dual-user](../examples/dual/README.md#体验-mu-混合态与-pmp) 与 [single-user](../examples/single/README.md) 预设分别用于双核和单核的 M/U + PMP 示例。只启用 `WCH_USER_MODE` 时可以调试换栈，硬件内存隔离还需要 `WCH_PMP`。
 
 | CMake 选项 | 默认 | 打开后的作用 |
 | --- | --- | --- |
@@ -43,7 +43,7 @@
 
 ## 怎样加一个用户线程
 
-在 M 态先创建通信对象，再按[计数器示例](../examples/dual/app.c)填好 `wch_user_config`，调用 `wch_user_thread_create()`。普通 `tx_thread_create()` 仍创建 M 线程。定义见 [wch_user.h](../ports/threadx/qingke/i/wch_user.h)。
+在 M 态先创建通信对象，再按[双核混合态示例](../examples/dual/user_mode.c)或[单核混合态示例](../examples/single/user_mode.c)填好 `wch_user_config`，调用 `wch_user_thread_create()`。普通 `tx_thread_create()` 仍创建 M 线程。定义见 [wch_user.h](../ports/threadx/qingke/i/wch_user.h)。
 
 | 参数 | 放哪里 | 怎么填 |
 | --- | --- | --- |

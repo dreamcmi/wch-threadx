@@ -49,6 +49,12 @@ endif()
 
 option(WCH_INTEGER_ONLY "H4 默认使用单精度浮点 ABI，开启后两核均使用纯整数 ABI" OFF)
 option(WCH_V5F_SINGLE_CSR_RESTORE "V5F 内联临界区按保存的 MIE 位选择一次 CSR 置位或清位" OFF)
+set(WCH_EXAMPLE "auto" CACHE STRING
+    "双核示例程序：auto（默认，单核用 basic/user_mode，AMP 用 amp/user_amp）、basic、timer、queue、amp、user_mode")
+set_property(CACHE WCH_EXAMPLE PROPERTY STRINGS auto basic timer queue amp user_mode)
+if(NOT WCH_EXAMPLE MATCHES "^(auto|basic|timer|queue|amp|user_mode)$")
+    message(FATAL_ERROR "Invalid WCH_EXAMPLE=${WCH_EXAMPLE}，双核仅支持 auto、basic、timer、queue、amp、user_mode")
+endif()
 set(WCH_LIBC_HEAP_SIZE "4096" CACHE STRING "每核为 EVT _sbrk 保留的字节数，向上按 16 字节对齐")
 if(NOT WCH_LIBC_HEAP_SIZE MATCHES "^(0|[1-9][0-9]*)$" OR WCH_LIBC_HEAP_SIZE GREATER 458752)
     message(FATAL_ERROR "Invalid WCH_LIBC_HEAP_SIZE")
