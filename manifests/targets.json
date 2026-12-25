@@ -1,9 +1,17 @@
 {
   "SPDX-License-Identifier": "Apache-2.0",
   "@file": "targets.json",
-  "@brief": "板型对应 boards 下的目录。只登记已接入构建的板型，默认项供旧命令使用。",
+  "@brief": "H4 共用启动代码，按完整型号选择配置。flash 以 KiB 为单位。",
   "default": "ch32h417qeu6",
+  "profiles": {
+    "h4_960": {"series": "h417", "soc": "ch32h417", "sdk": "H417", "port": "qingke", "gcc": 12, "flash": 960},
+    "h4_480": {"series": "h417", "soc": "ch32h417", "sdk": "H417", "port": "qingke", "gcc": 12, "flash": 480}
+  },
   "targets": {
+    "ch32h415reu6": "h4_960",
+    "ch32h416rdu6": "h4_480",
+    "ch32h417meu6": "h4_960",
+    "ch32h417weu6": "h4_960",
     "ch32h417qeu6": {
       "series": "h417",
       "soc": "ch32h417",

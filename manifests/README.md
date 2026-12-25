@@ -4,7 +4,7 @@
 
 # 依赖清单（`manifests/`）
 
-- [targets.json](targets.json) 用板级目录名登记目标。每个条目指定系列 `series`、芯片 `soc`、依赖键 `sdk`、处理器端口 `port` 和 `gcc` 主版本。默认板由 `default` 指定。
+- [targets.json](targets.json) 按完整型号登记目标，可以直接写配置对象或引用 `profiles`。H4 共用 `boards/ch32h417qeu6/`。`series`、`soc`、`sdk`、`port` 和 `gcc` 分别选择系列、芯片、依赖、端口和工具链主版本。`flash` 以 KiB 为单位。默认板由 `default` 指定。
 - [versions.cmake](versions.cmake) 锁定每个 EVT 的版本、官网文件地址、SHA-256、目录和解压范围。ThreadX 共用一组 `TX_*`，同时记录标签和完整提交号。
 
 例如 `ch32h417qeu6` 的 `sdk` 是 `H417`，对应 `WCH_H417_*`。当前使用 `CH32H417EVT-1.81` 和 `v6.5.2.202603b_rel`。多个板可共用一个包。每个键只写一条 `set(KEY "值")`，不在这里拼路径或展开 CMake 变量。以分号分隔的 `INCLUDE` 是包内文件名前缀，`ROOT` 是解压后相对版本目录的例程路径。

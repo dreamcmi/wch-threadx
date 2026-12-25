@@ -7,7 +7,7 @@ from pathlib import Path
 import time
 
 from check import check
-from target import ROOT, add_target, from_build
+from target import DEFAULT, ROOT, add_target, from_build
 
 
 def main(*, backup=False):
@@ -17,7 +17,10 @@ def main(*, backup=False):
     parser.add_argument("directory", type=Path, help="CMake 构建目录")
     parser.add_argument("mode", help="目标板支持的运行模式")
     add_target(parser, default=None)
-    parser.add_argument("--flash", action="store_true", required=backup, help="覆盖板上固件")
+    actions = parser.add_mutually_exclusive_group(required=backup)
+    actions.add_argument("--flash", action="store_true", help="覆盖板上固件")
+    if not backup:
+        actions.add_argument("--plan", action="store_true", help="只检查本地镜像和下载配置，不连接调试器")
     parser.add_argument("--log", type=Path, required=backup,
                         default=ROOT / "build/flash" / time.strftime("%Y%m%d-%H%M%S"))
     args = parser.parse_args()
@@ -27,9 +30,13 @@ def main(*, backup=False):
     if args.mode not in modes:
         parser.error(f"{target.name} 支持的模式为 {', '.join(modes)}")
     check(directory, target.name)
+    if backup and target.name != DEFAULT:
+        parser.error("备用下载器只支持已验证的 CH32H417QEU6 官方板")
     board = target.tool("flash").Board(directory, args.mode, args.log)
     if backup:
         target.tool("evt_flash").program(board)
+    elif args.plan:
+        board.plan()
     else:
         board.program(args.flash)
 

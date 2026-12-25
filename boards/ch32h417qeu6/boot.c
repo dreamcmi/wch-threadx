@@ -1,7 +1,7 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
  * @file boot.c
- * @brief CH32H417QEU6 官方板引导与诊断。基于 CH32H417EVT-1.81 的 GPIO_Toggle 时钟与启动文件。
+ * @brief H415、H416、H417 双核引导与诊断。使用 CH32H417EVT-1.81 的 GPIO_Toggle 时钟。
  */
 #include "debug.h"
 #include "firmware_versions.h"
@@ -40,6 +40,20 @@ void HardFault_Handler(void)
 }
 #endif
 
+#ifdef WCH_H4_NO_UART
+/* 其他封装不假定 PA2、调试串口或 LED 的接线，调试器可以直接读出最近一条消息。 */
+#define WCH_NAME_INNER(x) #x
+#define WCH_NAME(x) WCH_NAME_INNER(x)
+const char *volatile wch_last_event;
+volatile uint32_t wch_last_value;
+
+/** @brief 各核各自保存静态事件名和数值。调试器暂停目标后读取。 */
+void wch_log(const char *event, uint32_t value)
+{
+    wch_last_event = event;
+    wch_last_value = value;
+}
+#else
 /* 示例用板上的 PA2 发日志。双核同时运行时，只有 V3F 能写这个串口。 */
 #if defined(WCH_EXAMPLE) && ((defined(Core_V3F) && Run_Core != Run_Core_V5F) ||                    \
                              (defined(Core_V5F) && Run_Core == Run_Core_V5F))
@@ -112,6 +126,7 @@ void wch_log(const char *event, uint32_t value)
     __asm__ volatile("" : : "r"(event), "r"(value));
 }
 #endif
+#endif
 
 /** @brief 在 V3F 一次性分配所有启用的定时器，避免双核同时读改写 HB1 时钟。 */
 #ifdef Core_V3F
@@ -148,7 +163,7 @@ int main(void)
 #ifdef Core_V3F
     SystemInit();
     route_timers();
-#if defined(WCH_PROFILE) || defined(WCH_EXAMPLE)
+#if !defined(WCH_H4_NO_UART) && (defined(WCH_PROFILE) || defined(WCH_EXAMPLE))
     RCC_HB2PeriphClockCmd(RCC_HB2Periph_AFIO | RCC_HB2Periph_GPIOA, ENABLE);
     RCC_HB1PeriphClockCmd(RCC_HB1Periph_USART2, ENABLE);
 #ifdef WCH_PROFILE
@@ -163,10 +178,14 @@ int main(void)
     SystemAndCoreClockUpdate();
 #ifdef WCH_CONSOLE_OWNER
     console_init();
-#elif !defined(WCH_PROFILE) && !defined(WCH_EXAMPLE)
+#elif !defined(WCH_PROFILE) && !defined(WCH_EXAMPLE) && !defined(WCH_H4_NO_UART)
     USART_Printf_Init(115200);
 #endif
+#ifdef WCH_H4_NO_UART
+    wch_log(WCH_EVT_VERSION " ThreadX-" TX_RELEASE " " WCH_NAME(WCH_BOARD_ID), HCLKClock);
+#else
     wch_log(WCH_EVT_VERSION " ThreadX-" TX_RELEASE, HCLKClock);
+#endif
 #if defined(Core_V3F) && Run_Core != Run_Core_V3F
 #if Run_Core == Run_Core_V3FandV5F
     amp_init();

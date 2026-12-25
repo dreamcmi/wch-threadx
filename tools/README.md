@@ -24,7 +24,7 @@ python -m pip install -r tools/requirements.txt
 | [requirements.txt](requirements.txt) | 锁定 `ninja`、`pyelftools`、`unicorn`、`pyserial` 的精确版本 |
 | [fetch.py](fetch.py) | 按 [versions.cmake](../manifests/versions.cmake) 从官网下载原厂 EVT 和 ThreadX 压缩包到 `.cache/`，校验 SHA-256 和 Git 提交号，再解压需要的文件到 `third_party/`（发现本地篡改过原厂文件会拒绝覆盖） |
 | [check.py](check.py) | 逐一核对本板的 ELF 和 BIN，全部通过后按布局生成组合镜像。传 `--check-only` 时只读核对已有的组合文件 |
-| [flash.py](flash.py) | 通过 WCH-Link + OpenOCD 烧录和校验固件。连上后先读 `0x1FFFF704` 确认芯片 ID 是 `0x4170051D`（CH32H417），只有带 `--flash` 才真的擦写，写完后用独立连接跑 `verify_image` 回读确认，最后复位释放双核 |
+| [flash.py](flash.py) | `--plan` 只检查本地镜像和下载配置。连接 WCH-Link 后核对 `0x1FFFF704`，QEU6 仍须完整匹配 `0x4170051D`，其他封装见[型号表](h417/layout.py)。`--flash` 会擦写 Flash，写完后另起连接回读并复位 |
 | [mrs.py](mrs.py) | 读取构建目录里的 `compile_commands.json`，套用 EVT 的 `.wvproj` / `.wvsln` 模板，把本次编译真正用到的源码、头文件、宏定义和生成好的启动汇编/链接脚本打包导出成 MounRiver Studio 3 工程 |
 | [evt_flash.py](evt_flash.py) | 备用烧录通道：把 [evt_load.c](h417/README.md) 编成 V3F 驻 RAM 下载程序，连同待烧镜像一起载入 SRAM 跑原厂 Flash 驱动写入。平时不用它，只有显式传 `--flash` 和 `--log` 才会执行 |
 

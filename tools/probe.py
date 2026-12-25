@@ -2,6 +2,7 @@
 """@file probe.py
 @brief 各板共用的 OpenOCD 安装路径、时间戳和内存读回格式。这里不连接设备。
 """
+from dataclasses import dataclass
 import datetime
 import os
 from pathlib import Path
@@ -31,3 +32,19 @@ def parse_words(output):
             for i, word in enumerate(match[2].split()):
                 words[address + 4 * i] = int(word, 16)
     return words
+
+
+@dataclass(frozen=True)
+class Identity:
+    """@brief H4 芯片标识和用于区分封装的掩码。"""
+    address: int
+    mask: int
+    value: int
+
+    def guard(self):
+        """@brief 身份检查和后续操作必须使用同一连接，拒绝短读、尾随报错和多行数据。"""
+        reject = f"($part & {self.mask:#x}) != {self.value:#x}"
+        return (f"set line [string tolower [string trim [capture {{mdw {self.address:#x} 1}}]]]; echo $line; "
+                f"if {{[scan $line {{0x{self.address:08x}: %x}} part] != 1 || "
+                "![string equal [string trim [string range $line 11 end]] [format %08x $part]] || "
+                f"({reject})}} {{error {{unexpected chip}}}}; ")

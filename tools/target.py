@@ -64,6 +64,12 @@ class Target:
     sdk: str
     port: str
     gcc: int
+    flash: int = 0
+
+    @property
+    def board_dir(self):
+        """@brief H4 共用双核板级代码，仍按完整料号核对目标身份。"""
+        return "ch32h417qeu6" if self.series == "h417" else self.name
 
     @property
     def lock(self):
@@ -84,7 +90,10 @@ class Target:
 def select(name):
     """@brief 登记表是支持清单。未知板型不会退回默认开发板。"""
     require(name in TARGETS, f"Unknown WCH_TARGET: {name}")
-    board = Target(name=name, **TARGETS[name])
+    info = TARGETS[name]
+    if isinstance(info, str):
+        info = CATALOG["profiles"][info]
+    board = Target(name=name, **info)
     require(re.fullmatch("[a-z][a-z0-9_]*", board.name), f"非法板型名称 {board.name}")
     for value in (board.series, board.soc, board.sdk, board.port):
         require(re.fullmatch("[A-Za-z][A-Za-z0-9_]*", value), f"非法目标名 {value}")
@@ -106,7 +115,18 @@ def source_target(directory, cache, *, legacy):
     files = {"/" + row["file"].replace("\\", "/").removeprefix(prefix) for row in commands}
     boards = {part for path in files for part in re.findall(r"(?:^|/)boards/([^/]+)/", path)}
     require(len(boards) == 1, f"{directory}: 无法唯一确认编译清单中的板型，请重新配置")
-    board = select(boards.pop())
+    board_path = boards.pop()
+    ids = {value for row in commands
+           for value in re.findall(r"-DWCH_BOARD_ID=([a-z0-9_]+)\b", row.get("command", ""))}
+    if ids:
+        require(not legacy, "共用板级目录的工程缺少构建身份")
+        require(len(ids) == 1, "编译清单缺少唯一的目标型号")
+        board = select(ids.pop())
+        require(board.board_dir == board_path, "板级源码和目标不匹配")
+        require(all(f"-DWCH_BOARD_ID={board.name}" in row["command"].split() for row in commands),
+                "有编译单元未声明正确的目标型号")
+    else:
+        board = select(board_path)
     if legacy:
         require(any(f"/soc/{board.soc}/" in f for f in files), "旧工程的芯片与板型不符")
         label = board.lock["WCH_LABEL"]

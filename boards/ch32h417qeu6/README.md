@@ -5,6 +5,20 @@
 
 本目录包含单个源文件 [boot.c](boot.c)，作为 V3F 和 V5F 镜像共同的 C 语言 `main()` 入口。
 
+## 其他 H4 型号怎么用
+
+CH32H415REU6、CH32H416RDU6、CH32H417MEU6、CH32H417WEU6 共用这里的引导和 [CH32H417EVT-1.81](../../manifests/versions.cmake)，都按 25 MHz 外部晶振配置。CH32H416RDU6 的程序空间按 480 KiB 计，另外三款按 960 KiB 计。示例只用前 192 KiB，V3F 在前 64 KiB，V5F 从 `0x00010000` 开始，最多 128 KiB。四个目标都设置 `WCH_H4_NO_UART`，不假定 PA2 已引出。调试器里看 `wch_last_event` 指向的事件名和 `wch_last_value`，各核分别查看。
+
+```powershell
+python tools/fetch.py --target ch32h416rdu6
+cmake --preset h417-release -B build/examples/h416-release -DWCH_TARGET=ch32h416rdu6
+cmake --build build/examples/h416-release
+python tools/check.py build/examples/h416-release --target ch32h416rdu6
+python tools/flash.py build/examples/h416-release amp --plan
+```
+
+这些型号只做离线检查。下文串口接线和上板记录适用于 QEU6 官方板。
+
 ## 上电之后 `boot.c` 的执行顺序
 
 1. 关闭全局中断和硬件压栈。进门先执行 `csrci mstatus, 8` 和 `csrw 0x804, zero`，关掉原厂启动代码开启的青稞硬件自动压栈和中断嵌套，改由 ThreadX 端口的软件栈帧接管。

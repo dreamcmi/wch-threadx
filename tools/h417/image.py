@@ -67,6 +67,14 @@ class Image(ElfImage):
         self.base_status = 0x1800 if self.integer_only else 0x7800
         self.compact_tick = "-DWCH_COMPACT_TICK" in cache and not self.boot
         self.read_elf(directory, self.flash)
+        if board.name != "ch32h417qeu6":
+            signature = LOCK["WCH_LABEL"] + " ThreadX-" + LOCK["TX_TAG"] + " " + board.name
+            require(signature.encode() + b"\0" in self.binary, f"{name} 缺少对应料号")
+            require(self.flash + len(self.binary) <= board.flash * 1024, f"{name} 超过芯片容量")
+            require("wch_last_value" in self.strong and "USART_Printf_Init" not in self.strong,
+                    "通用 H4 目标误用了板载串口")
+        else:
+            require("wch_last_value" not in self.strong, "通用 H4 目标误选为 QEU6 官方板")
         isa = {"rv32i", "m", "a", "c"}
         if not self.integer_only:
             isa.add("f")

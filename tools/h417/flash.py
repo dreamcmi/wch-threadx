@@ -6,10 +6,10 @@
 import hashlib
 import subprocess
 
-from probe import OPENOCD, now, parse_words
-from target import require
+from probe import OPENOCD, Identity, now, parse_words
+from target import DEFAULT, from_build, require
 from .image import Image
-from .layout import BINS, CHIP, ID_ADDRESS, MODES
+from .layout import BINS, CHIP, ID_ADDRESS, MODES, PACKAGES
 
 
 class Board:
@@ -18,7 +18,10 @@ class Board:
     def __init__(self, directory, mode, log):
         """@brief 从 ELF 解析符号，避免不同优化级别下地址漂移。"""
         self.mode = mode
-        self.images = [Image(directory, name) for name in MODES[mode]]
+        self.target = from_build(directory)
+        self.key = (Identity(ID_ADDRESS, 0xffffffff, CHIP) if self.target.name == DEFAULT else
+                    Identity(ID_ADDRESS, 0xffffff0f, PACKAGES[self.target.name]))
+        self.images = [Image(directory, name, target=self.target) for name in MODES[mode]]
         self.bin = directory / BINS[mode]
         self.size = self.bin.stat().st_size
         self.sha = hashlib.sha256(self.bin.read_bytes()).hexdigest()
@@ -26,11 +29,19 @@ class Board:
         self.prefix = f"{directory.name}-{mode}"
         self.log.mkdir(exist_ok=True, parents=True)
 
+    def plan(self):
+        """@brief 只打印期望的硬件 ID、掩码和完整下载范围。"""
+        print(self.target.name, self.mode, self.bin.name, "0x0", self.size, self.sha,
+              f"ID {self.key.value:#x} mask={self.key.mask:#x}")
+
     def run(self, cmd, *, timeout=75):
         """@brief 同一连接先判断芯片 ID，程序结束再释放双核，不在调试态恢复从核。"""
-        before = ("tcl_port disabled; telnet_port disabled; init; targets wch_riscv.cpu.0; halt; "
-                  f"set id [capture {{mdw {ID_ADDRESS:#x} 1}}]; echo $id; "
-                  f"if {{[string first {CHIP:08x} [string tolower $id]] < 0}} {{error {{unexpected chip}}}}; ")
+        before = "tcl_port disabled; telnet_port disabled; init; targets wch_riscv.cpu.0; halt; "
+        if self.target.name == DEFAULT:
+            before += (f"set id [capture {{mdw {ID_ADDRESS:#x} 1}}]; echo $id; "
+                       f"if {{[string first {CHIP:08x} [string tolower $id]] < 0}} {{error {{unexpected chip}}}}; ")
+        else:
+            before += self.key.guard()
         args = [str(OPENOCD / "openocd.exe"), "-f", str(OPENOCD / "wch-dual-core.cfg"),
                 "-c", before + cmd + "reset run; shutdown"]
         result = subprocess.run(args, cwd=self.bin.parent, stdout=subprocess.PIPE,
@@ -39,7 +50,9 @@ class Board:
         with (self.log / (self.prefix + ".log")).open("a", encoding="utf8") as raw:
             raw.write(now() + "\n" + text + "\n")
         require(result.returncode == 0 and "shutdown command invoked" in text, text[-1200:])
-        require(parse_words(text).get(ID_ADDRESS) == CHIP, "unexpected board")
+        words = parse_words(text)
+        require(ID_ADDRESS in words and words[ID_ADDRESS] & self.key.mask == self.key.value,
+                "unexpected board")
         return text
 
     def program(self, flash, previous=None):

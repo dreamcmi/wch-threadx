@@ -6,7 +6,9 @@
 
 这是针对沁恒（WCH）青稞 RISC-V 单片机的 Eclipse ThreadX 移植工程。
 
-目前已完成并上板验证的目标是 CH32H417QEU6 官方开发板，支持三种运行模式。
+CH32H417QEU6 官方开发板已有上板记录。[其他 H4 封装](boards/ch32h417qeu6/README.md)支持 CH32H415REU6、CH32H416RDU6、CH32H417MEU6 和 CH32H417WEU6，默认关闭串口，目前只做了离线验证。
+
+H4 支持三种运行模式。
 
 - V3F 单核：只在 V3F（100 MHz）上运行 ThreadX，不唤醒 V5F。
 - V5F 单核：V3F 配完时钟并唤醒 V5F 后休眠，ThreadX 运行在 V5F（400 MHz）上。

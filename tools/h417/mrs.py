@@ -32,6 +32,7 @@ def export(directory, folder, commands, target, mode, board):
     raw = (EXAMPLE / core / (template + ".wvproj")).read_text("utf-8-sig")
     proj = json.loads(raw.replace(template, name))
     basic = proj["basic"]
+    basic["chipInfo"]["mcu"] = board.name[:-1].upper()
     basic["chipInfo"]["description"] = f"@file {name}.wvproj @brief {LOCK['WCH_LABEL']} 双核系列适配工程。"
     basic["projectName"] = name
     if mode == 0:
@@ -62,7 +63,7 @@ def export(directory, folder, commands, target, mode, board):
         raise ValueError(f"{target}: {defines}")
     groups = {"Core": EVT / "SRC/Core", "Debug": EVT / "SRC/Debug",
               "Startup": EVT / "SRC/Startup", "Driver": EVT / "SRC/Peripheral/src",
-              "System": EXAMPLE / core / "User", "Board": ROOT / "boards" / board.name,
+              "System": EXAMPLE / core / "User", "Board": ROOT / "boards" / board.board_dir,
               "SoC": ROOT / "soc" / board.soc, "Kernel": TX / "common/src",
               "RV32": TX / "ports/risc-v32/gnu/src", "Port": ROOT / "ports/threadx" / board.port,
               "Example": ROOT / "examples" / board.series, "Tests": ROOT / "tests" / board.series,

@@ -4,6 +4,13 @@
 
 set(kernel_V3F threadx)
 set(kernel_V5F threadx)
+if(NOT WCH_TARGET STREQUAL "ch32h417qeu6")
+    # 这四个封装共用双核启动和时钟。缺少具体板型接线，禁止默认配置 QEU6 的串口。
+    if(WCH_PROFILE OR WCH_ECALL_TIMING)
+        message(FATAL_ERROR "串口测量探针仅为 CH32H417QEU6 官方板定义")
+    endif()
+    target_compile_definitions(abi INTERFACE WCH_BOARD_ID=${WCH_TARGET} WCH_H4_NO_UART)
+endif()
 if(WCH_INLINE_IRQ AND WCH_V5F_SINGLE_CSR_RESTORE)
     # 保持同一份上游代码及归档顺序，仅 V5F 的库使用一次 CSR 恢复。
     get_target_property(v5_sources threadx SOURCES)

@@ -7,6 +7,9 @@ from target import sdk_lock
 
 LOCK = sdk_lock("H417")
 CHIP = 0x4170051D
+# @brief 其他封装的 ID 取自原厂 ch32h417_gpio.c，忽略修订位 7..4。已验收板保持完整 ID。
+PACKAGES = {"ch32h415reu6": 0x4150050D, "ch32h416rdu6": 0x4160050D,
+            "ch32h417meu6": 0x4171050D, "ch32h417weu6": 0x4172050D}
 ID_ADDRESS = 0x1FFFF704
 IRQS = {2: 74, 3: 75, 4: 76, 5: 77, 6: 100, 7: 101}
 SHARED = 0x2017F000
