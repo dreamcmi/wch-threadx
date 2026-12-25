@@ -7,7 +7,7 @@ import struct
 
 from elf_image import ElfImage
 from target import require
-from .device import abi, DEVICES, RAM_VECTOR, memory, parse_timer, routes, vector, handler
+from .device import abi, DEVICES, RAM_VECTOR, memory, parse_timer, routes, user_caps, vector, handler
 
 
 def jump(pc, word):
@@ -38,6 +38,11 @@ class Image(ElfImage):
         self.example = "example_count" in self.sym
         self.fast_switch = self.config["WCH_FAST_SWITCH"].upper() in {"1", "ON", "TRUE", "YES"}
         self.integer = self.config["WCH_INTEGER_ONLY"].upper() in {"1", "ON", "TRUE", "YES"}
+        self.user_mode = self.config.get("WCH_USER_MODE", "OFF").upper() in {"1", "ON", "TRUE", "YES"}
+        self.pmp = self.config.get("WCH_PMP", "OFF").upper() in {"1", "ON", "TRUE", "YES"}
+        self.fast_ecall = (self.config.get("WCH_FAST_ECALL", "ON").upper() in {"1", "ON", "TRUE", "YES"}
+                           and self.user_mode)
+        self.user_tests = self.config.get("WCH_USER_TESTS", "OFF").upper() in {"1", "ON", "TRUE", "YES"}
         self.timer, self.irq, self.clock, self.hz = struct.unpack("<4I", self.data(self.sym["wch_tick_config"], 16))
 
     def data(self, address, count):
@@ -124,6 +129,7 @@ class Image(ElfImage):
         for index, symbol in [(2, "NMI_Handler"), (3, "HardFault_Handler"), (irq, handler(stem))]:
             require(symbol in self.strong and self.vector(index) == self.sym[symbol],
                     f"向量 {index} 未进入 {symbol}")
+        self.check_user_mode(board)
         # 官方 initialize_kernel_setup 用自带的入口只执行内核预初始化，不创建应用。
         setup = (self.config.get("WCH_TESTCONTROL") == "ON" and
                  self.directory.parent.name == "upstream" and self.directory.name == "initialize_kernel_setup")
@@ -135,5 +141,82 @@ class Image(ElfImage):
         for key in ("_tx_thread_schedule", "wch_irq_entry", "wch_tick_isr",
                     "_tx_thread_stack_build", "_tx_thread_system_return", "wch_context_mret"):
             require(key in self.strong, f"未链接 {key}")
-        print(f"{board.name} {board.core} {march} {stem} IRQ{irq} "
+        mode = ""
+        if self.user_mode:
+            mode = " M/U+PMP" if self.pmp else " M/U"
+        print(f"{board.name} {board.core} {march} {stem} IRQ{irq}{mode} "
               f"BIN={len(self.binary)} 空闲 RAM={self.free} B OK")
+
+    def check_user_mode(self, board):
+        """@brief 核对单核 M/U 与 PMP 符号、Flash U 代码区、SRAM U 数据区及异常路由。"""
+        s = self.sym
+        require(("wch_user_run" in self.strong) == self.user_mode, "user mode selection")
+        require(("wch_user_setup" in self.strong) == self.user_mode, "user setup selection")
+        require(not self.pmp or self.user_mode, "WCH_PMP requires WCH_USER_MODE")
+        require(not self.user_tests or self.user_mode, "WCH_USER_TESTS requires WCH_USER_MODE")
+        for symbol in ("wch_ecall_save", "wch_ecall_restore", "wch_ecall_commit"):
+            require((symbol in self.strong) == self.fast_ecall, "ECALL 路径选择不正确")
+        require(("wch_user_test" in s) == self.user_tests, "user test selection")
+        if not self.user_mode:
+            return
+        caps = user_caps(board)
+        require(caps["user_mode"] and not caps["tbd"], f"{board.name} 不应构建 M/U")
+        if self.pmp:
+            require(caps["pmp_regions"] >= 4, f"{board.name} 不含硬件 PMP")
+        for index, symbol in [(5, "Ecall_M_Mode_Handler"), (8, "Ecall_U_Mode_Handler"),
+                              (9, "Break_Point_Handler")]:
+            require(symbol in self.strong and self.vector(index) == s[symbol],
+                    f"向量 {index} 未进入 {symbol}")
+        code, code_used, code_end = (s["__wch_user_code_start"], s["__wch_user_code_used"],
+                                     s["__wch_user_code_end"])
+        data, data_used, data_end = (s["__wch_user_data_start"], s["__wch_user_data_used"],
+                                     s["__wch_user_data_end"])
+        require(0 < code <= code_used <= code_end <= self.limit, "Flash U 代码区越界")
+        require(s["_sbss"] <= data <= data_used <= data_end <= s["_ebss"], "SRAM U 数据区越界")
+        require(code < code_used and data < data_used, "U 代码或数据区为空")
+        require(data % 16 == 0 and data_end % 16 == 0, "U 数据区未按 16 字节对齐")
+        require(all(end <= data or start >= data_end
+                    for start, end in ((v, v + len(raw)) for v, _, _, raw in self.segments)),
+                "用户栈不应进入 Flash")
+        if self.pmp:
+            for label, begin, end in (("code", code, code_end), ("data", data, data_end)):
+                size = end - begin
+                require(size >= 256 and not (size & (size - 1)) and begin % size == 0,
+                        f"{board.name}: PMP {label} 未满足 NAPOT 对齐")
+            vec_bytes = caps["vector_pmp_bytes"]
+            if vec_bytes:
+                vs, ve = s["__wch_vectors_start"], s["__wch_vectors_end"]
+                require(ve - vs == vec_bytes and vs % vec_bytes == 0 and vs <= self.base < ve,
+                        "向量表 PMP 区间未对齐或未覆盖向量表")
+                for key in ("wch_irq_entry", "wch_user_dispatch"):
+                    require(s[key] < vs or s[key] >= ve, f"{key} 落入向量表 PMP 区间")
+            else:
+                require(s.get("__wch_vectors_start", 0) == 0 and s.get("__wch_vectors_end", 0) == 0,
+                        "未使用向量表 PMP 时区间应为零")
+        for key in ("wch_user_dispatch", "wch_irq_entry", "wch_user_setup"):
+            require(s[key] < code or s[key] >= code_end, f"M 函数 {key} 落入 U 代码区")
+        for key in ("irq_stack", "idle_stack", "wch_fault", "wch_user_fault"):
+            require(s["_sbss"] <= s[key] < s[key] + self.sizes[key] <= data,
+                    f"M 数据 {key} 落入 U 数据区")
+        if self.fast_ecall:
+            require(s["Ecall_U_Mode_Handler"] < s["wch_ecall_save"] <
+                    s["wch_ecall_restore"] < s["wch_ecall_commit"] < code,
+                    "快速 ECALL 入口或返回点越出内核区")
+        if self.example:
+            require(code <= s["send_value"] < code_used and
+                    data <= s["user_stack"] < s["user_stack"] + self.sizes["user_stack"] <= data_used and
+                    s["sender_stack"] < data and s["receiver_stack"] < data and
+                    (s["receive"] < code or s["receive"] >= code_end), "单核混合态示例分区不符")
+        elif self.user_tests:
+            require("__wrap_wch_irq_dispatch" in self.strong and
+                    "__wrap_wch_user_dispatch" in self.strong and
+                    (s["__wrap_wch_user_dispatch"] < code or s["__wrap_wch_user_dispatch"] >= code_end) and
+                    code <= s["wch_test_ecall_regs"] <
+                    s["wch_test_ecall_regs"] + self.sizes["wch_test_ecall_regs"] <= code_used,
+                    "寄存器探针或服务包装分区不符")
+            for key in ("wch_user_test", "stacks"):
+                require(s["_sbss"] <= s[key] < s[key] + self.sizes[key] <= data,
+                        f"回归结果或内核栈 {key} 进入用户区")
+            for key in ("registers", "user_stacks"):
+                require(data <= s[key] < s[key] + self.sizes[key] <= data_used,
+                        f"寄存器对照区或用户栈 {key} 越界")
