@@ -7,7 +7,7 @@
 #define WCH_FRAME_E_H
 
 #if __riscv_xlen != 32 || !defined(__riscv_32e) || !defined(__riscv_abi_rve) ||                    \
-    defined(__riscv_flen) || defined(__riscv_vector) || !defined(WCH_INTEGER_ONLY)
+    !defined(__riscv_float_abi_soft) || defined(__riscv_flen) || defined(__riscv_vector)
 #error "QingKe V2 requires RV32E, soft float and ILP32E"
 #endif
 #if defined(WCH_USER_MODE) || defined(WCH_PMP)

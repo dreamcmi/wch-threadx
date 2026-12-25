@@ -352,7 +352,7 @@ cmake --build build/examples/integer
 python tools/check.py build/examples/integer
 ```
 
-不要手工只改 `-mabi=ilp32` 而保留 `-march=rv32imafc`，那样编译器仍可能生成硬件浮点指令，启动关闭 `mstatus.FS` 后执行到浮点指令会立即进 `HardFault`。`WCH_INTEGER_ONLY=ON` 会同步切换编译、链接和启动 `mstatus`（`0x1800`），[frame.h](../ports/threadx/qingke/i/frame.h) 在编译期、[check.py](../tools/check.py) 检查 `.riscv.attributes` 时也会做双重校验。切回浮点模式时同样要全量重编。
+不要手工只改 `-mabi=ilp32` 而保留 `-march=rv32imafc`，那样编译器仍可能生成硬件浮点指令，启动关闭 `mstatus.FS` 后执行到浮点指令会立即进 `HardFault`。端口代码直接依据编译器内置宏 `__riscv_flen` 与 `__riscv_float_abi_soft` / `__riscv_float_abi_single` 自动切换整数与单精度上下文（无需外部手工定义 `WCH_INTEGER_ONLY` 宏）；CMake 开关 `WCH_INTEGER_ONLY=ON` 会同步切换编译、链接选项和启动 `mstatus`（`0x1800`），[frame.h](../ports/threadx/qingke/i/frame.h) 在编译期、[check.py](../tools/check.py) 检查 `.riscv.attributes` 时也会做双重校验。切回浮点模式时同样要全量重编。
 
 ### 常用 CMake 开关速查
 

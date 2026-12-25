@@ -64,7 +64,10 @@ class Image(ElfImage):
         self.trace_handoff = "-DWCH_PROFILE_HANDOFF" in cache and bool(self.core)
         self.sweep = "-DWCH_PROFILE_SWEEP" in cache and bool(self.core)
         self.fast_switch = "-DWCH_FAST_SWITCH" in cache and not self.boot
-        self.integer_only = "-DWCH_INTEGER_ONLY" in cache
+        has_int = bool(re.search(r"-mabi=ilp32\b", cache))
+        has_fp = bool(re.search(r"-mabi=ilp32f\b", cache))
+        require(has_int != has_fp, "inconsistent ABI flags in compile_commands.json")
+        self.integer_only = has_int
         self.frame_size = 144 if self.integer_only else 272
         self.call_size = 80 if self.integer_only and self.fast_switch else self.frame_size
         self.base_status = 0x1800 if self.integer_only else 0x7800

@@ -16,7 +16,7 @@
     .macro trusted_registers
     lw gp, WCH_M_FRAME+WCH_INT_BASE+12(sp)
     lw tp, WCH_M_FRAME+WCH_INT_BASE+16(sp)
-#ifndef WCH_INTEGER_ONLY
+#ifdef __riscv_flen
     fscsr zero
 #endif
     .endm
@@ -29,7 +29,7 @@
     .irp n,1,6,7,10,11,12,14,15,16,17,28,29,30,31
     \integer x\n, WCH_INT_BASE+4*\n(sp)
     .endr
-#ifndef WCH_INTEGER_ONLY
+#ifdef __riscv_flen
     .irp n,0,1,2,3,4,5,6,7,10,11,12,13,14,15,16,17,28,29,30,31
     \floating f\n, WCH_FP+4*\n(sp)
     .endr
@@ -45,7 +45,7 @@
     .irp n,1,3,4,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
     sw x\n, WCH_INT_BASE+4*\n(sp)
     .endr
-#ifndef WCH_INTEGER_ONLY
+#ifdef __riscv_flen
     frcsr t0
     sw t0, WCH_FCSR(sp)
     .irp n,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
@@ -60,7 +60,7 @@
      *  单精度模式沿用原帧布局，额外保留 fs0..fs11 和 fcsr。
      */
     .macro call_registers integer, floating
-#ifdef WCH_INTEGER_ONLY
+#ifndef __riscv_flen
     \integer gp, WCH_INT_BASE+12(sp)
     \integer tp, WCH_INT_BASE+16(sp)
 #ifdef WCH_PROFILE
@@ -98,14 +98,14 @@ wch_raw_return:
 _tx_thread_system_return:
 #endif
     addi sp, sp, -WCH_CALL_SIZE
-#if !defined(WCH_INTEGER_ONLY) || !defined(WCH_FAST_SWITCH) || defined(WCH_PROFILE)
+#if defined(__riscv_flen) || !defined(WCH_FAST_SWITCH) || defined(WCH_PROFILE)
     sw t0, WCH_T0(sp)
 #endif
     csrrci t0, mstatus, 8
 #ifdef WCH_FAST_SWITCH
     sw ra, WCH_EPC(sp)
     call_registers sw, fsw
-#ifndef WCH_INTEGER_ONLY
+#ifdef __riscv_flen
     frcsr t1
     sw t1, WCH_FCSR(sp)
 #endif
@@ -174,7 +174,7 @@ wch_irq_entry:
     mv sp, a0
     lw t0, WCH_EPC(sp)
     csrw mepc, t0
-#ifndef WCH_INTEGER_ONLY
+#ifdef __riscv_flen
     lw t0, WCH_FCSR(sp)
     fscsr t0
 #endif
@@ -183,7 +183,7 @@ wch_irq_entry:
     lw t0, WCH_CALL_FRAME(sp)
     bnez t0, .Lrestore_call
 #endif
-#ifndef WCH_INTEGER_ONLY
+#ifdef __riscv_flen
     .irp n,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
     flw f\n, WCH_FP+4*\n(sp)
     .endr
@@ -211,10 +211,10 @@ wch_context_mret:
     lw t0, WCH_STATUS(sp)
     csrw mstatus, t0
     lw ra, WCH_EPC(sp)
-#if !defined(WCH_INTEGER_ONLY) || defined(WCH_PROFILE)
+#if defined(__riscv_flen) || defined(WCH_PROFILE)
     lw t0, WCH_T0(sp)
 #endif
-#ifdef WCH_INTEGER_ONLY
+#ifndef __riscv_flen
     addi sp, sp, WCH_CALL_SIZE
     j wch_context_mret
 #else
@@ -326,7 +326,7 @@ Break_Point_Handler:
     csrr a3, mtval
     lw gp, WCH_M_FRAME+WCH_INT_BASE+12(sp)
     lw tp, WCH_M_FRAME+WCH_INT_BASE+16(sp)
-#ifndef WCH_INTEGER_ONLY
+#ifdef __riscv_flen
     fscsr t0, zero
     sw t0, WCH_FCSR(sp)
 #endif
@@ -362,7 +362,7 @@ wch_ecall_commit:
 #endif
     lw t0, WCH_EPC(sp)
     csrw mepc, t0
-#ifndef WCH_INTEGER_ONLY
+#ifdef __riscv_flen
     lw t0, WCH_FCSR(sp)
     fscsr t0
 #endif

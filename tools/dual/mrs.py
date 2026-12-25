@@ -55,7 +55,7 @@ def export(directory, folder, commands, target, mode, board):
     sources = {Path(c["file"]).resolve() for c in entries}
     defines = sorted({d for c in entries for d in re.findall(r" -D([\w=]+)", c["command"])})
     keys = {d.split("=")[0] for d in defines}
-    fp = "none" if "WCH_INTEGER_ONLY" in keys else "single"
+    fp = "single" if any(re.search(r" -mabi=ilp32f\b", c["command"]) for c in entries) else "none"
     config["riscvTargetProcessor"].update(floating_point=fp, floating_point_ABI=fp,
                                          extra_compressed_extension=False, bit_extension=False,
                                          small_data_limit=0, save_restore=False)

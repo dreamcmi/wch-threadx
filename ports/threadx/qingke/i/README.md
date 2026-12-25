@@ -4,7 +4,7 @@
 
 # RV32I 上下文
 
-这里处理 x0～x31。`ilp32` 用整数帧，`ilp32f` 还要保存浮点寄存器和 `fcsr`。带 FPU 的芯片也可以整套按纯整数编译，应用、ThreadX、中断和库都要用同一套 ABI。
+这里处理 x0～x31。端口直接根据编译器内置的 RISC-V 宏（`__riscv_flen` 与 `__riscv_float_abi_soft` / `__riscv_float_abi_single`）自动选择整数帧（`ilp32`）或单精度浮点帧（`ilp32f`），外部工程无需额外定义 `WCH_INTEGER_ONLY` 宏；带 FPU 的芯片整套按 `-march=rv32imac -mabi=ilp32` 编译即可走纯整数模式，应用、ThreadX、中断和库都要用同一套 ABI。
 
 | 文件 | 用途 |
 | --- | --- |

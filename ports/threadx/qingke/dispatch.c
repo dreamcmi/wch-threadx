@@ -18,7 +18,7 @@
 
 _Static_assert(sizeof(wch_frame) == WCH_FRAME_SIZE, "frame size");
 _Static_assert((WCH_FRAME_SIZE | WCH_CALL_SIZE) % 16 == 0, "stack alignment");
-#ifdef WCH_INTEGER_ONLY
+#ifndef __riscv_flen
 _Static_assert(WCH_CALL_S0 + WCH_SAVED_S_COUNT * sizeof(uint32_t) <= WCH_CALL_SIZE,
                "saved integer registers");
 #else
