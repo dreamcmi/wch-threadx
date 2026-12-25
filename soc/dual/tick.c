@@ -29,7 +29,7 @@ void wch_tick_init(void)
 #if defined(WCH_TICK_SYSTICK)
     const IRQn_Type irq = WCH_SYSTICK_IRQ;
     if (!HCLKClock || HCLKClock % TX_TIMER_TICKS_PER_SECOND)
-        wch_panic(0x10);
+        wch_panic_detail(WCH_FAULT_CLOCK, HCLKClock);
     const uint32_t reload = HCLKClock / TX_TIMER_TICKS_PER_SECOND - 1u;
     NVIC_DisableIRQ(irq);
     WCH_SYSTICK_DEV->CTLR = 0;
@@ -50,7 +50,7 @@ void wch_tick_init(void)
     const uint32_t base = 1000000u;
     if (!HCLKClock || HCLKClock % base || HCLKClock / base > 65536u ||
         base % TX_TIMER_TICKS_PER_SECOND || base / TX_TIMER_TICKS_PER_SECOND > 65536u)
-        wch_panic(0x10);
+        wch_panic_detail(WCH_FAULT_CLOCK, HCLKClock);
     NVIC_DisableIRQ(irq);
     tim->CTLR1 = 0;
     tim->DMAINTENR = 0;

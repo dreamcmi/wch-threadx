@@ -112,7 +112,7 @@ __asm__ volatile("csrci mstatus, 8\ncsrw 0x804, zero" ::: "memory");
 3. 两核各自调用 `SystemAndCoreClockUpdate()` 更新 `HCLKClock` 和 `SystemCoreClock`，供后面的 `wch_tick_init()` 计算定时器分频。示例模式下由 `WCH_CONSOLE_OWNER` 控制只有一个核初始化 USART2（PA2 发送，115200 8N1）：V3F 单核和 AMP 模式由 V3F 输出，V5F 单核模式由 V5F 输出，不抢串口。
 4. 按运行模式决定是否唤醒 V5F 并启动内核：V3F 单核（`Run_Core == 0`）直接调 `tx_kernel_enter()`；V5F 单核（`Run_Core == 1`）由 V3F 执行 `fence iorw, iorw` 并调用 `NVIC_WakeUp_V5F(Core_V5F_StartAddr)` 唤醒 `0x00010000` 上的 V5F，随后 V3F 进入 `for (;;) wfi` 休眠，V5F 走完 `main()` 进入 `tx_kernel_enter()`；双核 AMP（`Run_Core == 2`）由 V3F 先调 `amp_init()` 初始化 IPC 和 `0x2017F000` 共享区，打内存屏障后再唤醒 V5F，之后两核各自调用 `tx_kernel_enter()`。
 
-`tx_kernel_enter()` 正常情况下不返回，若意外返回会进入 `wch_panic(0x12)` 停核保留现场。
+`tx_kernel_enter()` 正常情况下不返回，若意外返回会进入 `wch_panic(WCH_FAULT_KERNEL_EXIT)`（`0xE0`）停核保留现场。
 
 ## 四、接入 ThreadX 内核接口
 
@@ -375,7 +375,7 @@ python tools/check.py build/examples/integer
 
 ## 九、调试排错与常见故障码
 
-板子卡住时，用 GDB 或 OpenOCD 停核查看 [boot.c](../boards/dual/boot.c) 里的 `wch_fault`。`wch_panic(code)` 关掉中断，记录错误码和当时的 `mepc`、`mcause`、`mstatus`，随后停机。混合态下如果只是一个 U 线程停止，先查本核的 [wch_user_fault](user-mode.md#用户线程停止时查哪里)。
+板子卡住时，用 GDB 或 OpenOCD 停核查看 [boot.c](../boards/dual/boot.c) 里的 `wch_fault`、`wch_fault_caller`（调用方返回地址，可用 `addr2line` 反查源码行号）和 `wch_fault_detail`（附加状态值）。`wch_panic()` / `wch_panic_detail()` 关掉中断、记录现场并调用可选弱符号钩子 `wch_panic_hook()`，随后停机。所有公共故障码统一定义在 [wch_fault.h](../ports/threadx/qingke/wch_fault.h)。混合态下如果只是一个 U 线程停止，先查本核的 [wch_user_fault](user-mode.md#用户线程停止时查哪里)。
 
 ```c
 volatile struct {
@@ -384,24 +384,27 @@ volatile struct {
     uint32_t cause;  /* 当时的 mcause */
     uint32_t status; /* 当时的 mstatus */
 } wch_fault;
+extern volatile uint32_t wch_fault_caller; /* 软件 panic 的调用点地址 (ra) */
+extern volatile uint32_t wch_fault_detail; /* 附加诊断值（如 ThreadX status） */
 ```
 
-下表列出板级启动、端口和普通示例的故障码。运行测试固件时，回归断言和计时探针故障码另见本地 `tests/dual/README.md`。
+下表列出板级启动、端口和普通示例的统一故障码。运行测试固件时，回归断言和计时探针故障码另见本地 `tests/dual/README.md`。
 
-| 故障码 | 来源文件 | 含义 |
-| --- | --- | --- |
-| `0x10` | `soc/dual/tick.c` | `HCLKClock` 或 `TX_TIMER_TICKS_PER_SECOND` 算不出合法的 1 MHz 分频 / 16 位重装值 |
-| `0x11` | `boards/dual/boot.c` | 串口发送轮询 `TXE` 超时（检查引脚、时钟或是否抢串口） |
-| `0x12` | `boards/dual/boot.c` | `tx_kernel_enter()` 意外返回 |
-| `0xA1` | `soc/dual/amp.c` | 双核 AMP 对端超过 5 秒无新应答（检查对端是否启动、是否高频调 `amp_poll`） |
-| `0xA2` | `soc/dual/amp.c` | 共享区 `0x2017F000` 的魔数不对，或 `total != counts[0] + counts[1]` |
-| `0xA3` | `soc/dual/amp.c` | IPC 收到的序号不是递增 +1，或 `payload` 异或校验失败 |
-| `0xE1` | `ports/threadx/qingke/dispatch.c` | 中断系统栈底部的 `0xA5A5A5A5` 哨兵被改写，说明 ISR 栈溢出 |
-| `0xE2` | `soc/dual/user_memory.c` | U 态中断权限或软件压栈锁定配置读回不一致 |
-| `0xE3` | `soc/dual/user_memory.c` | PMP 地址或策略读回不一致，停止启动 |
-| `0xE4` | `ports/threadx/qingke/i/user.c` | 终止出错的当前线程后意外返回 |
-| `0xF0` | `boot.c` 或 `context.S` | 纯 M 下的 HardFault，或混合态下的 NMI、M 态 ECALL 和不可恢复的 M 态异常。结合 `pc` 和 `cause` 查指令 |
-| `0x100 + status` | `examples/dual/app.c` | ThreadX API 调用失败。减去 `0x100` 就是 `tx_api.h` 中的错误码 |
+| 故障码 | 宏名（`wch_fault.h`） | 来源文件 | 含义 |
+| --- | --- | --- | --- |
+| `0x10` | `WCH_FAULT_CLOCK` | `soc/*/tick.c` | 时钟频率回读不符，或算不出合法的 1 MHz 分频 / 16 位重装值（`detail` 为时钟值） |
+| `0x11` | `WCH_FAULT_CONSOLE` | `boards/dual/boot.c` | 串口发送轮询 `TXE` 超时（检查引脚、时钟或是否抢串口） |
+| `0x20` | `WCH_FAULT_APP_API` | `examples/*/app.c`、`user_app.c` | 应用层 ThreadX API 返回非 `TX_SUCCESS`（`detail` 为真实 `status`，`caller` 为调用点 PC） |
+| `0xA1` | `WCH_FAULT_AMP_TIMEOUT` | `soc/dual/amp.c` | 双核 AMP 对端超过 5 秒无新应答（检查对端是否启动、是否高频调 `amp_poll`） |
+| `0xA2` | `WCH_FAULT_AMP_HEADER` | `soc/dual/amp.c` | 共享区 `0x2017F000` 的魔数不对，或 `total != counts[0] + counts[1]` |
+| `0xA3` | `WCH_FAULT_AMP_SEQ` | `soc/dual/amp.c` | IPC 收到的序号不是递增 +1，或 `payload` 异或校验失败 |
+| `0xE0` | `WCH_FAULT_KERNEL_EXIT` | `boards/*/boot.c` | `tx_kernel_enter()` 意外返回 |
+| `0xE1` | `WCH_FAULT_IRQ_STACK` | `ports/threadx/qingke/dispatch.c` | 中断系统栈底部的 `0xA5A5A5A5` 哨兵被改写，说明 ISR 栈溢出 |
+| `0xE2` | `WCH_FAULT_USER_CSR` | `soc/dual/user_memory.c`、`soc/single/user_mode.c` | U 态中断权限或软件压栈锁定配置读回不一致（`detail` 为读回 CSR 值） |
+| `0xE3` | `WCH_FAULT_PMP` | `soc/dual/user_memory.c`、`soc/single/pmp.c` | PMP 地址或策略读回不一致，停止启动（`detail` 为读回 `pmpcfg0`） |
+| `0xE4` | `WCH_FAULT_USER_TERM` | `ports/threadx/qingke/i/user.c` | 终止出错的当前线程后意外返回 |
+| `0xEF` | `WCH_FAULT_HARDFAULT_M` | `soc/single/fault.S` | 单核纯 M 态 NMI / HardFault，现场在 `wch_fault_mepc` 与 `wch_fault_mcause` |
+| `0xF0` | `WCH_FAULT_HARDFAULT` | `boot.c` 或 `context.S` | 双核纯 M 下的 HardFault，或混合态下的 NMI、M 态 ECALL 和不可恢复的 M 态异常 |
 
 ## 十、移植到其他沁恒 RISC-V 芯片时的核对项
 

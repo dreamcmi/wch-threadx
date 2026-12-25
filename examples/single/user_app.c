@@ -27,6 +27,13 @@ static WCH_USER_DATA UCHAR user_stack[USER_STACK_BYTES];
 /** @brief 在调试器观察此值，正常运行时每秒增加 10。 */
 volatile ULONG example_count;
 
+/** @brief 核对 ThreadX 返回值，出错时保留真实 status 与精确调用点地址后停机。 */
+static inline __attribute__((always_inline)) void check(UINT status)
+{
+    if (status != TX_SUCCESS)
+        wch_panic_detail(WCH_FAULT_APP_API, status);
+}
+
 /** @brief 用户线程只持有两项静态授权句柄，无法直接接触内核对象地址。 */
 enum
 {
@@ -46,8 +53,7 @@ static void receive(ULONG input)
     ULONG value;
     for (;;)
     {
-        if (tx_queue_receive(&queue, &value, TX_WAIT_FOREVER) != TX_SUCCESS)
-            wch_panic(0x21);
+        check(tx_queue_receive(&queue, &value, TX_WAIT_FOREVER));
         example_count = value;
     }
 }
@@ -56,8 +62,7 @@ static void receive(ULONG input)
 static void notify(ULONG input)
 {
     (void)input;
-    if (tx_semaphore_put(&ready) != TX_SUCCESS)
-        wch_panic(0x22);
+    check(tx_semaphore_put(&ready));
 }
 
 /** @brief U 态发送线程：阻塞等信号，将局部递增序号经由 ECALL 发送给 M 态队列。 */
@@ -79,15 +84,11 @@ static const wch_user_config sender_config = {
 void tx_application_define(void *first_unused_memory)
 {
     (void)first_unused_memory;
-    if (tx_semaphore_create(&ready, "ready", 0) != TX_SUCCESS)
-        wch_panic(0x25);
-    if (tx_queue_create(&queue, "queue", TX_1_ULONG, storage, sizeof(storage)) != TX_SUCCESS ||
-        tx_thread_create(&receiver, "receiver", receive, 0, receiver_stack, sizeof(receiver_stack),
-                         3, 3, TX_NO_TIME_SLICE, TX_AUTO_START) != TX_SUCCESS)
-        wch_panic(0x26);
-    if (wch_user_thread_create(&sender, "sender", &sender_config, sender_stack,
-                               sizeof(sender_stack), 4, 4, TX_NO_TIME_SLICE,
-                               TX_AUTO_START) != TX_SUCCESS ||
-        tx_timer_create(&timer, "pulse", notify, 0, 100, 100, TX_AUTO_ACTIVATE) != TX_SUCCESS)
-        wch_panic(0x27);
+    check(tx_semaphore_create(&ready, "ready", 0));
+    check(tx_queue_create(&queue, "queue", TX_1_ULONG, storage, sizeof(storage)));
+    check(tx_thread_create(&receiver, "receiver", receive, 0, receiver_stack,
+                           sizeof(receiver_stack), 3, 3, TX_NO_TIME_SLICE, TX_AUTO_START));
+    check(wch_user_thread_create(&sender, "sender", &sender_config, sender_stack,
+                                 sizeof(sender_stack), 4, 4, TX_NO_TIME_SLICE, TX_AUTO_START));
+    check(tx_timer_create(&timer, "pulse", notify, 0, 100, 100, TX_AUTO_ACTIVATE));
 }

@@ -41,7 +41,7 @@ void wch_clock_init(void)
     wch_timer_hz = SystemCoreClock;
 #endif
     if (wch_timer_hz != WCH_TIMER_HZ)
-        wch_panic(0x10);
+        wch_panic_detail(WCH_FAULT_CLOCK, wch_timer_hz);
 }
 
 /** @brief 暴露实际编译进镜像的定时器和向量编号，便于离线复核。 */

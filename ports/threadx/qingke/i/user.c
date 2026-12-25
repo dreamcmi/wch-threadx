@@ -5,12 +5,12 @@
  */
 #include "wch_user.h"
 #include "frame.h"
+#include "wch_fault.h"
 #include <stddef.h>
 #include <string.h>
 
 extern UCHAR __wch_user_code_start[], __wch_user_code_used[];
 extern UCHAR __wch_user_data_start[], __wch_user_data_used[], __wch_user_data_end[];
-extern void wch_panic(unsigned code) __attribute__((noreturn));
 extern void wch_user_run(ULONG config);
 
 /** @brief 仅在用户线程的内核栈上保留，汇编在切换栈时读写最后四个字。 */
@@ -239,5 +239,5 @@ UINT wch_user_dispatch(user_context *ctx, const wch_user_config *config, UINT ca
     tx_interrupt_control(previous);
     /* 仅终止出错线程。若官方终止路径意外返回，禁止再次跳入故障指令。 */
     tx_thread_terminate(self);
-    wch_panic(0xE4);
+    wch_panic_detail(WCH_FAULT_USER_TERM, cause);
 }

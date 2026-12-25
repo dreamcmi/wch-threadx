@@ -46,5 +46,5 @@ void wch_pmp_setup(void)
                      "csrr %2, pmpaddr2\ncsrr %3, pmpaddr3\ncsrr %4, pmpcfg0"
                      : "=r"(a), "=r"(b), "=r"(c), "=r"(d), "=r"(config));
     if (a != code || b != data || c != vectors || d != all || config != policy)
-        wch_panic(0xE3);
+        wch_panic_detail(WCH_FAULT_PMP, config);
 }

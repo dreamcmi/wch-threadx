@@ -24,19 +24,19 @@ void wch_user_setup(void)
         __asm__ volatile("csrc 0xbc0, %0" : : "r"(1u << 5) : "memory");
         __asm__ volatile("csrr %0, 0xbc0" : "=r"(control));
         if (control & (1u << 5))
-            wch_panic(0xE2);
+            wch_panic_detail(WCH_FAULT_USER_CSR, control);
     }
     else if (WCH_CORE_GINTENR_GATE == GINTENR_GATE_SET)
     {
         __asm__ volatile("csrs 0xbc0, %0" : : "r"(1u << 5) : "memory");
         __asm__ volatile("csrr %0, 0xbc0" : "=r"(control));
         if (!(control & (1u << 5)))
-            wch_panic(0xE2);
+            wch_panic_detail(WCH_FAULT_USER_CSR, control);
     }
     const uint32_t expected_stack = WCH_CORE_HAS_INTSYSCR_LOCK ? (1u << 31) : 0u;
     __asm__ volatile("csrw 0x804, %0" : : "r"(expected_stack) : "memory");
     __asm__ volatile("csrr %0, 0x804" : "=r"(stack));
     if (stack != expected_stack)
-        wch_panic(0xE2);
+        wch_panic_detail(WCH_FAULT_USER_CSR, stack);
     wch_pmp_setup();
 }

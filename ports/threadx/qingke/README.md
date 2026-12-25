@@ -18,6 +18,7 @@
 | [tx_port.h](tx_port.h) | 引入所选的 `frame.h` 和 ThreadX 公共头，定义端口版本、类型及临界区操作 |
 | [dispatch.c](dispatch.c) | 检查 C 和汇编的帧偏移，建立线程首帧和中断栈，按 ThreadX 的就绪指针、抢占保护和中断层数决定返回哪个线程 |
 | [wch_irq.h](wch_irq.h) | 在 `.S` 中用 `WCH_THREADX_IRQ` 绑定向量和普通 C 回调。纯 M 态直接入栈，混合态先走 [i/user_irq.h](i/user_irq.h) 换栈 |
+| [wch_fault.h](wch_fault.h) | 单核与双核共用的统一故障码常量及 `wch_panic()` / `wch_panic_detail()` / `wch_panic_hook()` 声明 |
 | [compact_tick.h](compact_tick.h) | 用 C 推进时钟、处理到期定时器和时间片。RV32E 必选，RV32I 可选 |
 
 ## 工程怎么选

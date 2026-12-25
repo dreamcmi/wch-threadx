@@ -8,6 +8,7 @@
 #include "tx_initialize.h"
 #include "tx_timer.h"
 #include "frame.h"
+#include "wch_fault.h"
 #ifdef WCH_PROFILE
 #include "profile.h"
 #include "api_test.h"
@@ -49,7 +50,6 @@ extern void wch_tick_init(void);
 #ifdef WCH_USER_MODE
 extern void wch_user_setup(void);
 #endif
-extern void wch_panic(unsigned code) __attribute__((noreturn));
 /** @brief 本核链接脚本划出的应用内存首地址，已隔离 EVT 的 C 库堆。 */
 extern UCHAR __tx_free_memory_start[];
 
@@ -176,7 +176,7 @@ wch_frame *wch_irq_dispatch(wch_frame *frame, void (*isr)(void))
 #endif
     --_tx_thread_system_state;
     if (irq_stack[0] != 0xA5A5A5A5u)
-        wch_panic(0xE1);
+        wch_panic_detail(WCH_FAULT_IRQ_STACK, irq_stack[0]);
     /* 只有中断直接返回同一线程才跳过重新调度。主动交出后即使重选原线程，
        也要按官方调度入口配对执行通知并递增运行次数。 */
     if (_tx_thread_system_state || _tx_thread_preempt_disable ||

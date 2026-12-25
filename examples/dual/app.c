@@ -18,11 +18,11 @@ static ULONG storage[4];
 static TX_THREAD producer, consumer;
 static _Alignas(16) UCHAR producer_stack[2048], consumer_stack[2048];
 
-/** @brief 出错时把 ThreadX 返回值留在板级故障记录中。 */
-static void check(UINT status)
+/** @brief 出错时保留真实 ThreadX 状态码与精确调用方地址后停核。 */
+static inline __attribute__((always_inline)) void check(UINT status)
 {
     if (status != TX_SUCCESS)
-        wch_panic(0x100u + status);
+        wch_panic_detail(WCH_FAULT_APP_API, status);
 }
 
 /** @brief 每 10 毫秒触发一次。回调只发信号，耗时的工作交给线程。 */

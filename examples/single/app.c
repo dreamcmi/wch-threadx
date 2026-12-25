@@ -13,6 +13,13 @@ static _Alignas(16) UCHAR sender_stack[TX_MINIMUM_STACK];
 /** @brief 在调试器观察此值，正常运行时每秒增加 10。 */
 volatile ULONG example_count;
 
+/** @brief 核对 ThreadX 返回值，出错时保留真实 status 与精确调用点地址后停机。 */
+static inline __attribute__((always_inline)) void check(UINT status)
+{
+    if (status != TX_SUCCESS)
+        wch_panic_detail(WCH_FAULT_APP_API, status);
+}
+
 #if WCH_RAM_KB > 2
 static TX_QUEUE queue;
 static ULONG storage[4];
@@ -26,8 +33,7 @@ static void receive(ULONG input)
     ULONG value;
     for (;;)
     {
-        if (tx_queue_receive(&queue, &value, TX_WAIT_FOREVER) != TX_SUCCESS)
-            wch_panic(0x21);
+        check(tx_queue_receive(&queue, &value, TX_WAIT_FOREVER));
         example_count = value;
     }
 }
@@ -37,8 +43,7 @@ static void receive(ULONG input)
 static void notify(ULONG input)
 {
     (void)input;
-    if (tx_semaphore_put(&ready) != TX_SUCCESS)
-        wch_panic(0x22);
+    check(tx_semaphore_put(&ready));
 }
 
 /** @brief 2 KiB 芯片直接更新序号，其余型号通过队列交给接收线程。 */
@@ -47,12 +52,10 @@ static void send_value(ULONG input)
     ULONG value = input;
     for (;;)
     {
-        if (tx_semaphore_get(&ready, TX_WAIT_FOREVER) != TX_SUCCESS)
-            wch_panic(0x23);
+        check(tx_semaphore_get(&ready, TX_WAIT_FOREVER));
         ++value;
 #if WCH_RAM_KB > 2
-        if (tx_queue_send(&queue, &value, TX_WAIT_FOREVER) != TX_SUCCESS)
-            wch_panic(0x24);
+        check(tx_queue_send(&queue, &value, TX_WAIT_FOREVER));
 #else
         example_count = value;
 #endif
@@ -65,16 +68,13 @@ static void send_value(ULONG input)
 void tx_application_define(void *first_unused_memory)
 {
     (void)first_unused_memory;
-    if (tx_semaphore_create(&ready, "ready", 0) != TX_SUCCESS)
-        wch_panic(0x25);
+    check(tx_semaphore_create(&ready, "ready", 0));
 #if WCH_RAM_KB > 2
-    if (tx_queue_create(&queue, "queue", TX_1_ULONG, storage, sizeof(storage)) != TX_SUCCESS ||
-        tx_thread_create(&receiver, "receiver", receive, 0, receiver_stack, sizeof(receiver_stack),
-                         3, 3, TX_NO_TIME_SLICE, TX_AUTO_START) != TX_SUCCESS)
-        wch_panic(0x26);
+    check(tx_queue_create(&queue, "queue", TX_1_ULONG, storage, sizeof(storage)));
+    check(tx_thread_create(&receiver, "receiver", receive, 0, receiver_stack,
+                           sizeof(receiver_stack), 3, 3, TX_NO_TIME_SLICE, TX_AUTO_START));
 #endif
-    if (tx_thread_create(&sender, "sender", send_value, 0, sender_stack, sizeof(sender_stack), 4, 4,
-                         TX_NO_TIME_SLICE, TX_AUTO_START) != TX_SUCCESS ||
-        tx_timer_create(&timer, "pulse", notify, 0, 100, 100, TX_AUTO_ACTIVATE) != TX_SUCCESS)
-        wch_panic(0x27);
+    check(tx_thread_create(&sender, "sender", send_value, 0, sender_stack, sizeof(sender_stack), 4,
+                           4, TX_NO_TIME_SLICE, TX_AUTO_START));
+    check(tx_timer_create(&timer, "pulse", notify, 0, 100, 100, TX_AUTO_ACTIVATE));
 }

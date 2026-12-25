@@ -47,7 +47,7 @@ static void setup_pmp(void)
                      "csrr %2, pmpaddr2\ncsrr %3, pmpaddr3\ncsrr %4, pmpcfg0"
                      : "=r"(a), "=r"(b), "=r"(c), "=r"(d), "=r"(config));
     if (a != code || b != data || c != vectors || d != all || config != policy)
-        wch_panic(0xE3);
+        wch_panic_detail(WCH_FAULT_PMP, config);
 }
 #endif
 
@@ -58,7 +58,7 @@ void wch_user_setup(void)
     __asm__ volatile("csrc 0xbc0, %0\ncsrw 0x804, %1" : : "r"(1u << 5), "r"(1u << 31) : "memory");
     __asm__ volatile("csrr %0, 0xbc0\ncsrr %1, 0x804" : "=r"(control), "=r"(stack));
     if ((control & (1u << 5)) || stack != (1u << 31))
-        wch_panic(0xE2);
+        wch_panic_detail(WCH_FAULT_USER_CSR, stack);
 #ifdef WCH_PMP
     setup_pmp();
 #endif

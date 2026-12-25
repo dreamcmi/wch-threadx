@@ -36,11 +36,11 @@ python tools/flash.py build/examples/h416-release amp --plan
 
 ## 故障现场（`wch_fault`）
 
-`boot.c` 定义了全局结构体 `wch_fault` 及 `HardFault_Handler()`、`wch_panic(code)`。出错时会立即关中断、将现场写入内存后原地死循环，不再操作串口。用 GDB 或 OpenOCD 停核读取 `wch_fault` 可看到 4 个 32 位字段：
+`boot.c` 定义了全局结构体 `wch_fault`、软件停机诊断字 `wch_fault_caller` / `wch_fault_detail` 以及 `HardFault_Handler()`、`wch_panic()`、`wch_panic_detail()` 和弱符号钩子 `wch_panic_hook()`。出错时会立即关中断、将现场写入内存后原地死循环，不再操作串口。用 GDB 或 OpenOCD 停核读取 `wch_fault` 可看到 4 个 32 位字段：
 
-- `wch_fault.code`：故障码
+- `wch_fault.code`：统一故障码（定义见 [wch_fault.h](../../ports/threadx/qingke/wch_fault.h)）
 - `wch_fault.pc`：当时的 `mepc`
 - `wch_fault.cause`：当时的 `mcause`
 - `wch_fault.status`：当时的 `mstatus`
 
-常见故障码包括 `0x10`（节拍定时器分频不合法）、`0x11`（串口发送超时）、`0x12`（`tx_kernel_enter` 意外返回）、`0xA1`（AMP 对端 5 秒无进展）、`0xE1`（中断系统栈溢出）和 `0xF0`（进入 HardFault）。其他故障码见[移植说明的排错章节](../../docs/porting.md#九调试排错与常见故障码)。
+常见故障码包括 `0x10`（节拍定时器分频不合法）、`0x11`（串口发送超时）、`0x20`（应用层 ThreadX API 失败，真实 `status` 在 `wch_fault_detail`，调用点在 `wch_fault_caller`）、`0xA1`（AMP 对端 5 秒无进展）、`0xE0`（`tx_kernel_enter` 意外返回）、`0xE1`（中断系统栈溢出）和 `0xF0`（进入 HardFault）。其他故障码见[移植说明的排错章节](../../docs/porting.md#九调试排错与常见故障码)。

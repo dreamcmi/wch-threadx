@@ -58,18 +58,18 @@ uint32_t amp_poll(void)
     /* 取本核单调计数。无符号差允许计数跨越 UINT32_MAX。 */
     const uint32_t now = wch_ticks;
     if ((uint32_t)(now - progress) > 5 * TX_TIMER_TICKS_PER_SECOND)
-        wch_panic(0xA1);
+        wch_panic_detail(WCH_FAULT_AMP_TIMEOUT, received);
     if (HSEM_FastTake(HSEM_ID1) != READY)
         return received;
     barrier();
     uint32_t message = IPC_ReadMSG((IPC_MSG_TypeDef)peer);
     unsigned error = 0;
     if (SHARED->magic != AMP_MAGIC || SHARED->total != SHARED->counts[0] + SHARED->counts[1])
-        error = 0xA2;
+        error = WCH_FAULT_AMP_HEADER;
     if (message != received)
     {
         if (message != received + 1u || SHARED->payload[peer] != (message ^ AMP_MAGIC))
-            error = 0xA3;
+            error = WCH_FAULT_AMP_SEQ;
         received = message;
         progress = now;
     }
@@ -86,6 +86,6 @@ uint32_t amp_poll(void)
     barrier();
     HSEM_ReleaseOneSem(HSEM_ID1, 0);
     if (error)
-        wch_panic(error);
+        wch_panic_detail(error, message);
     return received;
 }

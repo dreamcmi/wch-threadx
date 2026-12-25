@@ -6,12 +6,11 @@
 #ifndef H417_PLATFORM_H
 #define H417_PLATFORM_H
 #include <stdint.h>
+#include "wch_fault.h"
 
 /** @brief 本核收到的硬件节拍数。自然回绕，不受 tx_time_set 调时影响。 */
 extern volatile uint32_t wch_ticks;
 
-/** @brief 停止本核并保留故障现场。 @param code 故障码。 */
-void wch_panic(unsigned code) __attribute__((noreturn));
 /** @brief 输出简短的串口事件。 @param event 事件名称。 @param value 关联计数。 */
 void wch_log(const char *event, uint32_t value);
 /** @brief V3F 在唤醒 V5F 之前初始化共享内存与 IPC 硬件。 */

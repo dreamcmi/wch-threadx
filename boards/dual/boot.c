@@ -19,24 +19,48 @@ volatile struct
     uint32_t cause;
     uint32_t status;
 } wch_fault;
+volatile uint32_t wch_fault_caller;
+volatile uint32_t wch_fault_detail;
 
-/** @brief 关闭中断并保存故障现场。 @param code 分类故障码。 */
-void wch_panic(unsigned code)
+/** @brief 默认停机钩子不做任何外设操作，产品代码可定义同名强符号接管复位或保护动作。 */
+__attribute__((weak)) void wch_panic_hook(unsigned code, uint32_t detail)
+{
+    (void)code;
+    (void)detail;
+}
+
+/** @brief 关闭中断、保存故障现场及调用方地址，执行可选钩子后停核。 */
+static void __attribute__((noreturn)) panic_halt(unsigned code, uint32_t detail, uintptr_t caller)
 {
     __asm__ volatile("csrci mstatus, 8" ::: "memory");
+    wch_fault_caller = (uint32_t)caller;
+    wch_fault_detail = detail;
     wch_fault.code = code;
     __asm__ volatile("csrr %0, mepc" : "=r"(wch_fault.pc));
     __asm__ volatile("csrr %0, mcause" : "=r"(wch_fault.cause));
     __asm__ volatile("csrr %0, mstatus" : "=r"(wch_fault.status));
+    wch_panic_hook(code, detail);
     for (;;)
         __asm__ volatile("nop");
+}
+
+/** @brief 关闭中断并保存故障现场。 @param code 分类故障码。 */
+void wch_panic(unsigned code)
+{
+    panic_halt(code, 0u, (uintptr_t)__builtin_return_address(0));
+}
+
+/** @brief 关闭中断并保存故障码、附加状态值与调用方地址。 */
+void wch_panic_detail(unsigned code, uint32_t detail)
+{
+    panic_halt(code, detail, (uintptr_t)__builtin_return_address(0));
 }
 
 #ifndef WCH_USER_MODE
 /** @brief 记录异常信息供 GDB 查看，禁止在故障中尝试打印或继续调度。 */
 void HardFault_Handler(void)
 {
-    wch_panic(0xF0);
+    wch_panic(WCH_FAULT_HARDFAULT);
 }
 #endif
 
@@ -99,7 +123,7 @@ static void put_byte(char c)
             return;
         }
     }
-    wch_panic(0x11);
+    wch_panic(WCH_FAULT_CONSOLE);
 }
 
 /** @brief 以核编号、事件名和八位十六进制数输出一行诊断信息。 */
@@ -210,6 +234,6 @@ int main(void)
     wch_log("tick TIM", WCH_TICK_TIM);
 #endif
     tx_kernel_enter();
-    wch_panic(0x12);
+    wch_panic(WCH_FAULT_KERNEL_EXIT);
 #endif
 }

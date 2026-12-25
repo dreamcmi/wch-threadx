@@ -6,6 +6,7 @@
  *          调用 C 前切换到系统栈，所有路径保持栈 16 字节对齐。
  */
 #include "frame.h"
+#include "wch_fault.h"
 #ifdef WCH_USER_MODE
 #include "wch_irq.h"
 #ifdef WCH_ECALL_TIMING
@@ -398,6 +399,6 @@ Ecall_M_Mode_Handler:
     la gp, __global_pointer$
     la sp, _eusrstack
     .option pop
-    li a0, 0xf0
+    li a0, WCH_FAULT_HARDFAULT
     tail wch_panic
 #endif

@@ -195,7 +195,8 @@ class Image(ElfImage):
                         "未使用向量表 PMP 时区间应为零")
         for key in ("wch_user_dispatch", "wch_irq_entry", "wch_user_setup"):
             require(s[key] < code or s[key] >= code_end, f"M 函数 {key} 落入 U 代码区")
-        for key in ("irq_stack", "idle_stack", "wch_fault", "wch_user_fault"):
+        for key in ("irq_stack", "idle_stack", "wch_fault", "wch_fault_caller", "wch_fault_detail",
+                    "wch_user_fault"):
             require(s["_sbss"] <= s[key] < s[key] + self.sizes[key] <= data,
                     f"M 数据 {key} 落入 U 数据区")
         if self.fast_ecall:
