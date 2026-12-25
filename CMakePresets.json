@@ -4,7 +4,7 @@
     "wch-threadx.local/metadata": {
       "SPDX-License-Identifier": "Apache-2.0",
       "@file": "CMakePresets.json",
-      "@brief": "H4 双核示例预设，保留已有 H417 构建命令。"
+      "@brief": "单核和双核青稞的示例预设，保留已有 H417 构建命令。"
     }
   },
   "configurePresets": [
@@ -15,6 +15,16 @@
       "binaryDir": "${sourceDir}/build/examples/${presetName}",
       "toolchainFile": "${sourceDir}/cmake/wch.cmake",
       "cacheVariables": { "CMAKE_EXPORT_COMPILE_COMMANDS": true }
+    },
+    {
+      "name": "single-debug",
+      "inherits": "wch-base",
+      "cacheVariables": { "WCH_TARGET": "ch32v307rct6", "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "single-release",
+      "inherits": "wch-base",
+      "cacheVariables": { "WCH_TARGET": "ch32v307rct6", "CMAKE_BUILD_TYPE": "Release" }
     },
     {
       "name": "dual-debug",
@@ -36,6 +46,8 @@
     { "name": "h417-user", "inherits": "dual-user", "displayName": "兼容旧命令 h417-user" }
   ],
   "buildPresets": [
+    { "name": "single-debug", "configurePreset": "single-debug" },
+    { "name": "single-release", "configurePreset": "single-release" },
     { "name": "dual-debug", "configurePreset": "dual-debug" },
     { "name": "dual-release", "configurePreset": "dual-release" },
     { "name": "dual-user", "configurePreset": "dual-user" },

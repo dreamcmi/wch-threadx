@@ -1,0 +1,30 @@
+{
+  "SPDX-License-Identifier": "Apache-2.0",
+  "@file": "devices.json",
+  "@brief": "按 SDK 选择头文件、时钟源、定时器总线和 IRQ。mhz 是定时器输入频率，default 是节拍编号。",
+  "devices": {
+    "L103": {"header": "ch32l103", "bus": "PB", "mhz": 8, "clock": "SYSCLK_FREQ_HSI", "default": 2, "timers": {"2": 44, "3": 45, "4": 46}},
+    "M030": {"header": "ch32m030", "bus": "PB", "mhz": 8, "clock": "SYSCLK_FREQ_HSI", "default": 3, "timers": {"2": 38, "3": 43}},
+    "V003": {"header": "ch32v00x", "bus": "APB", "mhz": 24, "clock": "SYSCLK_FREQ_24MHZ_HSI", "default": 2, "timers": {"1": 35, "2": 38}},
+    "V006": {"header": "ch32v00X", "bus": "PB", "mhz": 24, "clock": "SYSCLK_FREQ_24MHZ_HSI", "default": 2, "timers": {"1": 35, "2": 38}},
+    "V103": {"header": "ch32v10x", "bus": "APB", "mhz": 8, "clock": "SYSCLK_FREQ_HSI", "default": 2, "timers": {"2": 44, "3": 45, "4": 46}},
+    "V205": {"header": "ch32v205", "bus": "PB", "mhz": 8, "clock": "SYSCLK_FREQ_HSI", "default": 2, "timers": {"2": 44, "3": 45, "4": 46}},
+    "V20X": {"header": "ch32v20x", "bus": "APB", "mhz": 8, "clock": "SYSCLK_FREQ_HSI", "default": 2, "timers": {"2": 44, "3": 45, "4": 46}},
+    "V307": {"header": "ch32v30x", "bus": "APB", "mhz": 8, "clock": "SYSCLK_FREQ_HSI", "default": 6, "timers": {"2": 44, "3": 45, "4": 46, "5": 66, "6": 70, "7": 71}},
+    "V407": {"header": "ch32v4x7", "bus": "PB", "mhz": 20, "clock": "SYSCLK_HCLK_HSI", "default": 6, "timers": {"2": 44, "3": 45, "4": 46, "5": 66, "6": 70, "7": 71}},
+    "X035": {"header": "ch32x035", "bus": "APB", "mhz": 48, "clock": "SYSCLK_FREQ_48MHz_HSI", "default": 3, "timers": {"2": 38, "3": 54}},
+    "X315": {"header": "ch32x3x5", "bus": "HB", "mhz": 20, "clock": "reset", "default": 2, "timers": {"2": 42, "3": 48, "4": 49}},
+    "CH641": {"header": "ch641", "bus": "APB", "mhz": 24, "clock": "SYSCLK_FREQ_24MHZ_HSI", "default": 2, "timers": {"1": 35, "2": 38}},
+    "CH643": {"header": "ch643", "bus": "APB", "mhz": 48, "clock": "SYSCLK_FREQ_48MHz_HSI", "default": 3, "timers": {"2": 38, "3": 54}},
+    "CH564": {"header": "ch564", "bus": "TMR", "mhz": 120, "clock": "SYSCLK_FREQ_120MHz_HSI", "default": 0, "timers": {"0": 20, "1": 21, "2": 22, "3": 23}},
+    "CH569": {"header": "CH56x_common", "bus": "TMR", "mhz": 80, "clock": "FREQ_SYS", "default": 0, "timers": {"0": 17, "1": 22, "2": 23}},
+    "CH572": {"header": "CH57x_common", "bus": "TMR", "mhz": 100, "clock": "CLK_SOURCE_HSE_PLL_100MHz", "default": 0, "timers": {"0": 24}},
+    "CH573": {"header": "CH57x_common", "bus": "TMR", "mhz": 8, "clock": "CLK_SOURCE_HSE_8MHz", "default": 0, "timers": {"0": 16, "1": 24, "2": 25, "3": 32}},
+    "CH581": {"header": "CH58x_common", "bus": "TMR", "mhz": 16, "clock": "CLK_SOURCE_HSI_16MHz", "default": 0, "timers": {"0": 16, "1": 24, "2": 25, "3": 32}},
+    "CH583": {"header": "CH58x_common", "bus": "TMR", "mhz": 60, "clock": "CLK_SOURCE_PLL_60MHz", "default": 0, "timers": {"0": 16, "1": 24, "2": 25, "3": 32}},
+    "CH585": {"header": "CH58x_common", "bus": "TMR", "mhz": 16, "clock": "CLK_SOURCE_HSI_16MHz", "default": 0, "timers": {"0": 16, "1": 24, "2": 25, "3": 32}},
+    "CH587": {"header": "CH58x_common", "bus": "TMR", "mhz": 16, "clock": "CLK_SOURCE_HSI_16MHz", "default": 0, "timers": {"0": 16, "1": 24, "2": 25, "3": 32}},
+    "CH592": {"header": "CH59x_common", "bus": "TMR", "mhz": 60, "clock": "CLK_SOURCE_PLL_60MHz", "default": 0, "timers": {"0": 16, "1": 24, "2": 25, "3": 32}},
+    "CH595": {"header": "CH59x_common", "bus": "TMR", "mhz": 16, "clock": "CLK_SOURCE_HSI_16MHz", "default": 0, "timers": {"0": 16, "1": 24, "2": 25, "3": 32}}
+  }
+}

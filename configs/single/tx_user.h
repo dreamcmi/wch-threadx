@@ -1,0 +1,27 @@
+/**
+ * SPDX-License-Identifier: Apache-2.0
+ * @file tx_user.h
+ * @brief 单核节拍为 1 ms。小容量目标把软件定时器移到 ISR 执行，回调不能等待。
+ */
+#ifndef WCH_SINGLE_TX_USER_H
+#define WCH_SINGLE_TX_USER_H
+#define TX_TIMER_TICKS_PER_SECOND 1000UL
+#if WCH_RAM_KB == 2
+#define WCH_IRQ_STACK_BYTES 384
+#define WCH_IDLE_STACK_BYTES 96
+#define TX_MINIMUM_STACK 384
+#define TX_TIMER_PROCESS_IN_ISR
+#define TX_ENABLE_STACK_CHECKING
+#elif WCH_RAM_KB <= 8
+#define WCH_IRQ_STACK_BYTES 640
+#define WCH_IDLE_STACK_BYTES 128
+#define TX_MINIMUM_STACK 512
+#define TX_TIMER_PROCESS_IN_ISR
+#define TX_ENABLE_STACK_CHECKING
+#else
+#define WCH_IRQ_STACK_BYTES 1536
+#define WCH_IDLE_STACK_BYTES 384
+#define TX_TIMER_THREAD_STACK_SIZE 1280
+#define TX_ENABLE_STACK_CHECKING
+#endif
+#endif
