@@ -1,0 +1,141 @@
+# SPDX-License-Identifier: Apache-2.0
+"""@file target.py
+@brief 从仓库清单选择板型。使用构建产物时还要核对缓存、版本和镜像列表。
+"""
+from dataclasses import dataclass
+from importlib import import_module
+import json
+from pathlib import Path
+import re
+
+ROOT = Path(__file__).resolve().parents[1]
+MANIFESTS = ROOT / "manifests"
+CATALOG = json.loads((MANIFESTS / "targets.json").read_bytes())
+TARGETS = CATALOG["targets"]
+DEFAULT = CATALOG["default"]
+
+
+def require(ok, detail):
+    """@brief 拒绝不符合约定的配置和镜像。python -O 下同样生效。"""
+    if not ok:
+        raise ValueError(detail)
+
+
+def read_versions(path):
+    """@brief 只接受清单约定的单行字符串，不能默默漏掉 CMake 中的表达式或重名键。"""
+    values = {}
+    for line in path.read_text(encoding="utf8").splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        pair = re.fullmatch(r'set\(([A-Z0-9_]+) "([^"$\\]+)"\)', line.strip())
+        require(pair, f"{path}: 不支持的版本声明 {line}")
+        key, value = pair.groups()
+        require(key not in values, f"{path}: 重复声明 {key}")
+        values[key] = value
+    return values
+
+
+VERSIONS = read_versions(MANIFESTS / "versions.cmake")
+
+
+def sdk_lock(sdk):
+    """@brief 选择一个 EVT 和公共 ThreadX，保留报告脚本原来使用的键名。"""
+    prefix = f"WCH_{sdk}_"
+    lock = {k: v for k, v in VERSIONS.items() if k.startswith("TX_")}
+    lock.update({"WCH_" + k[len(prefix):]: v for k, v in VERSIONS.items() if k.startswith(prefix)})
+    required = {"TX_TAG", "TX_REV", "TX_SHA", "TX_URL", "TX_INCLUDE",
+                "WCH_LABEL", "WCH_URL", "WCH_ROOT", "WCH_SHA", "WCH_INCLUDE"}
+    require(required <= lock.keys(), f"{sdk} 缺少版本信息 {required - lock.keys()}")
+    for k in ("TX_SHA", "WCH_SHA"):
+        require(re.fullmatch("[0-9a-f]{64}", lock[k]), k)
+    require(re.fullmatch("[0-9a-f]{40}", lock["TX_REV"]), "TX_REV")
+    require(re.fullmatch(r"[A-Za-z0-9_]+-\d+[\w.-]*", lock["WCH_LABEL"]), "EVT 包名须带版本")
+    require(lock["TX_URL"] == "https://codeload.github.com/eclipse-threadx/threadx/zip/" + lock["TX_TAG"],
+            "ThreadX 地址与发布标签不一致")
+    return lock
+
+
+@dataclass(frozen=True)
+class Target:
+    """@brief 板型决定系列工具和 SDK。同一芯片可以有多种板级接线。"""
+    name: str
+    series: str
+    soc: str
+    sdk: str
+    port: str
+    gcc: int
+
+    @property
+    def lock(self):
+        """@brief 取得此板实际使用的两个版本锁。"""
+        return sdk_lock(self.sdk)
+
+    @property
+    def evt(self):
+        """@brief 返回 EVT 例程所在的目录，包内层级由版本清单指定。"""
+        lock = self.lock
+        return ROOT / "third_party" / lock["WCH_LABEL"] / lock["WCH_ROOT"]
+
+    def tool(self, component):
+        """@brief 模块名来自仓库登记的系列，禁止直接把构建目录中的字符串当作路径导入。"""
+        return import_module(f"{self.series}.{component}")
+
+
+def select(name):
+    """@brief 登记表是支持清单。未知板型不会退回默认开发板。"""
+    require(name in TARGETS, f"Unknown WCH_TARGET: {name}")
+    board = Target(name=name, **TARGETS[name])
+    require(re.fullmatch("[a-z][a-z0-9_]*", board.name), f"非法板型名称 {board.name}")
+    for value in (board.series, board.soc, board.sdk, board.port):
+        require(re.fullmatch("[A-Za-z][A-Za-z0-9_]*", value), f"非法目标名 {value}")
+    require(type(board.gcc) is int and board.gcc > 0, "gcc")
+    return board
+
+
+def add_target(parser, *, default=DEFAULT):
+    """@brief 未构建时用默认板型。已有构建目录时可用此参数额外指定期望的板型。"""
+    parser.add_argument("--target", choices=sorted(TARGETS), default=default, help="目标板目录名")
+
+
+def source_target(directory, cache, *, legacy):
+    """@brief 从实际参与编译的板级源码识别板型。没有构建标记的旧工程还要核对芯片和原厂包。"""
+    commands = json.loads((directory / "compile_commands.json").read_bytes())
+    # 仓库自身也可能放在 D:/boards/... 下。先去掉当时的源码根目录，再找项目内的板级文件。
+    home = re.search(r"^CMAKE_HOME_DIRECTORY:\w+=(.+)$", cache, re.M)
+    prefix = home.group(1).replace("\\", "/").rstrip("/") + "/" if home else ""
+    files = {"/" + row["file"].replace("\\", "/").removeprefix(prefix) for row in commands}
+    boards = {part for path in files for part in re.findall(r"(?:^|/)boards/([^/]+)/", path)}
+    require(len(boards) == 1, f"{directory}: 无法唯一确认编译清单中的板型，请重新配置")
+    board = select(boards.pop())
+    if legacy:
+        require(any(f"/soc/{board.soc}/" in f for f in files), "旧工程的芯片与板型不符")
+        label = board.lock["WCH_LABEL"]
+        require(any(f"/third_party/{label}/" in f for f in files), "旧工程的 EVT 版本不符")
+    return board
+
+
+def from_build(directory, expected=None):
+    """@brief 检查实际构建身份。新工程缺少清单、缓存冲突或切换 SDK 后必须重新配置。"""
+    cache = (directory / "CMakeCache.txt").read_text(encoding="utf8")
+    stamp = directory / "wch-target.json"
+    keys = dict(re.findall(r"^(WCH_TARGET|WCH_CONFIGURED_TARGET):\w+=(.*)$", cache, re.M))
+    if not keys and not stamp.exists():
+        board = source_target(directory, cache, legacy=True)
+    else:
+        require(stamp.is_file(), f"{directory}: 缺少 wch-target.json，请重新配置")
+        info = json.loads(stamp.read_bytes())
+        board = select(info["target"])
+        require(keys.get("WCH_TARGET") == keys.get("WCH_CONFIGURED_TARGET") == board.name,
+                f"{directory}: 构建目录与目标板不符")
+        require(source_target(directory, cache, legacy=False) == board, f"{directory}: 参与编译的板型不符")
+        lock = board.lock
+        layout = board.tool("layout")
+        fields = dict(series=board.series, soc=board.soc, port=board.port, evt=lock["WCH_LABEL"],
+                      threadx=lock["TX_TAG"], commit=lock["TX_REV"],
+                      images=list(layout.IMAGES), kernels=list(layout.KERNELS))
+        for key, value in fields.items():
+            require(info.get(key) == value, f"{directory}: {key} 与目标清单不一致，请重新配置")
+        require(info["compiler"].startswith(f"{board.gcc}."), f"{directory}: GCC 版本不符")
+    require(expected is None or board.name == expected,
+            f"{directory}: 期望目标 {expected}，实际为 {board.name}")
+    return board

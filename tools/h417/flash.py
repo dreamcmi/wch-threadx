@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: Apache-2.0
+"""@file flash.py
+@brief 通过 WCH-Link 在 CH32H417QEU6 上校验或烧录单核和双核镜像。
+@details 显式指定 --flash 才会写入。每次连接结束后都复位运行。
+"""
+import hashlib
+import subprocess
+
+from probe import OPENOCD, now, parse_words
+from target import require
+from .image import Image
+from .layout import BINS, CHIP, ID_ADDRESS, MODES
+
+
+class Board:
+    """@brief 选择单核或双核镜像，校验目标芯片并记录 OpenOCD 输出。"""
+
+    def __init__(self, directory, mode, log):
+        """@brief 从 ELF 解析符号，避免不同优化级别下地址漂移。"""
+        self.mode = mode
+        self.images = [Image(directory, name) for name in MODES[mode]]
+        self.bin = directory / BINS[mode]
+        self.size = self.bin.stat().st_size
+        self.sha = hashlib.sha256(self.bin.read_bytes()).hexdigest()
+        self.log = log
+        self.prefix = f"{directory.name}-{mode}"
+        self.log.mkdir(exist_ok=True, parents=True)
+
+    def run(self, cmd, *, timeout=75):
+        """@brief 同一连接先判断芯片 ID，程序结束再释放双核，不在调试态恢复从核。"""
+        before = ("tcl_port disabled; telnet_port disabled; init; targets wch_riscv.cpu.0; halt; "
+                  f"set id [capture {{mdw {ID_ADDRESS:#x} 1}}]; echo $id; "
+                  f"if {{[string first {CHIP:08x} [string tolower $id]] < 0}} {{error {{unexpected chip}}}}; ")
+        args = [str(OPENOCD / "openocd.exe"), "-f", str(OPENOCD / "wch-dual-core.cfg"),
+                "-c", before + cmd + "reset run; shutdown"]
+        result = subprocess.run(args, cwd=self.bin.parent, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, timeout=timeout)
+        text = result.stdout.decode(errors="replace")
+        with (self.log / (self.prefix + ".log")).open("a", encoding="utf8") as raw:
+            raw.write(now() + "\n" + text + "\n")
+        require(result.returncode == 0 and "shutdown command invoked" in text, text[-1200:])
+        require(parse_words(text).get(ID_ADDRESS) == CHIP, "unexpected board")
+        return text
+
+    def program(self, flash, previous=None):
+        """@brief 将写入和校验分开，只有完整镜像校验通过才能采样。"""
+        require(hashlib.sha256(self.bin.read_bytes()).hexdigest() == self.sha, "image changed")
+        if flash:
+            guard = ""
+            if previous:
+                guard = (f"set check [capture {{verify_image {previous.bin.name} 0 bin}}]; "
+                         f"if {{[string first {{verified {previous.size} bytes}} $check] < 0}} "
+                         "{error {previous image changed}}; ")
+            output = self.run(f"reset halt; {guard}echo [capture {{flash write_image erase {self.bin.name} 0 bin}}]; ")
+            for line in output.splitlines():
+                if "Error:" in line:
+                    print("Flash diagnostic:", line, flush=True)
+        output = self.run(f"reset halt; echo [capture {{verify_image {self.bin.name} 0 bin}}]; ")
+        require(f"verified {self.size} bytes" in output and "Error:" not in output, output[-1200:])
+        print(now(), self.prefix, "verified", self.size, self.sha, flush=True)

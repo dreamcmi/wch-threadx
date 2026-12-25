@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: Apache-2.0
+## @file qingke.cmake
+# @brief 32 个通用寄存器的青稞端口。汇编、应用、EVT、内核及链接器共用 ABI。
+option(WCH_INTEGER_ONLY "整个镜像使用 RV32IMAC / ILP32，关闭硬件浮点及其上下文" OFF)
+option(WCH_USER_MODE "允许在同一核上混合运行 M 线程和 U 线程" OFF)
+option(WCH_PMP "为 U 线程启用静态代码区和数据区保护" OFF)
+option(WCH_FAST_ECALL "同步 ECALL 保存和恢复临时寄存器时允许抢占" ON)
+option(WCH_FAST_SWITCH "主动切换按目标 ABI 保存现场，异步抢占始终保存完整帧" ON)
+option(WCH_INLINE_IRQ "使用上游 ThreadX 的内联临界区实现" ON)
+option(WCH_COMPACT_TICK "在端口内合并节拍判断，保留上游到期和时间片处理" OFF)
+if(WCH_PMP AND NOT WCH_USER_MODE)
+    message(FATAL_ERROR "WCH_PMP requires WCH_USER_MODE")
+endif()
+if(WCH_USER_MODE AND NOT WCH_PMP)
+    message(STATUS "M/U 已启用，未启用 PMP。此配置仅用于可信应用，不隔离内核内存。")
+endif()
+
+# @brief 保持上游汇编的归档顺序，便于按原镜像摘要复核。
+set(WCH_KERNEL_EXTRA)
+if(NOT WCH_COMPACT_TICK)
+    list(APPEND WCH_KERNEL_EXTRA "${TX}/ports/risc-v32/gnu/src/tx_timer_interrupt.S")
+endif()
+list(APPEND WCH_KERNEL_EXTRA "${TX}/ports/risc-v32/gnu/src/tx_thread_interrupt_control.S")
+
+# @brief 建立公共 ABI 和移植层对象库。芯片专用的启动寄存器值在芯片层设置。
+function(wch_build_port)
+    add_library(abi INTERFACE)
+    if(WCH_FAST_SWITCH)
+        target_compile_definitions(abi INTERFACE WCH_FAST_SWITCH)
+    endif()
+    if(WCH_INLINE_IRQ)
+        target_compile_definitions(abi INTERFACE TX_DISABLE_INLINE)
+    endif()
+    if(WCH_COMPACT_TICK)
+        target_compile_definitions(abi INTERFACE WCH_COMPACT_TICK)
+    endif()
+    if(WCH_INTEGER_ONLY)
+        set(cpu -march=rv32imac -mabi=ilp32)
+        target_compile_definitions(abi INTERFACE WCH_INTEGER_ONLY)
+    else()
+        set(cpu -march=rv32imafc -mabi=ilp32f)
+    endif()
+    list(APPEND cpu -msmall-data-limit=0 -mno-save-restore)
+    target_compile_options(abi INTERFACE ${cpu} -g3 -ffunction-sections -fdata-sections
+        $<$<COMPILE_LANGUAGE:C>:-std=gnu11>)
+    target_link_options(abi INTERFACE ${cpu} -nostartfiles --specs=nano.specs --specs=nosys.specs
+        -Wl,--gc-sections,--print-memory-usage)
+    target_include_directories(abi INTERFACE "${WCH_CONFIG_DIR}" "${PORT}" "${TX}/common/inc"
+        "${TX}/ports/risc-v32/common")
+    target_compile_definitions(abi INTERFACE TX_INCLUDE_USER_DEFINE_FILE)
+
+    add_library(qingke OBJECT "${PORT}/context.S" "${PORT}/dispatch.c")
+    if(WCH_USER_MODE)
+        target_sources(qingke PRIVATE "${PORT}/user.c")
+        wch_user_definitions(qingke)
+        if(WCH_ECALL_TIMING)
+            target_include_directories(qingke PRIVATE "${WCH_TEST_DIR}")
+        endif()
+    endif()
+    target_link_libraries(qingke PRIVATE abi)
+    target_compile_options(qingke PRIVATE -Wall -Wextra -Werror)
+endfunction()
+
+# @brief 对带内核的镜像和汇编使用相同的混合态开关，引导镜像不参与。
+function(wch_user_definitions target)
+    foreach(feature WCH_USER_MODE WCH_FAST_ECALL WCH_ECALL_TIMING WCH_PMP)
+        if(${feature})
+            target_compile_definitions(${target} PRIVATE ${feature})
+        endif()
+    endforeach()
+endfunction()

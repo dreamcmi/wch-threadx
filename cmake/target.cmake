@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: Apache-2.0
+## @file target.cmake
+# @brief 在选择编译器前确定板型。目录名只从已登记的条目里取。
+set(registry "${CMAKE_CURRENT_LIST_DIR}/../manifests/targets.json")
+file(READ "${registry}" catalog)
+string(JSON default_board GET "${catalog}" default)
+set(WCH_TARGET "${default_board}" CACHE STRING "目标板，参见 manifests/targets.json")
+string(JSON board ERROR_VARIABLE error GET "${catalog}" targets "${WCH_TARGET}")
+if(error OR NOT WCH_TARGET MATCHES "^[a-z][a-z0-9_]*$")
+    message(FATAL_ERROR "Unknown WCH_TARGET: ${WCH_TARGET}. 请先查阅 manifests/targets.json")
+endif()
+if(DEFINED WCH_CONFIGURED_TARGET AND NOT WCH_TARGET STREQUAL WCH_CONFIGURED_TARGET)
+    message(FATAL_ERROR "Changing WCH_TARGET requires a new build directory")
+endif()
+set(WCH_CONFIGURED_TARGET "${WCH_TARGET}" CACHE INTERNAL "防止两块板共用缓存和镜像")
+foreach(field series soc port sdk)
+    string(JSON value GET "${board}" ${field})
+    if(NOT value MATCHES "^[A-Za-z][A-Za-z0-9_]*$")
+        message(FATAL_ERROR "Invalid ${field} for ${WCH_TARGET}")
+    endif()
+    string(TOUPPER "${field}" key)
+    set(WCH_${key} "${value}")
+endforeach()
+string(JSON WCH_GCC_MAJOR GET "${board}" gcc)
+if(NOT WCH_GCC_MAJOR MATCHES "^[1-9][0-9]*$")
+    message(FATAL_ERROR "Invalid gcc for ${WCH_TARGET}")
+endif()
+list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES WCH_GCC_MAJOR)
+
+# @brief 将实际生成的镜像分成全部镜像、带内核的镜像两组。测试和烧录先核对这份清单。
+function(wch_write_build_info)
+    if(NOT WCH_IMAGES OR NOT WCH_KERNEL_IMAGES)
+        message(FATAL_ERROR "目标板没有登记可用的 ThreadX 镜像")
+    endif()
+    foreach(image IN LISTS WCH_IMAGES WCH_KERNEL_IMAGES)
+        if(NOT TARGET ${image} OR NOT image IN_LIST WCH_IMAGES OR NOT image MATCHES "^[a-z][a-z0-9_]*$")
+            message(FATAL_ERROR "Invalid image: ${image}")
+        endif()
+    endforeach()
+    list(JOIN WCH_IMAGES "\", \"" images)
+    list(JOIN WCH_KERNEL_IMAGES "\", \"" kernels)
+    file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/wch-target.json" CONTENT [=[
+{
+  "SPDX-License-Identifier": "Apache-2.0",
+  "@file": "wch-target.json",
+  "@brief": "当前构建的目标、依赖和镜像，重新配置时自动生成。",
+  "target": "@WCH_TARGET@",
+  "series": "@WCH_SERIES@",
+  "soc": "@WCH_SOC@",
+  "port": "@WCH_PORT@",
+  "evt": "@WCH_LABEL@",
+  "threadx": "@TX_TAG@",
+  "commit": "@TX_REV@",
+  "compiler": "@CMAKE_C_COMPILER_VERSION@",
+  "images": ["@images@"],
+  "kernels": ["@kernels@"]
+}
+]=] @ONLY)
+endfunction()

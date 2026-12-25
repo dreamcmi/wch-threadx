@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+## @file .gitignore
+# @brief 隔离依赖缓存、本机设置和构建产物。
+/.cache/
+/.venv/
+/third_party/
+/build/
+/CMakeUserPresets.json
+__pycache__/
+*.pyc

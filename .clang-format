@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+## @file .clang-format
+# @brief 自编 C 和头文件的格式规范。
+BasedOnStyle: LLVM
+IndentWidth: 4
+ColumnLimit: 100
+BreakBeforeBraces: Allman
+AllowShortFunctionsOnASingleLine: None
+AllowShortIfStatementsOnASingleLine: Never
+SortIncludes: false
+PointerAlignment: Right
+UseTab: Never

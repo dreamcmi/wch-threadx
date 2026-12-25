@@ -1,0 +1,25 @@
+<!-- SPDX-License-Identifier: Apache-2.0
+     @file README.md
+     @brief H417 镜像校验、MRS3 和下载工具。 -->
+
+# H417 专用工具
+
+平时使用[上一级的命令](../README.md)。下面这些实现只处理 H417。
+
+| 文件 | 做什么 |
+| --- | --- |
+| [__init__.py](__init__.py) | 标记系列模块，导入时不操作设备 |
+| [layout.py](layout.py) | 定义两核的地址范围、时钟、TIM 中断、运行模式、采样对象和烧录文件 |
+| [image.py](image.py) | 核对五份 ELF 的入口、向量、内存、PMP 和测试探针，检查引导程序没有链接内核 |
+| [mrs.py](mrs.py) | 选择 EVT 中的双核模板，导出 V3Only、V5Only、AMP 三套工程 |
+| [flash.py](flash.py) | 使用双核 OpenOCD 配置，先读芯片 ID，写入和回读分两次连接 |
+| [evt_flash.py](evt_flash.py)、[evt_load.c](evt_load.c) | 在 PC 上编译备用下载程序，由 V3F 在 RAM 中执行 Flash 写入 |
+
+## 备用 RAM 下载的工作原理
+
+只有单独运行 [备用命令](../evt_flash.py) 才使用这条通路。普通下载出错不会自动换用它。
+
+1. `evt_flash.py` 用当前工程的 WCH GCC 把 `evt_load.c` 和锁定版本的 `ch32h417_flash.c` 编译成一个不带启动库的裸机小程序（入口 `_start`，装在 V3F 的 RAM `0x20100000`）。
+2. OpenOCD 停核后，把下载程序传到 `0x20100000` 并先校验一遍，再把待烧录的镜像（上限 128 KiB，按 256 字节补 `0xFF`）传到 `0x20120000`，同时往状态区 `0x20118000` 写入长度、整包 CRC32 和启动口令 `0x417FC001`。
+3. V3F 从 `0x20100000` 开始执行 `run()`：先核对芯片 ID（`0x4170051D`）、选项字保护位（`FLASH->OBR` / `FLASH->WPR`）、长度和整包 CRC32，全部合格才调用原厂 `FLASH_ROM_ERASE` / `FLASH_ROM_WRITE` 写入程序区，写完逐字回读比对，把状态码置为 `6` 后原地停住。
+4. 最后 `evt_flash.py` 再用一次独立的 OpenOCD 连接做 `verify_image` 二次确认。整个过程不碰引导区、保护位和选项字。

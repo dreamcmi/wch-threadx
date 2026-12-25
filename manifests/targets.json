@@ -1,0 +1,15 @@
+{
+  "SPDX-License-Identifier": "Apache-2.0",
+  "@file": "targets.json",
+  "@brief": "板型对应 boards 下的目录。只登记已接入构建的板型，默认项供旧命令使用。",
+  "default": "ch32h417qeu6",
+  "targets": {
+    "ch32h417qeu6": {
+      "series": "h417",
+      "soc": "ch32h417",
+      "sdk": "H417",
+      "port": "qingke",
+      "gcc": 12
+    }
+  }
+}
