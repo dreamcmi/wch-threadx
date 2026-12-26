@@ -3,6 +3,7 @@
 @brief 从仓库清单选择板型。使用构建产物时还要核对缓存、版本和镜像列表。
 """
 from dataclasses import dataclass
+from functools import cached_property
 from importlib import import_module
 import json
 from pathlib import Path
@@ -89,9 +90,9 @@ class Target:
         """@brief 栈帧和上下文汇编必须来自同一子目录。"""
         return self.port_dir / ("e" if self.rv32e else "i")
 
-    @property
+    @cached_property
     def lock(self):
-        """@brief 取得此板实际使用的两个版本锁。"""
+        """@brief 仅在当前目标实例内复用已核对的 EVT 和 ThreadX 版本锁。"""
         return sdk_lock(self.sdk)
 
     @property

@@ -3,6 +3,7 @@
 @brief 按版本清单校验并准备原厂依赖。保留原始字节，禁止覆盖修改过的依赖。
 """
 import argparse
+from contextlib import contextmanager
 import hashlib
 import os
 from pathlib import Path
@@ -17,8 +18,21 @@ MRS_ROOT = Path(os.environ.get("WCH_MRS_ROOT",
                 "C:/MounRiver/MounRiver_Studio3/resources/app/resources/win32/components/WCH"))
 
 
-def prepare(key, lock, root=ROOT):
-    """@brief 下载并校验一个锁定的包。按清单中的前缀解包，缺少任何一组都要报错。"""
+@contextmanager
+def verified_zip(path, expected_sha):
+    """@brief 分块核对 SHA-256，再从同一文件句柄读取 ZIP。返回的包仅在 with 块内有效。"""
+    with path.open("rb") as source:
+        digest = hashlib.sha256()
+        for block in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(block)
+        require(digest.hexdigest() == expected_sha, f"原厂包摘要不符 {path} (SHA256 mismatch)")
+        with zipfile.ZipFile(source) as archive:
+            yield archive
+
+
+@contextmanager
+def package_zip(key, lock, root=ROOT):
+    """@brief 按锁定来源补齐缓存，校验后交给解包或 MRS3 模板读取流程。"""
     label = lock["WCH_LABEL"] if key == "WCH" else "threadx"
     url = lock[key + "_URL"]
     source = urlsplit(url)
@@ -31,31 +45,36 @@ def prepare(key, lock, root=ROOT):
                 "只允许使用清单锁定的 WCH 原厂模板")
     elif key == "WCH":
         require(source.scheme == "https" and source.netloc == "file.wch.cn", "请使用沁恒官网文件地址")
-    include = tuple(lock[key + "_INCLUDE"].split(";"))
-    require(all(include), f"{label}: 空的解压前缀")
     cache = root / ".cache"
     cache.mkdir(exist_ok=True)
     archive = cache / (label + ".zip")
-    if not archive.exists():
-        part = archive.with_suffix(".part")
+    path = archive if archive.exists() else archive.with_suffix(".part")
+    if path != archive:
         if local:
             package = MRS_ROOT / source.path.lstrip("/")
             require(package.is_file(), f"缺少 {package}，请设置 WCH_MRS_ROOT 指向 MRS3 的 components/WCH")
-            shutil.copyfile(package, part)
+            shutil.copyfile(package, path)
         else:
             with urllib.request.urlopen(url, timeout=120) as src:
                 if key == "WCH" and not src.geturl().startswith("https://file.wch.cn/"):
                     raise SystemExit("Unexpected WCH download host")
-                with part.open("wb") as out:
+                with path.open("wb") as out:
                     shutil.copyfileobj(src, out)
-        if hashlib.sha256(part.read_bytes()).hexdigest() != lock[key + "_SHA"]:
-            raise SystemExit(f"Unexpected archive for {label}. Review upstream version before updating.")
-        part.replace(archive)
-    if hashlib.sha256(archive.read_bytes()).hexdigest() != lock[key + "_SHA"]:
-        raise SystemExit(f"SHA256 mismatch: {archive}")
-    with zipfile.ZipFile(archive) as z:
+    with verified_zip(path, lock[key + "_SHA"]) as z:
         if key == "TX" and z.comment.decode() != lock["TX_REV"]:
             raise SystemExit("Unexpected Git commit")
+        yield z
+    # Windows 需要先关闭句柄。新包从校验到读取只打开一次，成功后再发布缓存。
+    if path != archive:
+        path.replace(archive)
+
+
+def prepare(key, lock, root=ROOT):
+    """@brief 按清单前缀解包，缺少任何一组都要报错。"""
+    label = lock["WCH_LABEL"] if key == "WCH" else "threadx"
+    include = tuple(lock[key + "_INCLUDE"].split(";"))
+    require(all(include), f"{label}: 空的解压前缀")
+    with package_zip(key, lock, root) as z:
         base = (root / "third_party").resolve()
         if key == "WCH":
             base = base / label
@@ -76,7 +95,7 @@ def prepare(key, lock, root=ROOT):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(data)
         require(not missing, f"{label}: 缺少 {sorted(missing)}")
-        print(label, url, "OK")
+    print(label, lock[key + "_URL"], "OK")
 
 
 def main():
@@ -92,14 +111,14 @@ def main():
             board = select(name)
             print(name, board.series, board.lock["WCH_LABEL"], board.lock["TX_TAG"])
         return
-    lock = select(args.target).lock
+    board = select(args.target)
+    packages = {board.sdk: board}
     if args.all:
-        packages = {select(name).sdk: select(name).lock for name in TARGETS}
-        for package in sorted(packages.values(), key=lambda item: item["WCH_URL"]):
-            prepare("WCH", package)
-    else:
-        prepare("WCH", lock)
-    prepare("TX", lock)
+        for item in map(select, TARGETS):
+            packages.setdefault(item.sdk, item)
+    for item in sorted(packages.values(), key=lambda item: item.lock["WCH_URL"]):
+        prepare("WCH", item.lock)
+    prepare("TX", board.lock)
 
 
 if __name__ == "__main__":
