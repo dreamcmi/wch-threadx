@@ -5,6 +5,7 @@
  */
 #include "tx_api.h"
 #include "firmware_versions.h"
+#include "../image_id.h"
 #include "platform.h"
 #include <errno.h>
 #include <stddef.h>

@@ -5,6 +5,7 @@
  */
 #include "debug.h"
 #include "firmware_versions.h"
+#include "../image_id.h"
 #include "timer_select.h"
 #include "platform.h"
 #include "tx_api.h"

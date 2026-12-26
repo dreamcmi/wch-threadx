@@ -6,6 +6,7 @@
 
 按芯片核数选择板级 `main` 入口、时钟、串口和故障处理。构建时由 `WCH_BOARD_ID` 区分完整料号。
 
+- [image_id.h](image_id.h) 由各板的 `boot.c` 引入一次。它在 ELF 和 BIN 中保留 `wch_image_id`，记录完整料号、运行核、H4 的 `Run_Core` 和固件用途。
 - [dual/](dual/README.md) 放 CH32H417QEU6 官方板和其他 H4 封装共用的双核启动代码。
 - [single/](single/README.md) 是单核通用板。它只初始化时钟和内核，留出串口、LED 和调试引脚。
 

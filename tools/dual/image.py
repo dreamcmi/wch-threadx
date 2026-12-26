@@ -2,12 +2,10 @@
 """@file image.py
 @brief 校验 H417 各 ELF 的向量、内存、指令集、二进制和运行模式。
 """
-import json
-from pathlib import Path
 import re
 
 from elf_image import ElfImage
-from target import ROOT, from_build, require
+from target import from_build, require
 from .layout import IMAGES, IRQS, KERNELS, LOCK, MODES, SYSTICK_HANDLERS, SYSTICK_ID, SYSTICK_IRQS
 
 API_FIELDS = ("interrupts", "received", "redirects", "rounds", "inherited", "aborted",
@@ -28,20 +26,12 @@ class Image(ElfImage):
         self.boot = name not in KERNELS
         self.amp = name in MODES["amp"]
         self.flash = self.layout.flash
-        cache = ((build or directory) / "compile_commands.json").read_text(encoding="utf8")
         self.regression = build is not None
-        self.example = "-DWCH_EXAMPLE" in cache and not self.boot
-        self.example_name = None
-        if self.example:
-            example_root = (ROOT / "examples" / "dual").resolve()
-            for row in json.loads(cache):
-                if f"/CMakeFiles/{name}.dir/" not in row["output"].replace("\\", "/"):
-                    continue
-                src = Path(row["file"]).resolve()
-                if src.is_relative_to(example_root):
-                    self.example_name = src.stem
-                    break
-            require(self.legacy or self.example_name is not None, f"{name}: 缺少双核示例源码")
+        self.read_elf(directory, self.flash)
+        mode = 2 if self.amp else 1 if self.boot or self.core else 0
+        core = "v5f" if self.core else "v3f"
+        cache = self.check_identity(build or directory, board, f"{core}/{mode}", boot=self.boot, amp=self.amp)
+        require(self.boot or ("-DWCH_EXAMPLE" in cache) == self.example, "双核应用与构建用途不符")
         self.user_mode = bool(re.search(r"-DWCH_USER_MODE\b", cache)) and not self.boot
         self.fast_ecall = "-DWCH_FAST_ECALL" in cache and not self.boot
         self.ecall_timing = "-DWCH_ECALL_TIMING" in cache and not self.boot
@@ -85,7 +75,6 @@ class Image(ElfImage):
         self.call_size = 80 if self.integer_only and self.fast_switch else self.frame_size
         self.base_status = 0x1800 if self.integer_only else 0x7800
         self.compact_tick = "-DWCH_COMPACT_TICK" in cache and not self.boot
-        self.read_elf(directory, self.flash)
         if board.name != "ch32h417qeu6":
             signature = LOCK["WCH_LABEL"] + " ThreadX-" + LOCK["TX_TAG"] + " " + board.name
             require(signature.encode() + b"\0" in self.binary, f"{name} 缺少对应料号")
@@ -94,6 +83,11 @@ class Image(ElfImage):
                     "通用 H4 目标误用了板载串口")
         else:
             require("wch_last_value" not in self.strong, "通用 H4 目标误选为 QEU6 官方板")
+            # 早期拆分的示例没有镜像标识，也未调用 amp_poll。官方板的 V5F 只有独立运行时
+            # 才初始化串口，AMP 中该串口归 V3F。其他封装没有这一板级约定。
+            if (self.core and "wch_image_id" not in self.sym
+                    and self.example_name in ("basic", "timer", "queue")):
+                require(("USART_Init" in self.strong) == (not self.amp), "V5F 串口归属与运行模式不符")
         isa = {"rv32i", "m", "a", "c"}
         if not self.integer_only:
             isa.add("f")
@@ -173,7 +167,8 @@ class Image(ElfImage):
                             <= self.sym["__wch_user_data_used"] for k in ("registers", "user_stacks")),
                         "寄存器对照区或用户栈越界")
         require(("_tx_thread_schedule" in self.sym) != self.boot, "boot image")
-        uses_amp_poll = self.amp and (not self.example or self.example_name in ("amp", "user_amp", "app", None))
+        require(("amp_init" in self.strong) == (self.amp and not self.core), "AMP 引导模式不符")
+        uses_amp_poll = self.amp and (not self.example or self.example_name in ("amp", "user_amp", "app"))
         require(("amp_poll" in self.sym) == uses_amp_poll, "AMP objects")
         require(("api_report" in self.sym) == bool(self.probe and not self.user_bench), "test profile")
         require(("perf_info" in self.sym) == (self.profile and not self.user_bench), "performance profile")
@@ -247,7 +242,7 @@ class Image(ElfImage):
                         and "api_report" not in self.sym, "示例混入了测试代码")
                 require("tx_application_define" in self.sym, "示例入口不完整")
                 if self.example_name in ("basic", "amp"):
-                    require("worker_entry" in self.sym, "示例入口不完整")
+                    require("worker_entry" in self.sym and "on_timer" not in self.sym, "示例入口不符")
                     stacks.append("worker_stack")
                 elif self.example_name == "timer":
                     require({"on_timer", "worker_entry"} <= self.sym.keys(), "定时器示例入口不完整")
@@ -255,19 +250,18 @@ class Image(ElfImage):
                 elif self.example_name == "queue":
                     require({"sender_entry", "receiver_entry"} <= self.sym.keys(), "队列示例入口不完整")
                     stacks.extend(("sender_stack", "receiver_stack"))
-                elif self.example_name in ("user_mode", "user_amp"):
-                    require({"count_samples", "print_count"} <= self.sym.keys(), "混合态示例入口不完整")
+                elif self.example_name in ("user_mode", "user_amp", "app"):
+                    require({"count_samples", "print_count"} <= self.sym.keys(), "示例入口不完整")
                     stacks.extend(("producer_stack", "consumer_stack"))
+                    if self.example_name == "app":
+                        require("on_timer" in self.sym, "旧示例缺少定时器入口")
+                else:
+                    raise ValueError(f"未知双核示例: {self.example_name}")
+                if self.user_mode:
                     require(code <= self.sym["count_samples"] < self.sym["__wch_user_code_used"]
                             and data <= self.sym["user_stack"] < self.sym["__wch_user_data_used"]
                             and self.sym["producer_stack"] < data
                             and self.sym["print_count"] < code, "混合态示例分区")
-                elif self.legacy:
-                    require(all(k in self.sym for k in ("count_samples", "print_count", "on_timer")),
-                            "示例入口不完整")
-                    stacks.extend(("producer_stack", "consumer_stack"))
-                else:
-                    raise ValueError(f"未知双核示例: {self.example_name}")
             elif self.user_tests:
                 require(self.user_mode and "__wrap_wch_irq_dispatch" in self.strong,
                         "缺少用户态抢占测试入口")

@@ -49,6 +49,7 @@ function(wch_write_build_info)
   "@file": "wch-target.json",
   "@brief": "当前构建的目标、依赖和镜像，重新配置时自动生成。",
   "target": "@WCH_TARGET@",
+  "image_format": 1,
   "series": "@WCH_SERIES@",
   "soc": "@WCH_SOC@",
   "port": "@WCH_PORT@",

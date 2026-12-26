@@ -14,9 +14,9 @@ python -m pip install -r tools/requirements.txt
 
 命令入口在本目录，具体实现分成 [H4 双核](dual/README.md)和[单核](single/README.md)。执行 `python tools/fetch.py --list-targets` 查看板型。`fetch.py` 支持 `--target ch592x` 按需准备，`--all` 准备全部依赖。校验、烧录和 MRS3 导出根据构建目录选板，传入 `--target` 时还会比对一次。
 
-新构建一起核对 `wch-target.json`、`CMakeCache.txt` 和 `compile_commands.json` 里实际使用的板级源码。拆分前的工程没有前两处板型标记，工具会从编译清单中的板级文件、芯片路径和 EVT 版本判断。遇到冲突请另建空目录，别手改生成的清单。
+工具从 `wch-target.json`、`CMakeCache.txt` 和 `compile_commands.json` 核对板型与实际编译的源码。新构建使用 `image_format` 版本 1。校验和烧录前，工具还会将配置、编译宏 `WCH_IMAGE_ROLE` 与 ELF 加载段中的 [`wch_image_id`](../boards/image_id.h) 交叉核对，确认料号、运行核、模式和用途。切换示例或测试预设后，请重新构建，避免沿用旧的 ELF 和 BIN。
 
-青稞端口调整目录后，旧镜像仍可离线校验。要继续开发，请按原预设重新运行 CMake 配置和构建，再执行 `python tools/mrs.py <构建目录>`。导出工程会同时保留公共代码和所选的 `i/` 或 `e/`，无需手工添加另一套头文件路径。
+旧构建没有镜像身份字段时，工具按原有编译清单和符号核对。新镜像缺少身份版本会报错。要继续开发，请按原预设重新运行 CMake 配置和构建，再执行 `python tools/mrs.py <构建目录>`。导出工程会同时保留公共代码和所选的 `i/` 或 `e/`，无需手工添加另一套头文件路径。
 
 | 文件 | 做什么的 |
 | --- | --- |

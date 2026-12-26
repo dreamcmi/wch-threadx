@@ -12,7 +12,7 @@
 | [wch.cmake](wch.cmake) | 根据清单的主版本找 WCH GCC、objcopy 和 size |
 | [dependencies.cmake](dependencies.cmake) | 选取原厂包和各层源码路径，生成 `firmware_versions.h`，核对 GCC 版本 |
 | [ports/](ports/README.md) | 按系列配置给出的 ABI 选择上下文实现，给出内核需要的汇编文件 |
-| [threadx.cmake](threadx.cmake) | 构建公共 ThreadX 库，登记可执行目标和实际链接内核的镜像 |
+| [threadx.cmake](threadx.cmake) | 构建公共 ThreadX 库，登记镜像与内核库，按引导、具体示例或测试类型设置 `WCH_IMAGE_ROLE`，供[板级入口](../boards/image_id.h)标记固件用途 |
 | [dual/](dual/README.md) | 处理双核 H4 的时基、启动、链接脚本、引导和 AMP |
 | [single/](single/README.md) | 从单核清单取料号参数，检查选项，准备原厂文件副本并构建单一镜像 |
 

@@ -151,7 +151,7 @@ ASSERT(__tx_free_memory_start < __tx_free_memory_end, \"No ThreadX application R
         set_property(TARGET ${name} PROPERTY WCH_TEST_LINK_OPTIONS "-Wl,-u,amp_poll")
     endif()
     target_link_options(${name} PRIVATE "-T${linker}")
-    wch_register_image(${name} "${kernel}")
+    wch_register_image(${name} "${kernel}" "${dual_example}")
 endfunction()
 dual_image(v3f V3F 0)
 dual_image(v5f_boot V3F 1)

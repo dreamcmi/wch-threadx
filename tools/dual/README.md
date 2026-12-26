@@ -4,13 +4,15 @@
 
 # H4 双核工具
 
+新镜像按 `wch_image_id` 核对料号、运行核、`Run_Core` 与固件用途。复核没有身份字段的 H417QEU6 旧 `basic`、`timer` 和 `queue` 示例时，V3F 检查 `amp_init`，V5F 检查串口初始化的归属。其他封装不套用官方板的串口约定。
+
 平时使用[上一级的命令](../README.md)。这里处理 H415、H416 和 H417 的镜像及工程。备用 RAM 下载和串口测量仅适用于已验证的 CH32H417QEU6 官方板。
 
 | 文件 | 做什么 |
 | --- | --- |
 | [__init__.py](__init__.py) | 标记系列模块，导入时不操作设备 |
 | [layout.py](layout.py) | 定义两核的地址范围、时钟、TIM 中断、运行模式、采样对象和烧录文件 |
-| [image.py](image.py) | 核对五份 ELF 的入口、向量、内存、PMP 和测试探针，检查引导程序没有链接内核 |
+| [image.py](image.py) | 核对五份 ELF 的入口、向量、内存、PMP 和测试探针，区分同一核的单核运行与 AMP 镜像，检查引导程序没有链接内核 |
 | [mrs.py](mrs.py) | 选择 EVT 中的双核模板，导出 V3Only、V5Only、AMP 三套工程 |
 | [flash.py](flash.py) | 使用双核 OpenOCD 配置，先读芯片 ID，写入和回读分两次连接 |
 | [evt_flash.py](evt_flash.py)、[evt_load.c](evt_load.c) | 在 PC 上编译备用下载程序，由 V3F 在 RAM 中执行 Flash 写入 |
