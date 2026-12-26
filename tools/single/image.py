@@ -21,25 +21,21 @@ class Image(ElfImage):
     """@brief Flash 容量和普通 RAM 范围由型号约束，不能从待检 ELF 反推。"""
     flash = 0
 
-    def __init__(self, directory, name, *, target=None, build=None):
+    def __init__(self, directory, name, *, target=None):
         if target is None:
             from target import from_build
-            target = from_build(build or directory)
+            target = from_build(directory)
         self.name = name
         self.target = target
-        self.directory = directory
-        self.read_elf(directory, 0)
+        self.read_image(directory, target, 0, "single")
         self.limit, self.begin, self.end, self.boot = memory(target)
         base, self.mode = vector(target)
         self.base = self.sym[base]
-        self.check_identity(build or directory, target, "single")
-        self.fast_switch = self.config["WCH_FAST_SWITCH"].upper() in {"1", "ON", "TRUE", "YES"}
         self.integer = self.config["WCH_INTEGER_ONLY"].upper() in {"1", "ON", "TRUE", "YES"}
         self.user_mode = self.config.get("WCH_USER_MODE", "OFF").upper() in {"1", "ON", "TRUE", "YES"}
         self.pmp = self.config.get("WCH_PMP", "OFF").upper() in {"1", "ON", "TRUE", "YES"}
         self.fast_ecall = (self.config.get("WCH_FAST_ECALL", "ON").upper() in {"1", "ON", "TRUE", "YES"}
                            and self.user_mode)
-        self.user_tests = self.config.get("WCH_USER_TESTS", "OFF").upper() in {"1", "ON", "TRUE", "YES"}
         self.timer, self.irq, self.clock, self.hz = struct.unpack("<4I", self.data(self.sym["wch_tick_config"], 16))
 
     def data(self, address, count):
@@ -127,29 +123,19 @@ class Image(ElfImage):
             require(symbol in self.strong and self.vector(index) == self.sym[symbol],
                     f"向量 {index} 未进入 {symbol}")
         self.check_user_mode(board)
-        # 官方 initialize_kernel_setup 用自带的入口只执行内核预初始化，不创建应用。
-        setup = (self.config.get("WCH_TESTCONTROL") == "ON" and
-                 self.directory.parent.name == "upstream" and self.directory.name == "initialize_kernel_setup")
-        if setup:
-            require({"__wrap__tx_initialize_kernel_enter", "_tx_initialize_kernel_setup",
-                     "__wrap_exit"} <= self.strong, "错误的预初始化入口")
+        require("tx_application_define" in self.strong, "未链接 tx_application_define")
+        require("example_count" in self.strong, "缺少单核示例计数器")
+        if self.example_name in ("basic", "timer"):
+            require(("on_timer" in self.sym) == (self.example_name == "timer") and
+                    "worker_entry" in self.sym, "单核工作线程或定时器入口不符")
+            require(self.sym["worker_stack"] % 16 == 0, "worker_stack 未对齐")
         else:
-            require("tx_application_define" in self.strong, "未链接 tx_application_define")
-        require(("example_count" in self.strong) == self.example, "单核应用与构建用途不符")
-        if self.example:
-            if self.example_name in ("basic", "timer"):
-                require(("on_timer" in self.sym) == (self.example_name == "timer") and
-                        "worker_entry" in self.sym, "单核工作线程或定时器入口不符")
-                require(self.sym["worker_stack"] % 16 == 0, "worker_stack 未对齐")
-            else:
-                old = self.example_name in ("app", "user_app")
-                names = ["sender_stack"]
-                if not old or board.ram > 2:
-                    names.append("receiver_stack")
-                require(all(k in self.sym and self.sym[k] % 16 == 0 for k in names), "示例线程栈不符")
-                require(("send_value" if old else "sender_entry") in self.sym, "发送线程入口不符")
-        elif self.role not in ("user_tests", "upstream"):
-            require({"test_status", "test_rounds"} <= self.strong, "缺少单核回归入口")
+            old = self.example_name in ("app", "user_app")
+            names = ["sender_stack"]
+            if not old or board.ram > 2:
+                names.append("receiver_stack")
+            require(all(k in self.sym and self.sym[k] % 16 == 0 for k in names), "示例线程栈不符")
+            require(("send_value" if old else "sender_entry") in self.sym, "发送线程入口不符")
         for key in ("_tx_thread_schedule", "wch_irq_entry", "wch_tick_isr",
                     "_tx_thread_stack_build", "_tx_thread_system_return", "wch_context_mret"):
             require(key in self.strong, f"未链接 {key}")
@@ -165,10 +151,8 @@ class Image(ElfImage):
         require(("wch_user_run" in self.strong) == self.user_mode, "user mode selection")
         require(("wch_user_setup" in self.strong) == self.user_mode, "user setup selection")
         require(not self.pmp or self.user_mode, "WCH_PMP requires WCH_USER_MODE")
-        require(not self.user_tests or self.user_mode, "WCH_USER_TESTS requires WCH_USER_MODE")
         for symbol in ("wch_ecall_save", "wch_ecall_restore", "wch_ecall_commit"):
             require((symbol in self.strong) == self.fast_ecall, "ECALL 路径选择不正确")
-        require(("wch_user_test" in s) == self.user_tests, "user test selection")
         if not self.user_mode:
             return
         caps = user_caps(board)
@@ -215,23 +199,9 @@ class Image(ElfImage):
             require(s["Ecall_U_Mode_Handler"] < s["wch_ecall_save"] <
                     s["wch_ecall_restore"] < s["wch_ecall_commit"] < code,
                     "快速 ECALL 入口或返回点越出内核区")
-        if self.example:
-            sender, receiver = (("send_value", "receive") if self.example_name == "user_app"
-                                else ("sender_entry", "receiver_entry"))
-            require(sender in s and receiver in s and code <= s[sender] < code_used and
-                    data <= s["user_stack"] < s["user_stack"] + self.sizes["user_stack"] <= data_used and
-                    s["sender_stack"] < data and s["receiver_stack"] < data and
-                    (s[receiver] < code or s[receiver] >= code_end), "单核混合态示例分区不符")
-        elif self.user_tests:
-            require("__wrap_wch_irq_dispatch" in self.strong and
-                    "__wrap_wch_user_dispatch" in self.strong and
-                    (s["__wrap_wch_user_dispatch"] < code or s["__wrap_wch_user_dispatch"] >= code_end) and
-                    code <= s["wch_test_ecall_regs"] <
-                    s["wch_test_ecall_regs"] + self.sizes["wch_test_ecall_regs"] <= code_used,
-                    "寄存器探针或服务包装分区不符")
-            for key in ("wch_user_test", "stacks"):
-                require(s["_sbss"] <= s[key] < s[key] + self.sizes[key] <= data,
-                        f"回归结果或内核栈 {key} 进入用户区")
-            for key in ("registers", "user_stacks"):
-                require(data <= s[key] < s[key] + self.sizes[key] <= data_used,
-                        f"寄存器对照区或用户栈 {key} 越界")
+        sender, receiver = (("send_value", "receive") if self.example_name == "user_app"
+                            else ("sender_entry", "receiver_entry"))
+        require(sender in s and receiver in s and code <= s[sender] < code_used and
+                data <= s["user_stack"] < s["user_stack"] + self.sizes["user_stack"] <= data_used and
+                s["sender_stack"] < data and s["receiver_stack"] < data and
+                (s[receiver] < code or s[receiver] >= code_end), "单核混合态示例分区不符")

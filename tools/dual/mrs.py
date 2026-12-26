@@ -8,7 +8,7 @@ import re
 import shutil
 from pathlib import Path
 
-from target import ROOT
+from target import ROOT, ImageConfig
 from .layout import IMAGES, KERNELS, LOCK, MODES
 
 EVT = ROOT / "third_party" / LOCK["WCH_LABEL"] / LOCK["WCH_ROOT"]
@@ -66,9 +66,7 @@ def export(directory, folder, commands, target, mode, board):
               "System": EXAMPLE / core / "User", "Board": ROOT / "boards" / board.series,
               "SoC": ROOT / "soc" / board.series, "Kernel": TX / "common/src",
               "RV32": TX / "ports/risc-v32/gnu/src", "Port": board.port_dir, "Context": board.arch_dir,
-              "Example": ROOT / "examples" / board.series, "Tests": ROOT / "tests" / board.series,
-              "CommonTests": ROOT / "tests/common",
-              "Profile": ROOT / "tests" / board.series / "profile"}
+              "Example": ROOT / "examples" / board.series}
     startup = directory / (target + "_startup.S")
     linked, excluded, selected = [], [], {startup}
     for label, src in groups.items():
@@ -87,10 +85,6 @@ def export(directory, folder, commands, target, mode, board):
     includes = [ROOT / "configs" / board.series, groups["Context"], groups["Port"],
                 TX / "common/inc", TX / "ports/risc-v32/common",
                 groups["SoC"], groups["System"], groups["Core"], groups["Debug"], EVT / "SRC/Peripheral/inc"]
-    if "WCH_PROFILE" in keys:
-        includes.extend((groups["Tests"], groups["Profile"]))
-    elif "WCH_ECALL_TIMING" in keys:
-        includes.append(groups["Tests"])
     for kind in ("assembler", "ccompiler"):
         config[kind]["includes"]["include_paths"] = [PROJECT + "Generated"] + [
             PROJECT + rel(p, output) for p in includes]
@@ -102,11 +96,6 @@ def export(directory, folder, commands, target, mode, board):
     shutil.copyfile(directory / (target + ".ld"), generated / "layout.ld")
     for kind in ("clinker", "cpplinker"):
         config[kind]["general"]["scriptFiles"] = [PROJECT + "Generated/layout.ld"]
-        if {"WCH_USER_MODE", "WCH_USER_TESTS"} <= keys:
-            # 混合态回归读取硬件 MPP，并在服务返回前改写临时寄存器。普通示例和引导镜像不参与。
-            options = config[kind]["miscellaneous"]
-            options["other_linker_flags"] = (options["other_linker_flags"] +
-                                              " -Wl,--wrap=wch_irq_dispatch,--wrap=wch_user_dispatch").strip()
     project = output / (name + ".wvproj")
     project.write_text(json.dumps(proj, indent=2, ensure_ascii=False) + "\n", encoding="utf8")
     print(target, len(selected), "sources", rel(project, ROOT))
@@ -114,7 +103,10 @@ def export(directory, folder, commands, target, mode, board):
 
 def generate(directory, board):
     """@brief 分开生成三个模式的工程，避免一个核误用另外一种模式的宏或链接脚本。"""
-    commands = json.loads((directory / "compile_commands.json").read_text(encoding="utf8"))
+    config = ImageConfig(directory)
+    for name in IMAGES:
+        config.role(board, name, boot=name not in KERNELS, amp=name in MODES["amp"])
+    commands = config.rows
     sources = {Path(c["file"]) for c in commands}
     if not {board.arch_dir / "context.S", ROOT / "boards" / board.series / "boot.c"} <= sources:
         raise ValueError("旧清单仍使用原目录，请重新配置并构建后再导出")

@@ -8,38 +8,26 @@ from elf_image import ElfImage
 from target import from_build, require
 from .layout import IMAGES, IRQS, KERNELS, LOCK, MODES, SYSTICK_HANDLERS, SYSTICK_ID, SYSTICK_IRQS
 
-API_FIELDS = ("interrupts", "received", "redirects", "rounds", "inherited", "aborted",
-              "timeouts", "callbacks", "isr_rejections", "line", "actual", "expected")
-
 
 class Image(ElfImage):
-    """@brief 读取链接器实际生成的指令、数据与符号，供静态检查和离线运行共用。"""
+    """@brief 读取链接器实际生成的指令、数据和符号，核对双核示例与引导镜像。"""
 
-    def __init__(self, directory, name, *, build=None, target=None):
+    def __init__(self, directory, name, *, target=None):
         """@brief 收集一个 ELF 的可加载段和板级配置。"""
         self.name = name
-        board = target or from_build(build or directory)
+        board = target or from_build(directory)
         require(board.series == "dual" and board.lock == LOCK, "H4 双核镜像与目标板不匹配")
-        self.legacy = not ((build or directory) / "wch-target.json").is_file()
+        self.legacy = not (directory / "wch-target.json").is_file()
         self.layout = IMAGES[name]
         self.core = self.layout.index
         self.boot = name not in KERNELS
         self.amp = name in MODES["amp"]
         self.flash = self.layout.flash
-        self.regression = build is not None
-        self.read_elf(directory, self.flash)
         mode = 2 if self.amp else 1 if self.boot or self.core else 0
         core = "v5f" if self.core else "v3f"
-        cache = self.check_identity(build or directory, board, f"{core}/{mode}", boot=self.boot, amp=self.amp)
-        require(self.boot or ("-DWCH_EXAMPLE" in cache) == self.example, "双核应用与构建用途不符")
+        cache = self.read_image(directory, board, self.flash, f"{core}/{mode}", boot=self.boot, amp=self.amp)
         self.user_mode = bool(re.search(r"-DWCH_USER_MODE\b", cache)) and not self.boot
         self.fast_ecall = "-DWCH_FAST_ECALL" in cache and not self.boot
-        self.ecall_timing = "-DWCH_ECALL_TIMING" in cache and not self.boot
-        self.user_tests = "-DWCH_USER_TESTS" in cache and not self.boot
-        self.user_bench = "-DWCH_USER_BENCH" in cache and not self.boot
-        periods = set(re.findall(r"-DWCH_BENCH_PERIOD=(\d+)u\b", cache))
-        require(len(periods) <= 1, "测试 TIM 周期定义不一致")
-        self.bench_period = int(next(iter(periods), "50021"))
         self.pmp = bool(re.search(r"-DWCH_PMP\b", cache)) and not self.boot
         pairs = set(re.findall(r"-DWCH_(V[35]F)_TIM=(\d+)", cache))
         require(len(pairs) == 2, "inconsistent timer definitions")
@@ -49,31 +37,10 @@ class Image(ElfImage):
         self.systick = self.tim == SYSTICK_ID
         require(self.systick or self.tim in IRQS, timers)
         require(self.timers[0] == SYSTICK_ID or self.timers[0] != self.timers[1], timers)
-        extra = set(re.findall(r"-DWCH_TEST_(V[35]F)_TIM=(\d+)", cache))
-        self.test_timers = ()
-        if "-DWCH_API_TESTS" in cache:
-            require(len(extra) == 2, "inconsistent API test timers")
-            self.test_timers = tuple(int(dict(extra)[core]) for core in ("V3F", "V5F"))
-            hw_ticks = tuple(t for t in self.timers if t != SYSTICK_ID)
-            used = set(hw_ticks + self.test_timers)
-            require(len(used) == len(hw_ticks) + len(self.test_timers) and used <= IRQS.keys(), used)
-        self.probe = self.test_timers[self.core] if self.test_timers and not self.boot else None
-        self.profile = bool(re.search(r"-DWCH_PROFILE\b", cache)) and not self.boot
-        self.trace_pc = "-DWCH_PROFILE_PC" in cache and not self.boot
-        self.trace_tail = "-DWCH_PROFILE_TAIL" in cache and not self.boot
-        self.trace_wake = "-DWCH_PROFILE_WAKE" in cache and bool(self.core)
-        self.trace_lock = "-DWCH_PROFILE_LOCK" in cache and bool(self.core)
-        self.trace_detail = "-DWCH_PROFILE_WAKE_DETAIL" in cache and bool(self.core)
-        self.trace_handoff = "-DWCH_PROFILE_HANDOFF" in cache and bool(self.core)
-        self.sweep = "-DWCH_PROFILE_SWEEP" in cache and bool(self.core)
-        self.fast_switch = "-DWCH_FAST_SWITCH" in cache and not self.boot
         has_int = bool(re.search(r"-mabi=ilp32\b", cache))
         has_fp = bool(re.search(r"-mabi=ilp32f\b", cache))
         require(has_int != has_fp, "inconsistent ABI flags in compile_commands.json")
         self.integer_only = has_int
-        self.frame_size = 144 if self.integer_only else 272
-        self.call_size = 80 if self.integer_only and self.fast_switch else self.frame_size
-        self.base_status = 0x1800 if self.integer_only else 0x7800
         self.compact_tick = "-DWCH_COMPACT_TICK" in cache and not self.boot
         if board.name != "ch32h417qeu6":
             signature = LOCK["WCH_LABEL"] + " ThreadX-" + LOCK["TX_TAG"] + " " + board.name
@@ -92,8 +59,6 @@ class Image(ElfImage):
         if not self.integer_only:
             isa.add("f")
         self.check_abi(isa, 0 if self.integer_only else 2)
-        if self.probe and not self.user_bench:
-            require(self.sizes.get("api_report") == 4 * len(API_FIELDS), "api_report layout")
 
     def verify(self):
         """@brief 对比执行地址、加载地址、镜像内容及选中定时器的强符号。"""
@@ -102,7 +67,7 @@ class Image(ElfImage):
         require(self.sym["_eusrstack"] == top and self.sym["_susrstack"] == top - 4096, "stack")
         require(self.sym["_vector_base"] == low and self.sym["_ebss"] <= top - 4096, "RAM")
         if not self.legacy or "__tx_free_memory_start" in self.sym:
-            # 修复前的存档 ELF 没有这两个符号，仍允许离线复核旧测量。
+            # 早期示例 ELF 没有这两个符号，保留旧镜像的离线校验。
             require("__tx_free_memory_start" in self.sym and "__tx_free_memory_end" in self.sym,
                     f"{self.name}: 缺少 ThreadX 应用区边界")
             start, end = self.sym["__tx_free_memory_start"], self.sym["__tx_free_memory_end"]
@@ -117,14 +82,8 @@ class Image(ElfImage):
         require(not self.fast_ecall or self.user_mode, "快速 ECALL 需要用户态")
         for symbol in ("wch_ecall_save", "wch_ecall_restore", "wch_ecall_commit"):
             require((symbol in self.strong) == self.fast_ecall, "ECALL 路径选择不正确")
-        require(("wch_user_test" in self.sym) == self.user_tests, "user test selection")
-        require(("wch_ecall_samples" in self.strong) == self.ecall_timing, "ECALL 计时区选择")
-        if self.ecall_timing:
-            require(self.user_tests and self.sizes["wch_ecall_samples"] == 4 + 256 * 16
-                    and self.sym["__wch_ecall_clock"] == self.layout.clock,
-                    "ECALL 计时器或样本区不匹配")
-        padded = self.pmp or (self.user_mode and self.user_bench)
-        require(("__wch_vectors_start" in self.sym) == (padded and not self.core),
+        require(not self.pmp or self.user_mode, "WCH_PMP requires WCH_USER_MODE")
+        require(("__wch_vectors_start" in self.sym) == (self.pmp and not self.core),
                 "V3F vector permission")
         if self.user_mode:
             vectors.update({2: "NMI_Handler", 5: "Ecall_M_Mode_Handler",
@@ -136,7 +95,7 @@ class Image(ElfImage):
                 require(size > 0 and not size & (size - 1) and begin % size == 0 and
                         begin <= used <= end, f"{self.name}: PMP {region}")
             code, data = self.sym["__wch_user_code_start"], self.sym["__wch_user_data_start"]
-            if padded and not self.core:
+            if self.pmp and not self.core:
                 require(self.sym["__wch_vectors_start"] == low and
                         self.sym["__wch_vectors_end"] == low + 1024 and
                         self.sym["wch_irq_entry"] >= low + 1024, "向量表必须独占 PMP 取指区")
@@ -148,81 +107,14 @@ class Image(ElfImage):
             require(self.sym["wch_user_dispatch"] < code and self.sym["wch_irq_entry"] < code
                     and self.sym["irq_stack"] < data, "M symbols in U region")
             if self.fast_ecall:
-                # 既是实际返回路径的顺序，也是按中断 PC 统计抢占落点的边界。
+                # 快速 ECALL 的保存与恢复代码必须留在可信内核区。
                 require(low <= self.sym["Ecall_U_Mode_Handler"] < self.sym["wch_ecall_save"]
                         < self.sym["wch_ecall_restore"] < self.sym["wch_ecall_commit"] < code,
                         "快速 ECALL 入口或返回点越出内核区")
-            if self.user_tests:
-                require("__wrap_wch_user_dispatch" in self.strong
-                        and self.sym["__wrap_wch_user_dispatch"] < code
-                        and code <= self.sym["wch_test_ecall_regs"]
-                        < self.sym["wch_test_ecall_regs"] + self.sizes["wch_test_ecall_regs"]
-                        <= self.sym["__wch_user_code_used"], "寄存器探针或服务包装分区不符")
-                protected = ["wch_user_test", "stacks"]
-                if self.ecall_timing:
-                    protected.append("wch_ecall_samples")
-                require(all(self.sym["_sbss"] <= self.sym[k] < self.sym[k] + self.sizes[k] <= data
-                            for k in protected), "内核栈、回归结果或时间戳进入了用户区")
-                require(all(data <= self.sym[k] < self.sym[k] + self.sizes[k]
-                            <= self.sym["__wch_user_data_used"] for k in ("registers", "user_stacks")),
-                        "寄存器对照区或用户栈越界")
         require(("_tx_thread_schedule" in self.sym) != self.boot, "boot image")
         require(("amp_init" in self.strong) == (self.amp and not self.core), "AMP 引导模式不符")
-        uses_amp_poll = self.amp and (not self.example or self.example_name in ("amp", "user_amp", "app"))
+        uses_amp_poll = self.amp and self.example_name in ("amp", "user_amp", "app")
         require(("amp_poll" in self.sym) == uses_amp_poll, "AMP objects")
-        require(("api_report" in self.sym) == bool(self.probe and not self.user_bench), "test profile")
-        require(("perf_info" in self.sym) == (self.profile and not self.user_bench), "performance profile")
-        require(("bench_info" in self.sym) == self.user_bench, "独立特权计时负载")
-        require(("perf_pc" in self.sym) == self.trace_pc, "PC trace profile")
-        require(("perf_tail" in self.sym) == self.trace_tail, "tail trace profile")
-        require(("perf_lock_probe" in self.strong) == self.trace_lock, "lock probe")
-        require(("perf_sweep" in self.strong) == self.sweep, "sweep probe")
-        if self.sweep:
-            require(self.profile and self.sizes["perf_sweep"] == 7 * 512 * 3 * 2, "sweep layout")
-        if self.trace_lock:
-            require(self.profile and not (self.trace_wake or self.trace_pc), "lock profile")
-        require(("__wrap_wch_irq_dispatch" in self.strong) == (self.trace_wake or self.user_tests),
-                "IRQ test wrapper")
-        for symbol in ("perf_wake", "__wrap__txe_queue_send"):
-            require((symbol in self.strong) == self.trace_wake, symbol)
-        if self.trace_wake:
-            require(self.profile and self.sizes["perf_wake"] == 512 * 15 * 4, "wake layout")
-        for symbol in ("perf_detail", "__wrap__tx_thread_system_resume",
-                       "__wrap__tx_timer_system_deactivate", "__wrap__tx_thread_stack_analyze"):
-            require((symbol in self.strong) == self.trace_detail, symbol)
-        if self.trace_detail:
-            require(self.trace_wake and self.sizes["perf_detail"] == 512 * 5 * 4, "detail layout")
-        for symbol, size in (("perf_handoff", (4 + 2 * 256 * 4) * 4), ("perf_front", 512 * 4 * 4)):
-            require((symbol in self.strong) == self.trace_handoff, symbol)
-            if self.trace_handoff:
-                require(self.trace_wake and self.sizes[symbol] == size, "handoff layout")
-        if self.trace_tail:
-            require(self.trace_pc and self.sizes["perf_tail"] == (1 + 9 * 192) * 4, "tail layout")
-        if self.trace_pc:
-            require(self.profile and self.sizes["perf_pc"] == 512 * 4, "PC trace layout")
-        if self.user_bench:
-            require(self.profile and self.probe and "wch_raw_return" in self.strong
-                    and "USART2_IRQHandler" not in self.strong, "特权计时向量")
-            require("bench_irq" in self.strong and "bench_calls" in self.strong
-                    and "bench_worker" in self.strong, "特权计时数据区或入口缺失")
-            if self.user_mode:
-                require(code <= self.sym["bench_worker"] < self.sym["__wch_user_code_used"]
-                        and data <= self.sym["user_stacks"] < self.sym["__wch_user_data_used"]
-                        and self.sym["bench_calls"] < data and self.sym["bench_irq"] < data
-                        and self.sym["stacks"] < data, "特权计时 M/U 分区")
-        elif self.profile:
-            require(self.probe and self.sizes["perf_info"] == 13 * 4 and
-                    self.sizes["perf_data"] == 6 * 512 * 4 and
-                    "wch_raw_return" in self.strong, "performance layout")
-            owner = self.name != "amp_v5f"
-            require(("profile_uart_isr" in self.strong) == owner and
-                    ("USART2_IRQHandler" in self.strong) == owner, "USART2 owner")
-            if owner:
-                vectors[45] = "USART2_IRQHandler"
-        if self.probe:
-            vectors[IRQS[self.probe]] = f"TIM{self.probe}_IRQHandler"
-            require("api_timer_isr" in self.strong and
-                    (self.user_bench or "api_test_init" in self.strong), "API tests")
         if not self.boot:
             if self.systick:
                 tick_irq = SYSTICK_IRQS[self.core]
@@ -237,45 +129,32 @@ class Image(ElfImage):
                            "_tx_initialize_low_level", "wch_irq_entry", "wch_irq_dispatch"):
                 require(symbol in self.strong, symbol)
             stacks = ["irq_stack", "idle_stack"]
-            if self.example:
-                require(not self.probe and not self.profile and "wch_report" not in self.sym
-                        and "api_report" not in self.sym, "示例混入了测试代码")
-                require("tx_application_define" in self.sym, "示例入口不完整")
-                if self.example_name in ("basic", "amp"):
-                    require("worker_entry" in self.sym and "on_timer" not in self.sym, "示例入口不符")
-                    stacks.append("worker_stack")
-                elif self.example_name == "timer":
-                    require({"on_timer", "worker_entry"} <= self.sym.keys(), "定时器示例入口不完整")
-                    stacks.append("worker_stack")
-                elif self.example_name == "queue":
-                    require({"sender_entry", "receiver_entry"} <= self.sym.keys(), "队列示例入口不完整")
-                    stacks.extend(("sender_stack", "receiver_stack"))
-                elif self.example_name in ("user_mode", "user_amp", "app"):
-                    require({"count_samples", "print_count"} <= self.sym.keys(), "示例入口不完整")
-                    stacks.extend(("producer_stack", "consumer_stack"))
-                    if self.example_name == "app":
-                        require("on_timer" in self.sym, "旧示例缺少定时器入口")
-                else:
-                    raise ValueError(f"未知双核示例: {self.example_name}")
-                if self.user_mode:
-                    require(code <= self.sym["count_samples"] < self.sym["__wch_user_code_used"]
-                            and data <= self.sym["user_stack"] < self.sym["__wch_user_data_used"]
-                            and self.sym["producer_stack"] < data
-                            and self.sym["print_count"] < code, "混合态示例分区")
-            elif self.user_tests:
-                require(self.user_mode and "__wrap_wch_irq_dispatch" in self.strong,
-                        "缺少用户态抢占测试入口")
-                stacks.extend(("stacks", "user_stacks"))
-            elif self.regression:
-                require(("test_control_return" in self.strong or "__wrap_exit" in self.strong)
-                        and "wch_report" not in self.sym,
-                        "upstream test image")
+            require("tx_application_define" in self.strong, "示例入口不完整")
+            if self.example_name in ("basic", "amp"):
+                require("worker_entry" in self.sym and "on_timer" not in self.sym, "示例入口不符")
+                stacks.append("worker_stack")
+            elif self.example_name == "timer":
+                require({"on_timer", "worker_entry"} <= self.sym.keys(), "定时器示例入口不完整")
+                stacks.append("worker_stack")
+            elif self.example_name == "queue":
+                require({"sender_entry", "receiver_entry"} <= self.sym.keys(), "队列示例入口不完整")
+                stacks.extend(("sender_stack", "receiver_stack"))
+            elif self.example_name in ("user_mode", "user_amp", "app"):
+                require({"count_samples", "print_count"} <= self.sym.keys(), "示例入口不完整")
+                stacks.extend(("producer_stack", "consumer_stack"))
+                if self.example_name == "app":
+                    require("on_timer" in self.sym, "旧示例缺少定时器入口")
             else:
-                stacks.append("stacks")
-            require(all(self.sym[k] % 16 == 0 for k in stacks), "alignment")
+                raise ValueError(f"未知双核示例: {self.example_name}")
+            if self.user_mode:
+                require(code <= self.sym["count_samples"] < self.sym["__wch_user_code_used"]
+                        and data <= self.sym["user_stack"] < self.sym["__wch_user_data_used"]
+                        and self.sym["producer_stack"] < data
+                        and self.sym["print_count"] < code, "混合态示例分区")
+            require(all(k in self.sym and self.sym[k] % 16 == 0 for k in stacks), "alignment")
         for n in IRQS:
             handler = f"TIM{n}_IRQHandler"
-            require((handler in self.strong) == (not self.boot and n in (self.tim, self.probe)), handler)
+            require((handler in self.strong) == (not self.boot and n == self.tim), handler)
         for idx, handler in enumerate(SYSTICK_HANDLERS):
             require((handler in self.strong) == (not self.boot and self.systick and idx == self.core), handler)
         for index, handler in vectors.items():

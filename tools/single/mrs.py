@@ -67,7 +67,7 @@ def chip(board):
 
 
 def compile_options(commands, board, image):
-    """@brief 所有编译单元的目标选项必须一致，拒绝把不同官方测试的宏合并进同一个工程。"""
+    """@brief 所有编译单元的目标选项必须一致，避免导出时混用不同宏和头文件。"""
     options = set()
     for item in commands:
         cmd = item["command"]
@@ -77,7 +77,7 @@ def compile_options(commands, board, image):
         isa, calling = abi(board, image.integer)
         require(f" -march={isa} " in cmd and f" -mabi={calling} " in cmd, "MRS 目标 ABI 不一致")
         options.add((flags, includes))
-    require(len(options) == 1, "MRS 只导出普通示例或独立的 API 测试，请分开构建")
+    require(len(options) == 1, "MRS 工程要求所有编译单元使用相同的宏和头文件路径")
     symbols, includes = options.pop()
     require("WCH_BOARD_ID=" + board.name in symbols and "TX_INCLUDE_USER_DEFINE_FILE" in symbols,
             "MRS 缺少目标或 ThreadX 宏")
@@ -148,9 +148,6 @@ def generate(directory, board):
         config[kind]["general"]["scriptFiles"] = [PROJECT + "Generated/Link.ld"]
         misc = config[kind]["miscellaneous"]
         flags = "-Wl,--wrap=_sbrk,--undefined=wch_firmware,--undefined=wch_tick_config"
-        if image.user_tests:
-            # 与 single_user_attach_tests 一致，确保探针真正接管中断和系统调用。
-            flags += ",--wrap=wch_irq_dispatch,--wrap=wch_user_dispatch"
         misc.update(use_wch_printf=False, other_linker_flags=flags)
         if board.sdk == "CH564":
             misc["other_objects"] = [PROJECT + relative(board.evt / "Flashlib/libISP564.a", output)]

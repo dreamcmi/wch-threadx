@@ -125,6 +125,57 @@ def add_target(parser, *, default=DEFAULT):
                         help="目标型号，运行 python tools/fetch.py --list-targets 查看")
 
 
+class ImageConfig:
+    """@brief 从构建清单核对各镜像的示例源码和用途，配置后即可供 MRS3 导出使用。"""
+
+    def __init__(self, directory):
+        cache = (directory / "CMakeCache.txt").read_text(encoding="utf8")
+        self.options = dict(re.findall(r"^(WCH_\w+):\w+=(.*)$", cache, re.M))
+        self.commands = (directory / "compile_commands.json").read_text(encoding="utf8")
+        self.rows = json.loads(self.commands)
+        stamp = directory / "wch-target.json"
+        self.legacy = not stamp.is_file()
+        self.version = None if self.legacy else json.loads(stamp.read_bytes()).get("image_format")
+
+    def role(self, board, image, *, boot=False, amp=False):
+        """@brief 仅接受本板型的示例或引导，返回 ELF 中应有的用途标记。"""
+        user = self.options.get("WCH_USER_MODE", "").upper() in {"1", "ON", "TRUE", "YES", "Y"}
+        units = [row for row in self.rows
+                 if f"/CMakeFiles/{image}.dir/" in ("/" + row.get("output", "").replace("\\", "/"))]
+        examples = [match.groups() for row in units
+                    if (match := re.search(r"(?:^|/)examples/([^/]+)/(\w+)\.c$", row["file"].replace("\\", "/")))]
+        if boot:
+            role = "boot"
+            require(not examples, f"{image}: 引导镜像混入示例")
+        elif "WCH_EXAMPLE" not in self.options and self.version is None:
+            # 最早的归档没有逐目标 output，仍须从原编译清单确认示例源文件。
+            role = "user_app" if board.series == "single" and user else "app"
+            if self.legacy and not units:
+                require(any(re.search(rf"(?:^|/)examples/(?:[^/]+/)?{role}\.c$", row["file"].replace("\\", "/"))
+                            for row in self.rows), f"{image}: 缺少旧示例源码")
+            else:
+                require([name for _, name in examples] == [role], f"{image}: 旧示例编译清单不符")
+        else:
+            choice = self.options.get("WCH_EXAMPLE")
+            if user:
+                require(choice in ("auto", "user_mode"), "混合态示例选择不符")
+                role = "user_amp" if amp else "user_mode"
+            elif choice == "auto" or (choice == "amp" and board.series == "dual"):
+                role = "amp" if amp else "basic"
+            else:
+                require(choice in ("basic", "timer", "queue"), "未知示例")
+                role = choice
+            require(examples == [(board.series, role)], f"{image}: 示例源码与配置不符 {examples} / {role}")
+
+        if self.version is None:
+            require("-DWCH_IMAGE_ROLE=" not in self.commands, f"{image}: 缺少镜像身份版本")
+        else:
+            require(type(self.version) is int and self.version == 1, f"{image}: 未知镜像身份版本")
+            require(units and all(re.findall(r"(?:^|\s)-DWCH_IMAGE_ROLE=(\S+)", row["command"]) == [role]
+                                  for row in units), f"{image}: 编译用途不符")
+        return role
+
+
 def source_target(directory, cache, *, legacy, port=None, series=None):
     """@brief 从实际参与编译的板级源码识别板型。没有构建标记的旧工程还要核对芯片和原厂包。"""
     commands = json.loads((directory / "compile_commands.json").read_bytes())
