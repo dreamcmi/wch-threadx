@@ -10,7 +10,7 @@ import shutil
 from pathlib import Path
 
 from fetch import MRS_ROOT, package_zip
-from target import ROOT, abi, add_target, cmake_enabled, require, sdk_lock, select
+from target import ROOT, VERSIONS, abi, add_target, cmake_enabled, require, sdk_lock, select
 
 PROJECT = "${project}/"
 SDK = "${WCH:SDK:default}/RISC-V/"
@@ -53,6 +53,9 @@ class Build:
         fields = dict(series=board.series, soc=board.soc, port=board.port, evt=board.lock["WCH_LABEL"],
                       threadx=board.lock["TX_TAG"], commit=board.lock["TX_REV"], images=images,
                       kernels=[n for n in images if n != "v5f_boot"])
+        self.netx = self.options["WCH_EXAMPLE"] == "netx"
+        if self.netx:
+            fields.update(netxduo=VERSIONS["NX_TAG"], netxduo_commit=VERSIONS["NX_REV"])
         for key, value in fields.items():
             require(info.get(key) == value, f"{key} 与目标清单不一致，请重新配置")
         require(info.get("compiler", "").startswith(f"{board.gcc}."), "GCC 版本不符")
@@ -90,6 +93,8 @@ class Build:
                 symbols.append("WCH_TRACE_TIMER")
 
         units = {self.board.port, "threadx", *images}
+        if self.netx:
+            units.add("netxduo")
         units.update(name + "_evt" for name in images)
         if self.board.series == "dual":
             units.add(self.v5_kernel)
@@ -126,6 +131,10 @@ class Build:
             role = "user_amp" if name in H4["AMP"] else "user_mode"
         elif choice == "auto" or (choice == "amp" and self.board.series == "dual"):
             role = "amp" if name in H4["AMP"] else "basic"
+        elif choice == "netx":
+            require(self.board.name in ("ch32v307vct6", "ch32v317wcu6"),
+                    "NetX Duo 示例仅支持 CH32V307VCT6 和 CH32V317WCU6")
+            role = choice
         else:
             require(choice in ("basic", "timer", "queue"), "未知示例")
             role = choice
@@ -145,6 +154,8 @@ def project_sources(build, name, *, kernel="threadx"):
     """@brief 逐个检查工程的编译选项及源文件，阻止混用 ABI、重复编译或遗漏端口入口。"""
     board = build.board
     units = {name, name + "_evt"}
+    if build.netx:
+        units.add("netxduo")
     if kernel:
         units.update((kernel, board.port))
     require(units <= build.units.keys(), f"{name}: 缺少编译目标 {units - build.units.keys()}")
@@ -247,9 +258,11 @@ def compile_options(commands, board):
     for item in commands:
         cmd = item["command"]
         flags = tuple(re.findall(r" -D([\w=]+)", cmd))
-        includes = tuple(Path(a or b).resolve() for a, b in
+        includes = tuple(a or b for a, b in
                          re.findall(r'(?: -I ?| -isystem )(?:"([^"]+)"|(\S+))', cmd))
         options.add((flags, includes))
+    # 按原始选项去重后再解析路径，兼容同一目录的不同写法，减少 NetX Duo 工程的磁盘访问。
+    options = {(flags, tuple(Path(p).resolve() for p in paths)) for flags, paths in options}
     require(len(options) == 1, "MRS 工程要求所有编译单元使用相同的宏和头文件路径")
     symbols, includes = options.pop()
     require("WCH_BOARD_ID=" + board.name in symbols and "TX_INCLUDE_USER_DEFINE_FILE" in symbols,
@@ -280,6 +293,28 @@ def export_single(build):
     copied = {p for p in sources if p.parent == device}
     require(device / "startup.S" in copied, "缺少启动汇编")
     generated = {p: p.name for p in (*copied, device / "Link.ld", device / "wch_device.h")}
+    if build.netx:
+        required = {"WCH_NETX", "TX_NO_WFI", "NX_DRIVER_DEFERRED_PROCESSING", "NX_DISABLE_IPV6",
+                    "NX_ENABLE_LOW_WATERMARK", "NX_ENABLE_DUAL_PACKET_POOL",
+                    "NX_IP_PERIODIC_RATE=TX_TIMER_TICKS_PER_SECOND"}
+        require(required <= set(symbols) and (device / "nx_port.h").is_file(),
+                "NetX Duo 配置不完整，请重新配置")
+        phy = ROOT / "boards/single" / board.soc / "ethernet.c"
+        soc = ROOT / "soc/single/ch32v30x"
+        mac = ROOT / "ports/netxduo/eth"
+        drivers = {phy, soc / "ethernet_common.c", mac / "netx_driver.c"}
+        driver_names = {p.name for p in drivers}
+        v317 = board.soc == "ch32v317"
+        markers = {"WCH_NETX_V317", "NX_TCP_MAXIMUM_TX_QUEUE", "NX_ENABLE_INTERFACE_CAPABILITY"}
+        actual = sorted(s for s in symbols if s.partition("=")[0] in markers)
+        expected = ["NX_ENABLE_INTERFACE_CAPABILITY", "NX_TCP_MAXIMUM_TX_QUEUE=4", "WCH_NETX_V317"]
+        peripheral = "ch32v30x_gpio.c" if v317 else "ch32v30x_dbgmcu.c"
+        require(actual == (expected if v317 else []) and
+                {peripheral, "ch32v30x_rcc.c", "ch32v30x_eth.c"} <= {p.name for p in sources} and
+                {soc, mac} <= set(paths) and
+                {p for p in sources if p.name in driver_names} == drivers,
+                "NetX Duo 的 ETH 端口、芯片配置或 PHY 与板型不符，请重新配置")
+        generated[device / "nx_port.h"] = "nx_port.h"
     includes = list(dict.fromkeys(output / "Generated" if p in (directory, device) else p for p in paths))
     march, _ = build.abi
     base = march.split("_")[0]
@@ -290,6 +325,8 @@ def export_single(build):
     for kind in ("clinker", "cpplinker"):
         misc = config[kind]["miscellaneous"]
         flags = "-Wl,--wrap=_sbrk,--undefined=wch_firmware,--undefined=wch_tick_config"
+        if build.netx:
+            flags += ",--undefined=_nx_version_id"
         misc.update(use_wch_printf=False, other_linker_flags=flags)
         if board.sdk == "CH564":
             misc["other_objects"] = [PROJECT + relative(board.evt / "Flashlib/libISP564.a", output)]
