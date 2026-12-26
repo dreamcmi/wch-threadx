@@ -53,7 +53,7 @@ python tools/mrs.py build/examples/dual-release
 
 执行完会在 `build/examples/dual-release/mrs3/` 下生成 `V3Only`、`V5Only`、`AMP` 三个独立目录，用 MRS3 打开对应目录里的 `.wvsln` 即可（`V5Only` 里也会同时带上 V3F 的引导工程 `v5f_boot`）。导出时所有路径都写成相对路径，不会把你本机绝对路径写死进去。
 
-导出混合态示例时，把构建目录换成 `build/examples/dual-user`。使用本地测试套件导出用户态回归时，脚本会给四个带内核的镜像加入测试专用的中断和 ECALL 包装参数。示例和引导镜像不带这些包装。
+导出混合态示例时，把构建目录换成 `build/examples/dual-user`。导出本地 `WCH_USER_TESTS=ON` 回归时，单核工程和 H4 的四个内核工程都包含 `tests/common/ecall_regs.S`，并使用 `--wrap=wch_irq_dispatch` 和 `--wrap=wch_user_dispatch` 检查中断与 ECALL。普通示例和引导镜像不带这两个包装。
 
 注意两点：
 

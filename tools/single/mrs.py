@@ -147,8 +147,11 @@ def generate(directory, board):
     for kind in ("clinker", "cpplinker"):
         config[kind]["general"]["scriptFiles"] = [PROJECT + "Generated/Link.ld"]
         misc = config[kind]["miscellaneous"]
-        misc.update(use_wch_printf=False,
-                    other_linker_flags="-Wl,--wrap=_sbrk,--undefined=wch_firmware,--undefined=wch_tick_config")
+        flags = "-Wl,--wrap=_sbrk,--undefined=wch_firmware,--undefined=wch_tick_config"
+        if image.user_tests:
+            # 与 single_user_attach_tests 一致，确保探针真正接管中断和系统调用。
+            flags += ",--wrap=wch_irq_dispatch,--wrap=wch_user_dispatch"
+        misc.update(use_wch_printf=False, other_linker_flags=flags)
         if board.sdk == "CH564":
             misc["other_objects"] = [PROJECT + relative(board.evt / "Flashlib/libISP564.a", output)]
     chain = "${WCH:Toolchain:GCC" + str(board.gcc) + "}"

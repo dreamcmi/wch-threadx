@@ -67,6 +67,7 @@ def export(directory, folder, commands, target, mode, board):
               "SoC": ROOT / "soc" / board.series, "Kernel": TX / "common/src",
               "RV32": TX / "ports/risc-v32/gnu/src", "Port": board.port_dir, "Context": board.arch_dir,
               "Example": ROOT / "examples" / board.series, "Tests": ROOT / "tests" / board.series,
+              "CommonTests": ROOT / "tests/common",
               "Profile": ROOT / "tests" / board.series / "profile"}
     startup = directory / (target + "_startup.S")
     linked, excluded, selected = [], [], {startup}
