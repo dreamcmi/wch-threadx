@@ -4,7 +4,7 @@
 
 # H4 双核示例（`examples/dual/`）
 
-板级 `main()` 在 [boot.c](../../boards/dual/boot.c) 中配好时钟、串口和节拍后调用 `tx_kernel_enter()`，随后进入示例的 `tx_application_define()`。本目录按场景拆分为 6 个独立文件，全部去除条件编译嵌套与测试监测代码，可直接在此基础上改成自己的业务应用。
+板级 `main()` 在 [boot.c](../../boards/dual/boot.c) 中配好时钟和串口后调用 `tx_kernel_enter()`。内核初始化节拍并进入示例的 `tx_application_define()`，每核先[注册线程栈错误通知](../README.md#共用的错误检查)，再创建应用对象。
 
 | `-DWCH_EXAMPLE=` | 对应源文件 | 说明 |
 | --- | --- | --- |

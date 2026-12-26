@@ -3,7 +3,7 @@
  * @file user_amp.c
  * @brief H4 双核 AMP + M/U 混合态示例：U 态线程定时上报计数，M 态线程推进握手并打印。
  */
-#include "tx_api.h"
+#include "../example.h"
 #include "platform.h"
 #include "wch_user.h"
 
@@ -28,9 +28,11 @@ static WCH_USER_CODE void count_samples(ULONG count)
 {
     for (;;)
     {
-        wch_u_sleep(TX_TIMER_TICKS_PER_SECOND / 100u);
+        if (wch_u_sleep(TX_TIMER_TICKS_PER_SECOND / 100u) != TX_SUCCESS)
+            return;
         ++count;
-        wch_u_queue_send(SEND_COUNT, &count, TX_WAIT_FOREVER);
+        if (wch_u_queue_send(SEND_COUNT, &count, TX_WAIT_FOREVER) != TX_SUCCESS)
+            return;
     }
 }
 
@@ -41,7 +43,7 @@ static void print_count(ULONG input)
     ULONG count;
     for (;;)
     {
-        tx_queue_receive(&messages, &count, TX_WAIT_FOREVER);
+        example_check(tx_queue_receive(&messages, &count, TX_WAIT_FOREVER));
         ULONG peer = amp_poll();
         if (count % 100u == 0)
         {
@@ -61,9 +63,11 @@ static const wch_user_config counter = {
 void tx_application_define(void *first_unused_memory)
 {
     (void)first_unused_memory;
-    tx_queue_create(&messages, "messages", TX_1_ULONG, storage, sizeof(storage));
-    wch_user_thread_create(&producer, "counter", &counter, producer_stack, sizeof(producer_stack),
-                           10, 10, TX_NO_TIME_SLICE, TX_AUTO_START);
-    tx_thread_create(&consumer, "printer", print_count, 0, consumer_stack, sizeof(consumer_stack),
-                     5, 5, TX_NO_TIME_SLICE, TX_AUTO_START);
+    example_init();
+    example_check(tx_queue_create(&messages, "messages", TX_1_ULONG, storage, sizeof(storage)));
+    example_check(wch_user_thread_create(&producer, "counter", &counter, producer_stack,
+                                         sizeof(producer_stack), 10, 10, TX_NO_TIME_SLICE,
+                                         TX_AUTO_START));
+    example_check(tx_thread_create(&consumer, "printer", print_count, 0, consumer_stack,
+                                   sizeof(consumer_stack), 5, 5, TX_NO_TIME_SLICE, TX_AUTO_START));
 }

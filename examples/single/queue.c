@@ -3,7 +3,7 @@
  * @file queue.c
  * @brief 单核双线程消息队列示例：发送线程每 100 ms 入队，高优先级接收线程取出并更新计数。
  */
-#include "tx_api.h"
+#include "../example.h"
 
 static TX_QUEUE queue;
 static ULONG queue_buf[4];
@@ -20,9 +20,9 @@ static void sender_entry(ULONG input)
     ULONG value = input;
     for (;;)
     {
-        tx_thread_sleep(100);
+        example_check(tx_thread_sleep(100));
         ++value;
-        tx_queue_send(&queue, &value, TX_WAIT_FOREVER);
+        example_check(tx_queue_send(&queue, &value, TX_WAIT_FOREVER));
     }
 }
 
@@ -33,7 +33,7 @@ static void receiver_entry(ULONG input)
     ULONG value;
     for (;;)
     {
-        tx_queue_receive(&queue, &value, TX_WAIT_FOREVER);
+        example_check(tx_queue_receive(&queue, &value, TX_WAIT_FOREVER));
         example_count = value;
     }
 }
@@ -44,9 +44,10 @@ static void receiver_entry(ULONG input)
 void tx_application_define(void *first_unused_memory)
 {
     (void)first_unused_memory;
-    tx_queue_create(&queue, "queue", TX_1_ULONG, queue_buf, sizeof(queue_buf));
-    tx_thread_create(&receiver, "receiver", receiver_entry, 0, receiver_stack,
-                     sizeof(receiver_stack), 3, 3, TX_NO_TIME_SLICE, TX_AUTO_START);
-    tx_thread_create(&sender, "sender", sender_entry, 0, sender_stack, sizeof(sender_stack), 4, 4,
-                     TX_NO_TIME_SLICE, TX_AUTO_START);
+    example_init();
+    example_check(tx_queue_create(&queue, "queue", TX_1_ULONG, queue_buf, sizeof(queue_buf)));
+    example_check(tx_thread_create(&receiver, "receiver", receiver_entry, 0, receiver_stack,
+                                   sizeof(receiver_stack), 3, 3, TX_NO_TIME_SLICE, TX_AUTO_START));
+    example_check(tx_thread_create(&sender, "sender", sender_entry, 0, sender_stack,
+                                   sizeof(sender_stack), 4, 4, TX_NO_TIME_SLICE, TX_AUTO_START));
 }

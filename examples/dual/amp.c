@@ -3,7 +3,7 @@
  * @file amp.c
  * @brief H4 双核 AMP 示例：两核各自推进 IPC/HSEM 握手，每秒输出计数与对端序号。
  */
-#include "tx_api.h"
+#include "../example.h"
 #include "platform.h"
 
 static TX_THREAD worker;
@@ -18,7 +18,7 @@ static void worker_entry(ULONG input)
         ULONG peer = 0;
         for (UINT i = 0; i < 100; ++i)
         {
-            tx_thread_sleep(TX_TIMER_TICKS_PER_SECOND / 100u);
+            example_check(tx_thread_sleep(TX_TIMER_TICKS_PER_SECOND / 100u));
             peer = amp_poll();
         }
         wch_log("count", ++count);
@@ -32,6 +32,7 @@ static void worker_entry(ULONG input)
 void tx_application_define(void *first_unused_memory)
 {
     (void)first_unused_memory;
-    tx_thread_create(&worker, "worker", worker_entry, 0, worker_stack, sizeof(worker_stack), 5, 5,
-                     TX_NO_TIME_SLICE, TX_AUTO_START);
+    example_init();
+    example_check(tx_thread_create(&worker, "worker", worker_entry, 0, worker_stack,
+                                   sizeof(worker_stack), 5, 5, TX_NO_TIME_SLICE, TX_AUTO_START));
 }

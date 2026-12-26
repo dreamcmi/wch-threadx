@@ -141,7 +141,7 @@ void _tx_initialize_low_level(void)
 }
 ```
 
-这里依次确保 `mstatus.MIE = 0`；准备好 16 字节对齐的 4 KiB 独立中断栈 `irq_stack[1024]` 并填满 `0xA5`（既供水位扫描，也在每次中断退出时由 `wch_irq_dispatch()` 检查栈底 `irq_stack[0] == 0xA5A5A5A5u`，被踩坏直接 `wch_panic(0xE1)`）；把链接脚本划出的 `__tx_free_memory_start` 交给 `_tx_initialize_unused_memory`（即 `tx_application_define` 收到的 `first_unused_memory`）；在 1 KiB 独立空闲栈 `idle_stack[256]` 顶构造初始帧 `idle_frame`，指向 `idle()`（循环执行 `wfi`，开 `TX_NO_WFI=ON` 时执行 `nop`），无就绪线程时切到这里等中断，不占业务线程栈也不占中断栈；最后调用 `wch_tick_init()` 配好节拍定时器（此时 CPU 全局中断 `MIE` 仍关闭，不会提前触发）。
+这里依次确保 `mstatus.MIE = 0`；准备好 16 字节对齐的 4 KiB 独立中断栈 `irq_stack[1024]` 并填满 `0xA5`（既供水位扫描，也在每次中断退出时由 `wch_irq_dispatch()` 检查栈底 `irq_stack[0] == 0xA5A5A5A5u`，损坏时以 `0xE1` 停机并保留栈底读回值）；把链接脚本划出的 `__tx_free_memory_start` 交给 `_tx_initialize_unused_memory`（即 `tx_application_define` 收到的 `first_unused_memory`）；在 1 KiB 独立空闲栈 `idle_stack[256]` 顶构造初始帧 `idle_frame`，指向 `idle()`（循环执行 `wfi`，开 `TX_NO_WFI=ON` 时执行 `nop`），无就绪线程时切到这里等中断，不占业务线程栈也不占中断栈；最后调用 `wch_tick_init()` 配好节拍定时器（此时 CPU 全局中断 `MIE` 仍关闭，不会提前触发）。
 
 之后 ThreadX 初始化调度结构、创建系统定时器线程（栈大小在 [tx_user.h](../configs/dual/tx_user.h) 中设为 2048 B），再调用 `tx_application_define()`。`tx_application_define()` 运行在首个线程启动前，只用于创建对象和线程，不能阻塞等待。
 
@@ -264,6 +264,8 @@ RISC-V 的 `x0` 恒为 0 不用存，`x2`（`sp`）出栈时靠加帧长还原�
 - 纯整数完整切换（`WCH_INTEGER_ONLY=ON, WCH_FAST_SWITCH=OFF`）：`144 + 144 = 288 B`
 
 在这之上再叠加业务函数调用深度、局部变量和 ThreadX API 栈开销。仓库示例给业务线程和定时器线程各分了 2 KiB（端口默认最小限制 `TX_MINIMUM_STACK` 为 1024 B）。所有线程栈数组都要加 `_Alignas(16)` 满足 16 字节对齐。
+
+`TX_ENABLE_STACK_CHECKING` 开启 ThreadX 的栈检查，应用负责注册出错时的处理函数。普通示例在 `tx_application_define()` 开头调用 [example_init()](../examples/example.h)，检查注册结果并在发现线程栈错误时保留线程地址。中断栈仍由 `wch_irq_dispatch()` 在中断退出时检查，故障码见[调试排错](#九调试排错与常见故障码)。
 
 ## 六、系统节拍（Tick）与外设中断接入
 
@@ -394,7 +396,7 @@ extern volatile uint32_t wch_fault_detail; /* 附加诊断值（如 ThreadX stat
 | --- | --- | --- | --- |
 | `0x10` | `WCH_FAULT_CLOCK` | `soc/*/tick.c` | 时钟频率回读不符，或算不出合法的 1 MHz 分频 / 16 位重装值（`detail` 为时钟值） |
 | `0x11` | `WCH_FAULT_CONSOLE` | `boards/dual/boot.c` | 串口发送轮询 `TXE` 超时（检查引脚、时钟或是否抢串口） |
-| `0x20` | `WCH_FAULT_APP_API` | 应用层（按需调用） | 应用层 ThreadX API 返回非 `TX_SUCCESS` 时可调用 `wch_panic_detail(WCH_FAULT_APP_API, status)` 停机定位 |
+| `0x20` | `WCH_FAULT_APP_API` | `examples/example.h` | 栈错误通知注册失败，或其他 M 态 API 返回非预期状态。`wch_fault_detail` 保存原始返回值 |
 | `0xA1` | `WCH_FAULT_AMP_TIMEOUT` | `soc/dual/amp.c` | 双核 AMP 对端超过 5 秒无新应答（检查对端是否启动、是否高频调 `amp_poll`） |
 | `0xA2` | `WCH_FAULT_AMP_HEADER` | `soc/dual/amp.c` | 共享区 `0x2017F000` 的魔数不对，或 `total != counts[0] + counts[1]` |
 | `0xA3` | `WCH_FAULT_AMP_SEQ` | `soc/dual/amp.c` | IPC 收到的序号不是递增 +1，或 `payload` 异或校验失败 |
@@ -403,6 +405,7 @@ extern volatile uint32_t wch_fault_detail; /* 附加诊断值（如 ThreadX stat
 | `0xE2` | `WCH_FAULT_USER_CSR` | `soc/dual/user_memory.c`、`soc/single/user_mode.c` | U 态中断权限或软件压栈锁定配置读回不一致（`detail` 为读回 CSR 值） |
 | `0xE3` | `WCH_FAULT_PMP` | `soc/dual/user_memory.c`、`soc/single/pmp.c` | PMP 地址或策略读回不一致，停止启动（`detail` 为读回 `pmpcfg0`） |
 | `0xE4` | `WCH_FAULT_USER_TERM` | `ports/threadx/qingke/i/user.c` | 终止出错的当前线程后意外返回 |
+| `0xE6` | `WCH_FAULT_THREAD_STACK` | `examples/example.h` | ThreadX 检测到线程栈异常。`wch_fault_detail` 保存出错的 `TX_THREAD` 地址，混合态下检查的是内核栈 |
 | `0xEF` | `WCH_FAULT_HARDFAULT_M` | `soc/single/fault.S` | 单核纯 M 态 NMI / HardFault，现场在 `wch_fault_mepc` 与 `wch_fault_mcause` |
 | `0xF0` | `WCH_FAULT_HARDFAULT` | `boot.c` 或 `context.S` | 双核纯 M 下的 HardFault，或混合态下的 NMI、M 态 ECALL 和不可恢复的 M 态异常 |
 

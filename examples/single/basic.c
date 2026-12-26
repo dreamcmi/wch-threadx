@@ -3,7 +3,7 @@
  * @file basic.c
  * @brief 单核最简示例：单线程周期休眠并递增计数器。
  */
-#include "tx_api.h"
+#include "../example.h"
 
 static TX_THREAD worker;
 static _Alignas(16) UCHAR worker_stack[TX_MINIMUM_STACK];
@@ -17,7 +17,7 @@ static void worker_entry(ULONG input)
     (void)input;
     for (;;)
     {
-        tx_thread_sleep(100);
+        example_check(tx_thread_sleep(100));
         ++example_count;
     }
 }
@@ -28,6 +28,7 @@ static void worker_entry(ULONG input)
 void tx_application_define(void *first_unused_memory)
 {
     (void)first_unused_memory;
-    tx_thread_create(&worker, "worker", worker_entry, 0, worker_stack, sizeof(worker_stack), 4, 4,
-                     TX_NO_TIME_SLICE, TX_AUTO_START);
+    example_init();
+    example_check(tx_thread_create(&worker, "worker", worker_entry, 0, worker_stack,
+                                   sizeof(worker_stack), 4, 4, TX_NO_TIME_SLICE, TX_AUTO_START));
 }

@@ -3,7 +3,7 @@
  * @file user_mode.c
  * @brief 单核 M/U 混合态示例：U 态线程定时休眠并通过队列向 M 态线程上报计数。
  */
-#include "tx_api.h"
+#include "../example.h"
 #include "wch_user.h"
 
 static TX_QUEUE queue;
@@ -31,9 +31,11 @@ static WCH_USER_CODE void sender_entry(ULONG value)
 {
     for (;;)
     {
-        wch_u_sleep(100);
+        if (wch_u_sleep(100) != TX_SUCCESS)
+            return;
         ++value;
-        wch_u_queue_send(SEND_VALUE, &value, TX_WAIT_FOREVER);
+        if (wch_u_queue_send(SEND_VALUE, &value, TX_WAIT_FOREVER) != TX_SUCCESS)
+            return;
     }
 }
 
@@ -44,7 +46,7 @@ static void receiver_entry(ULONG input)
     ULONG value;
     for (;;)
     {
-        tx_queue_receive(&queue, &value, TX_WAIT_FOREVER);
+        example_check(tx_queue_receive(&queue, &value, TX_WAIT_FOREVER));
         example_count = value;
     }
 }
@@ -59,9 +61,11 @@ static const wch_user_config sender_config = {
 void tx_application_define(void *first_unused_memory)
 {
     (void)first_unused_memory;
-    tx_queue_create(&queue, "queue", TX_1_ULONG, queue_buf, sizeof(queue_buf));
-    tx_thread_create(&receiver, "receiver", receiver_entry, 0, receiver_stack,
-                     sizeof(receiver_stack), 3, 3, TX_NO_TIME_SLICE, TX_AUTO_START);
-    wch_user_thread_create(&sender, "sender", &sender_config, sender_stack, sizeof(sender_stack), 4,
-                           4, TX_NO_TIME_SLICE, TX_AUTO_START);
+    example_init();
+    example_check(tx_queue_create(&queue, "queue", TX_1_ULONG, queue_buf, sizeof(queue_buf)));
+    example_check(tx_thread_create(&receiver, "receiver", receiver_entry, 0, receiver_stack,
+                                   sizeof(receiver_stack), 3, 3, TX_NO_TIME_SLICE, TX_AUTO_START));
+    example_check(wch_user_thread_create(&sender, "sender", &sender_config, sender_stack,
+                                         sizeof(sender_stack), 4, 4, TX_NO_TIME_SLICE,
+                                         TX_AUTO_START));
 }

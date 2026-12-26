@@ -28,6 +28,7 @@
 #define WCH_FAULT_PMP 0xE3
 #define WCH_FAULT_USER_TERM 0xE4
 #define WCH_FAULT_USER_TEST 0xE5
+#define WCH_FAULT_THREAD_STACK 0xE6 /**< ThreadX 线程栈检查失败，附加值为 TX_THREAD 地址。 */
 #define WCH_FAULT_HARDFAULT_M 0xEF
 #define WCH_FAULT_HARDFAULT 0xF0
 
