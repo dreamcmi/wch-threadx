@@ -68,8 +68,41 @@ class Build:
             self.units.setdefault(unit[1], []).append(row)
         if board.series == "dual":
             self.check_timers(images)
+            use_v5 = all(cmake_enabled(self.options[k])
+                         for k in ("WCH_INLINE_IRQ", "WCH_V5F_SINGLE_CSR_RESTORE"))
+            self.v5_kernel = "threadx_v5f" if use_v5 else "threadx"
+        self.check_trace(images)
         for name in images:
             self.check_role(name)
+
+    def check_trace(self, images):
+        """@brief 配置失败时缓存可能已经更新，导出前逐个核对旧编译清单中的追踪宏。"""
+        symbols = []
+        if cmake_enabled(self.options.get("WCH_TRACE", "OFF")):
+            clock = self.options.get("WCH_TRACE_CLOCK")
+            require(clock in ("timer", "sequence"), "WCH_TRACE_CLOCK 无效，请重新配置")
+            symbols.append("TX_ENABLE_EVENT_TRACE")
+            for key in ("WCH_TRACE_BYTES", "WCH_TRACE_OBJECTS"):
+                value = self.options.get(key, "")
+                require(re.fullmatch("[1-9][0-9]*", value), f"{key} 无效，请重新配置")
+                symbols.append(f"{key}={value}")
+            if clock == "timer":
+                symbols.append("WCH_TRACE_TIMER")
+
+        units = {self.board.port, "threadx", *images}
+        units.update(name + "_evt" for name in images)
+        if self.board.series == "dual":
+            units.add(self.v5_kernel)
+        require(units <= self.units.keys(), f"缺少编译目标 {units - self.units.keys()}，请重新配置")
+        pattern = re.compile(r"(?:^|\s)-D((?:TX_ENABLE_EVENT_TRACE|WCH_TRACE_(?:BYTES|OBJECTS|TIMER))"
+                             r"(?:=\S*)?)(?=\s|$)")
+        for unit in units:
+            # 单核经 abi 统一传递；双核的 EVT 和 V3F 引导不参与追踪。
+            skip = self.board.series == "dual" and (unit.endswith("_evt") or unit == "v5f_boot")
+            expected = [] if skip else sorted(symbols)
+            for row in self.units[unit]:
+                require(sorted(pattern.findall(row["command"])) == expected,
+                        f"{unit}: {row['file']} 的 TraceX 宏与缓存不符，请重新配置")
 
     def check_timers(self, images):
         """@brief 引导、运行核和原厂库都必须使用 CMake 解析后的同一对时基。"""
@@ -296,9 +329,7 @@ def export_core(build, folder, target, core, mode):
         basic["kernel"]["mergedOptions"]["mergedList"]["files"] = []
     kernel = None
     if target != "v5f_boot":
-        use_v5_kernel = core == "V5F" and all(cmake_enabled(build.options[k])
-                                             for k in ("WCH_INLINE_IRQ", "WCH_V5F_SINGLE_CSR_RESTORE"))
-        kernel = "threadx_v5f" if use_v5_kernel else "threadx"
+        kernel = build.v5_kernel if core == "V5F" else "threadx"
     sources, entries = project_sources(build, target, kernel=kernel)
     defines = sorted({d for c in entries for d in re.findall(r" -D([\w=]+)", c["command"])})
     keys = {d.split("=")[0] for d in defines}
