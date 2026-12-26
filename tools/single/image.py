@@ -5,8 +5,9 @@
 import struct
 
 from elf_image import ElfImage
-from target import require
-from .device import abi, DEVICES, RAM_VECTOR, memory, parse_timer, routes, user_caps, vector, handler
+from target import cmake_enabled, require
+from .device import (abi, DEVICES, RAM_VECTOR, memory, parse_timer, routes, validate_user_options,
+                     vector, handler)
 
 
 def jump(pc, word):
@@ -27,15 +28,20 @@ class Image(ElfImage):
             target = from_build(directory)
         self.name = name
         self.target = target
-        self.read_image(directory, target, 0, "single")
+        commands = self.read_image(directory, target, 0, "single")
         self.limit, self.begin, self.end, self.boot = memory(target)
         base, self.mode = vector(target)
         self.base = self.sym[base]
-        self.integer = self.config["WCH_INTEGER_ONLY"].upper() in {"1", "ON", "TRUE", "YES"}
-        self.user_mode = self.config.get("WCH_USER_MODE", "OFF").upper() in {"1", "ON", "TRUE", "YES"}
-        self.pmp = self.config.get("WCH_PMP", "OFF").upper() in {"1", "ON", "TRUE", "YES"}
-        self.fast_ecall = (self.config.get("WCH_FAST_ECALL", "ON").upper() in {"1", "ON", "TRUE", "YES"}
-                           and self.user_mode)
+        self.integer = cmake_enabled(self.config["WCH_INTEGER_ONLY"])
+        self.user_mode = cmake_enabled(self.config.get("WCH_USER_MODE", "OFF"))
+        self.pmp = cmake_enabled(self.config.get("WCH_PMP", "OFF"))
+        self.fast_ecall = self.user_mode and cmake_enabled(self.config.get("WCH_FAST_ECALL", "ON"))
+        # 旧归档可能只有编译宏。带镜像身份的新构建还要核对 CMake 缓存。
+        self.compact_tick = " -DWCH_COMPACT_TICK " in commands
+        if "wch_image_id" in self.sym or "WCH_COMPACT_TICK" in self.config:
+            require("WCH_COMPACT_TICK" in self.config and
+                    cmake_enabled(self.config["WCH_COMPACT_TICK"]) == self.compact_tick,
+                    "WCH_COMPACT_TICK 缓存与编译宏不一致，请重新配置并构建")
         self.timer, self.irq, self.clock, self.hz = struct.unpack("<4I", self.data(self.sym["wch_tick_config"], 16))
 
     def data(self, address, count):
@@ -117,6 +123,10 @@ class Image(ElfImage):
         hw = DEVICES[board.sdk]
         expected = self.config["WCH_TIM"]
         require(self.timer == parse_timer(board, expected), "定时器与缓存不一致")
+        # C 版 advance_tick 可能被内联，只有汇编版会链接上游的强符号。
+        require(not small or self.compact_tick, "RV32E 必须启用 WCH_COMPACT_TICK")
+        require(("_tx_timer_interrupt" in self.strong) != self.compact_tick,
+                "ELF 节拍入口与 WCH_COMPACT_TICK 不符，请重新构建")
         irq, stem = routes(board)[self.timer]
         require((self.irq, self.clock, self.hz) == (irq, hw["mhz"] * 1000000, 1000), "节拍参数错误")
         for index, symbol in [(2, "NMI_Handler"), (3, "HardFault_Handler"), (irq, handler(stem))]:
@@ -137,6 +147,7 @@ class Image(ElfImage):
             require(all(k in self.sym and self.sym[k] % 16 == 0 for k in names), "示例线程栈不符")
             require(("send_value" if old else "sender_entry") in self.sym, "发送线程入口不符")
         for key in ("_tx_thread_schedule", "wch_irq_entry", "wch_tick_isr",
+                    "_tx_timer_expiration_process", "_tx_thread_time_slice",
                     "_tx_thread_stack_build", "_tx_thread_system_return", "wch_context_mret"):
             require(key in self.strong, f"未链接 {key}")
         mode = ""
@@ -150,15 +161,16 @@ class Image(ElfImage):
         s = self.sym
         require(("wch_user_run" in self.strong) == self.user_mode, "user mode selection")
         require(("wch_user_setup" in self.strong) == self.user_mode, "user setup selection")
-        require(not self.pmp or self.user_mode, "WCH_PMP requires WCH_USER_MODE")
+        if self.pmp and "wch_image_id" in s:
+            require("WCH_USER_CODE_SIZE" in self.config and "WCH_USER_DATA_SIZE" in self.config,
+                    "缺少 PMP 用户区尺寸配置，请重新配置并构建")
+        caps, code_bytes, data_bytes = validate_user_options(
+            board, self.user_mode, self.pmp, self.config.get("WCH_USER_CODE_SIZE", "auto"),
+            self.config.get("WCH_USER_DATA_SIZE", "auto"))
         for symbol in ("wch_ecall_save", "wch_ecall_restore", "wch_ecall_commit"):
             require((symbol in self.strong) == self.fast_ecall, "ECALL 路径选择不正确")
         if not self.user_mode:
             return
-        caps = user_caps(board)
-        require(caps["user_mode"] and not caps["tbd"], f"{board.name} 不应构建 M/U")
-        if self.pmp:
-            require(caps["pmp_regions"] >= 4, f"{board.name} 不含硬件 PMP")
         for index, symbol in [(5, "Ecall_M_Mode_Handler"), (8, "Ecall_U_Mode_Handler"),
                               (9, "Break_Point_Handler")]:
             require(symbol in self.strong and self.vector(index) == s[symbol],
@@ -175,8 +187,11 @@ class Image(ElfImage):
                     for start, end in ((v, v + len(raw)) for v, _, _, raw in self.segments)),
                 "用户栈不应进入 Flash")
         if self.pmp:
-            for label, begin, end in (("code", code, code_end), ("data", data, data_end)):
+            for label, begin, end, expected in (("WCH_USER_CODE_SIZE", code, code_end, code_bytes),
+                                                ("WCH_USER_DATA_SIZE", data, data_end, data_bytes)):
                 size = end - begin
+                require(size == expected,
+                        f"{board.name}: {label} 要求 {expected} 字节，ELF 为 {size} 字节，请重新构建")
                 require(size >= 256 and not (size & (size - 1)) and begin % size == 0,
                         f"{board.name}: PMP {label} 未满足 NAPOT 对齐")
             vec_bytes = caps["vector_pmp_bytes"]
@@ -189,6 +204,10 @@ class Image(ElfImage):
             else:
                 require(s.get("__wch_vectors_start", 0) == 0 and s.get("__wch_vectors_end", 0) == 0,
                         "未使用向量表 PMP 时区间应为零")
+        else:
+            # 关闭 PMP 时只保留链接脚本要求的 4/16 字节对齐，不应继续使用旧的整块 NAPOT 区。
+            require(code_end == (code_used + 3) & ~3 and data_end == (data_used + 15) & ~15,
+                    "ELF 用户区布局与 WCH_PMP=OFF 不符，请重新构建")
         for key in ("wch_user_dispatch", "wch_irq_entry", "wch_user_setup"):
             require(s[key] < code or s[key] >= code_end, f"M 函数 {key} 落入 U 代码区")
         for key in ("irq_stack", "idle_stack", "wch_fault", "wch_fault_caller", "wch_fault_detail",

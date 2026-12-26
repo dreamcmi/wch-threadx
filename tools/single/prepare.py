@@ -13,8 +13,8 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from target import ROOT, select, require
 from single.device import (DEVICES, RAM_VECTOR, SYSTICK_ID, WIRELESS, abi, memory,
-                           parse_region_size, parse_timer, routes, startup, user_caps, vector,
-                           handler)
+                           parse_timer, routes, startup, user_caps, validate_user_options,
+                           vector, handler)
 
 
 def one(text, pattern, replacement):
@@ -32,26 +32,6 @@ def one_uncommented(text, pattern, replacement):
     hit = matches[0]
     replaced = hit.expand(replacement) if callable(replacement) is False else replacement(hit)
     return text[:hit.start()] + replaced + text[hit.end():]
-
-
-def validate_user_options(board, user_mode, pmp, code_size, data_size):
-    """@brief 按内核硬件能力校验 M/U 与 PMP 开关，并解析 Flash/SRAM 用户区尺寸。"""
-    caps = user_caps(board)
-    require(not pmp or user_mode, "WCH_PMP requires WCH_USER_MODE")
-    if not user_mode:
-        return caps, 0, 0
-    require(not caps["tbd"],
-            f"{board.name} ({board.core}) 的 M/U 与 PMP 适配当前标记为 TBD（启动文件占用并锁定 PMP0/1 且异常符号非标），暂未开放")
-    require(caps["user_mode"],
-            f"{board.name} ({board.core}) 硬件仅支持 M 态，无法启用 WCH_USER_MODE")
-    if pmp:
-        require(caps["pmp_regions"] >= 4,
-                f"{board.name} ({board.core}) 硬件不含可用 PMP 区域，仅支持 WCH_USER_MODE=ON 且 WCH_PMP=OFF")
-    flash, begin, end, boot = memory(board)
-    code_bytes = parse_region_size(code_size, caps["code_default"], 256, flash // 2, "WCH_USER_CODE_SIZE")
-    data_bytes = parse_region_size(data_size, caps["data_default"], 256, (end - begin - boot) // 2,
-                                   "WCH_USER_DATA_SIZE")
-    return caps, code_bytes, data_bytes
 
 
 def reset_source(board, text, integer, user_mode=False):

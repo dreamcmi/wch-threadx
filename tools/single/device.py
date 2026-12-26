@@ -100,6 +100,26 @@ def memory(board):
     return board.flash * 1024, start, origin + board.ram * 1024, boot
 
 
+def validate_user_options(board, user_mode, pmp, code_size, data_size):
+    """@brief 生成链接脚本和校验 ELF 时共用同一套 M/U 能力检查、用户区默认值和容量上限。"""
+    caps = user_caps(board)
+    require(not pmp or user_mode, "WCH_PMP requires WCH_USER_MODE")
+    if not user_mode:
+        return caps, 0, 0
+    require(not caps["tbd"],
+            f"{board.name} ({board.core}) 的 M/U 与 PMP 适配当前标记为 TBD（启动文件占用并锁定 PMP0/1 且异常符号非标），暂未开放")
+    require(caps["user_mode"],
+            f"{board.name} ({board.core}) 硬件仅支持 M 态，无法启用 WCH_USER_MODE")
+    if pmp:
+        require(caps["pmp_regions"] >= 4,
+                f"{board.name} ({board.core}) 硬件不含可用 PMP 区域，仅支持 WCH_USER_MODE=ON 且 WCH_PMP=OFF")
+    flash, begin, end, boot = memory(board)
+    code_bytes = parse_region_size(code_size, caps["code_default"], 256, flash // 2, "WCH_USER_CODE_SIZE")
+    data_bytes = parse_region_size(data_size, caps["data_default"], 256, (end - begin - boot) // 2,
+                                   "WCH_USER_DATA_SIZE")
+    return caps, code_bytes, data_bytes
+
+
 def routes(board):
     """@brief 返回时基编号到 (IRQ、处理函数前缀) 的映射。全系列开放 SysTick，并保留已核对的硬件定时器。"""
     hw = DEVICES[board.sdk]

@@ -21,6 +21,11 @@ def require(ok, detail):
         raise ValueError(detail)
 
 
+def cmake_enabled(value):
+    """@brief 统一识别 CMake 布尔选项的真值拼写。"""
+    return value.upper() in {"1", "ON", "TRUE", "YES", "Y"}
+
+
 def read_versions(path):
     """@brief 只接受清单约定的单行字符串，不能默默漏掉 CMake 中的表达式或重名键。"""
     values = {}
@@ -139,7 +144,7 @@ class ImageConfig:
 
     def role(self, board, image, *, boot=False, amp=False):
         """@brief 仅接受本板型的示例或引导，返回 ELF 中应有的用途标记。"""
-        user = self.options.get("WCH_USER_MODE", "").upper() in {"1", "ON", "TRUE", "YES", "Y"}
+        user = cmake_enabled(self.options.get("WCH_USER_MODE", "OFF"))
         if self.version is not None:
             require(type(self.version) is int and self.version == 1, f"{image}: 未知镜像身份版本")
             require(all(row.get("output") for row in self.rows),
