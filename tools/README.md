@@ -58,5 +58,5 @@ python tools/mrs.py build/examples/dual-release
 
 注意两点：
 
-- 修改整数模式、定时器编号或切换 Debug / Release 预设后，需要重新运行 `mrs.py` 导出。
+- 修改整数模式、定时器编号、[TraceX 追踪选项](../docs/tracex.md)或切换 Debug / Release 预设后，先确认 CMake 配置成功，再运行 `mrs.py` 重新导出。
 - 仓库的自动化验证针对 CMake 产物。`mrs.py` 已验证工程导出，MRS3 图形界面里的编译、烧录和单步调试列在[适配计划](../ROADMAP.md)中。

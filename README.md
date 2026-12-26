@@ -96,6 +96,10 @@ cmake --build --preset dual-release
 > [!WARNING]
 > 单核与双核默认均使用内核 **SysTick** 作为 RTOS 时基（释放全部硬件 TIM/TMR）。**使用 SysTick 时，内核启动后禁止调用原厂 SDK 的 SysTick 延时函数（`Delay_Init` / `Delay_Us` / `Delay_Ms`，CH569 含 `mDelayuS` / `mDelaymS`）**，否则会破坏 SysTick 配置导致系统节拍停振或异常；任务延时请使用 `tx_thread_sleep()`。如需释放 SysTick 给原厂延时或外设，可通过 `-DWCH_TIM=<编号>`（单核）或 `-DWCH_V3F_TIM` / `-DWCH_V5F_TIM`（双核）切回硬件定时器。
 
+### 用 TraceX 查看调度和中断
+
+用 `single-trace`（CH32V307VCT6）或 `dual-trace`（CH32H417QEU6）预设运行队列示例，也可以在自己的配置中加 `-DWCH_TRACE=ON`。暂停目标核，把 `wch_trace_buffer` 导出为 `.trx`。详见[构建、抓取与时间戳说明](docs/tracex.md)。普通预设默认关闭追踪。
+
 ## 目录与文档
 
 | 目录 | 说明 |

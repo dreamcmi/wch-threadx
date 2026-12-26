@@ -26,3 +26,5 @@
 [CMake](../../../cmake/ports/qingke.cmake) 根据 `WCH_MABI` 只选一套 `frame.h` 和 `context.S`。手工建工程时，把所选子目录和本目录一起加入 C、汇编的头文件搜索路径，编译该子目录的 `context.S` 和公共的 `dispatch.c`。不要递归添加整个目录，两套汇编定义了同名入口。原来导出的 MRS 3 工程请先重新配置，再[重新导出](../../../tools/README.md)。
 
 接入会调用 ThreadX 或打断 U 线程的中断时，统一用 `WCH_THREADX_IRQ`。C 回调里清除中断源，不加 `interrupt` 属性，不手动开嵌套。退出时 `wch_irq_dispatch` 会检查中断栈底，哨兵损坏则以 `0xE1` 停核。
+
+开启 [TraceX](../../../docs/tracex.md) 后，`tx_port.h` 通过高层初始化后的钩子调用 `dispatch.c` 中的 `wch_trace_init()`。统一中断入口在 ISR 状态内记录进入、退出事件，线程挂起和恢复等事件由上游 ThreadX 记录。
