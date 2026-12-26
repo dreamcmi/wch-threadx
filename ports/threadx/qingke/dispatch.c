@@ -46,6 +46,25 @@ extern void wch_user_setup(void);
 /** @brief 本核链接脚本划出的应用内存首地址，已隔离 EVT 的 C 库堆。 */
 extern UCHAR __tx_free_memory_start[];
 
+#if defined(TX_ENABLE_EVENT_TRACE) && defined(WCH_TRACE_BYTES)
+#include "tx_trace.h"
+
+/* 各核独立链接，保留固定符号，调试器可直接导出整个缓冲区。 */
+_Alignas(4) UCHAR wch_trace_buffer[WCH_TRACE_BYTES];
+_Static_assert(sizeof(wch_trace_buffer) >= sizeof(TX_TRACE_HEADER) +
+                                               WCH_TRACE_OBJECTS * sizeof(TX_TRACE_OBJECT_ENTRY) +
+                                               2 * sizeof(TX_TRACE_BUFFER_ENTRY),
+               "TraceX buffer too small");
+
+/** @brief 仅在本核初始化态调用。由 ThreadX 注册已有对象并维护环形写指针。 */
+void wch_trace_init(void)
+{
+    UINT status = tx_trace_enable(wch_trace_buffer, sizeof(wch_trace_buffer), WCH_TRACE_OBJECTS);
+    if (status != TX_SUCCESS)
+        wch_panic_detail(WCH_FAULT_APP_API, status);
+}
+#endif
+
 #if defined(TX_ENABLE_EXECUTION_CHANGE_NOTIFY) || defined(TX_EXECUTION_PROFILE_ENABLE)
 #define WCH_EXECUTION_NOTIFY
 /** @brief 与上游执行通知接口一致，开启时由应用或执行分析组件实现。 */
@@ -142,6 +161,13 @@ wch_frame *wch_irq_dispatch(wch_frame *frame, void (*isr)(void))
     /* 回调和执行通知可能检查线程栈，必须在二者之前发布真正的被打断现场。 */
     if (++_tx_thread_system_state == 1 && _tx_thread_current_ptr)
         _tx_thread_current_ptr->tx_thread_stack_ptr = frame;
+#ifdef TX_ENABLE_EVENT_TRACE
+    /* 在 ISR 状态内配对记录，空闲时 current 可能为空。回调前保存本次中断号。 */
+    ULONG irq;
+    __asm__ volatile("csrr %0, mcause" : "=r"(irq));
+    irq &= 0x7FFFFFFFUL;
+    tx_trace_isr_enter_insert(irq);
+#endif
 #ifdef WCH_EXECUTION_NOTIFY
     _tx_execution_isr_enter();
 #endif
@@ -149,6 +175,9 @@ wch_frame *wch_irq_dispatch(wch_frame *frame, void (*isr)(void))
     __asm__ volatile("csrci mstatus, 8" ::: "memory");
 #ifdef WCH_EXECUTION_NOTIFY
     _tx_execution_isr_exit();
+#endif
+#ifdef TX_ENABLE_EVENT_TRACE
+    tx_trace_isr_exit_insert(irq);
 #endif
     --_tx_thread_system_state;
     if (irq_stack[0] != 0xA5A5A5A5u)

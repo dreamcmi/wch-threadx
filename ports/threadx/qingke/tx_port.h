@@ -25,6 +25,18 @@
 #endif
 
 #ifndef __ASSEMBLER__
+#if defined(TX_ENABLE_EVENT_TRACE) && defined(WCH_TRACE_BYTES)
+/** @brief 等内核初始化完对象表后、应用创建线程前，启动本核 TraceX 记录。 */
+void wch_trace_init(void);
+#define TX_PORT_SPECIFIC_POST_INITIALIZATION wch_trace_init();
+#ifdef WCH_TRACE_TIMER
+/** @brief 从本核节拍驱动读取 32 位时间戳，不改写计数器和中断标志。 */
+ULONG wch_trace_timestamp(void);
+#undef TX_TRACE_TIME_SOURCE
+#define TX_TRACE_TIME_SOURCE wch_trace_timestamp()
+#endif
+#endif
+
 #ifdef TX_THREAD_INIT
 CHAR _tx_version_id[] = "Eclipse ThreadX 6.5.2.202603b - WCH QingKe " WCH_PORT_ISA "/GNU";
 #else
