@@ -22,6 +22,19 @@ extern void _tx_timer_interrupt(void);
 #endif
 volatile uint32_t wch_ticks;
 
+#ifdef WCH_TRACE_TIMER
+#ifdef WCH_TICK_SYSTICK
+#define WCH_TRACE_COUNT WCH_SYSTICK_DEV->CNT
+#define WCH_TRACE_HZ HCLKClock
+#define WCH_TRACE_PENDING (SysTick0->ISR & WCH_SYSTICK_ISR_BIT)
+#else
+#define WCH_TRACE_COUNT WCH_TIM_DEVICE->CNT
+#define WCH_TRACE_HZ 1000000u
+#define WCH_TRACE_PENDING (WCH_TIM_DEVICE->INTFR & TIM_UIF)
+#endif
+#include "../trace_clock.h"
+#endif
+
 /** @brief 配置本核系统节拍源并开启对应中断通道。 */
 void wch_tick_init(void)
 {

@@ -369,13 +369,15 @@ def timer_header(board, hw, number, *, caps=None):
                 config.append("#define WCH_SYSTICK_SR 1")
         elif hw["bus"] == "TMR":
             timer = "TMR" if board.sdk == "CH572" else f"TMR{n}"
-            for bits, suffix in [(8, "CTRL_MOD"), (8, "INTER_EN"), (8, "INT_FLAG"), (32, "CNT_END")]:
+            for bits, suffix in [(8, "CTRL_MOD"), (8, "INTER_EN"), (8, "INT_FLAG"),
+                                 (32, "CNT_END"), (32, "COUNT")]:
                 config.append(f"#define WCH_{suffix} R{bits}_{timer}_{suffix}")
         else:
             bus = hw["bus"] + ("2" if n == 1 else "1")
-            reload = "ATRLR_TIM4" if n == 4 and board.sdk in {"L103", "V205", "X315"} else "ATRLR"
+            suffix = "_TIM4" if n == 4 and board.sdk in {"L103", "V205", "X315"} else ""
             config.extend([f'#define WCH_RCC_HEADER "{hw["header"]}_rcc.h"', f"#define WCH_TIMER TIM{n}",
-                           f"#define WCH_RELOAD WCH_TIMER->{reload}", f"#define WCH_ENABLE RCC_{bus}Periph_TIM{n}",
+                           f"#define WCH_RELOAD WCH_TIMER->ATRLR{suffix}", f"#define WCH_COUNT WCH_TIMER->CNT{suffix}",
+                           f"#define WCH_ENABLE RCC_{bus}Periph_TIM{n}",
                            f"#define WCH_CLOCK_REG RCC->{bus}PCENR"])
     config.extend(["#else", '#error "Unsupported WCH_TIM"', "#endif", ""])
     return "\n".join(config)

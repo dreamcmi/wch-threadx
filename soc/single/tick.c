@@ -86,6 +86,35 @@ static void v103_compare(uint64_t deadline)
 }
 #endif
 
+#ifdef WCH_TRACE_TIMER
+#if defined(WCH_SYSTICK_V103)
+/** @brief V103 的 SysTick 按 HCLK/8 连续计数，低 32 位自然回绕。 */
+ULONG wch_trace_timestamp(void)
+{
+    return (ULONG)v103_count();
+}
+#else
+#if defined(WCH_SYSTICK)
+#define WCH_TRACE_COUNT SysTick->CNT
+#define WCH_TRACE_HZ WCH_TIMER_HZ
+#if defined(WCH_SYSTICK_CNTFG)
+#define WCH_TRACE_PENDING (SysTick->CNTFG & (1u << 1))
+#else
+#define WCH_TRACE_PENDING (SysTick->SR & 1u)
+#endif
+#elif defined(WCH_BUS_TMR)
+#define WCH_TRACE_COUNT WCH_COUNT
+#define WCH_TRACE_HZ WCH_TIMER_HZ
+#define WCH_TRACE_PENDING (WCH_INT_FLAG & RB_TMR_IF_CYC_END)
+#else
+#define WCH_TRACE_COUNT WCH_COUNT
+#define WCH_TRACE_HZ 1000000u
+#define WCH_TRACE_PENDING (WCH_TIMER->INTFR & TIM_UIF)
+#endif
+#include "../trace_clock.h"
+#endif
+#endif
+
 /** @brief 在全局中断关闭时准备计数器，先清外设状态，再开启 PFIC 通道。 */
 void wch_tick_init(void)
 {
