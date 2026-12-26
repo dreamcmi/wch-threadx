@@ -6,9 +6,9 @@
 
 默认配置下，ThreadX 和所有应用线程都跑在 M 态（机器态）。开启混合运行后，内核、外设驱动、中断处理、串口输出和双核通信留在 M 态。业务线程可以按需切到 U 态（用户态）。开启 PMP 后，硬件才会限制 U 态的访存范围。需要等待信号量、发队列或休眠时，用户线程通过 `ecall` 进入 M 态，内核处理完再用 `mret` 返回。
 
-计数线程在 U 态调 `wch_u_semaphore_get()` 等信号量，此时信号量为空，线程阻塞。10 ms 后定时器回调释放信号量，再轮到该线程运行时，CPU 会先接着跑 M 态里那次没走完的等待调用，拿到 `TX_SUCCESS` 后，才切回 U 态执行 `ecall` 后面的下一条指令。
+实际示例用 `wch_u_sleep()` 让计数线程周期休眠。休眠结束后，CPU 先在 M 态完成 ThreadX 调用，再切回 U 态执行 `ecall` 后面的指令。下文还用一个信号量教学片段演示如何等待外部事件。
 
-整套机制建立在三个基础上：计数线程从头到尾只有一个 `TX_THREAD` 控制块，优先级、时间片和阻塞链表全部沿用 ThreadX 原有实现，没有另建代理线程；每个用户线程配两块独立的栈，用户栈放业务代码自己的局部变量，内核栈供 ThreadX 调度、系统调用和保存用户寄存器现场使用，哪怕用户栈指针损坏，异常入口也能通过 `mscratch` 找回内核栈；U 态拿不到 `&pulse`、`&messages` 这类内核对象指针，只传静态授权表的下标，由 M 态查表校验后再调用内核接口。
+整套机制建立在三个基础上：计数线程从头到尾只有一个 `TX_THREAD` 控制块，优先级、时间片和阻塞链表全部沿用 ThreadX 原有实现，没有另建代理线程；每个用户线程配两块独立的栈，用户栈放业务代码自己的局部变量，内核栈供 ThreadX 调度、系统调用和保存用户寄存器现场使用，哪怕用户栈指针损坏，异常入口也能通过 `mscratch` 找回内核栈；U 态拿不到 `&messages` 这类内核对象指针，只传静态授权表的下标，由 M 态查表校验后再调用内核接口。
 
 下文以双核 M/U 混合态示例（[examples/dual/user_mode.c](../examples/dual/user_mode.c) 与 [examples/dual/user_amp.c](../examples/dual/user_amp.c)）为例展开。目标板是 CH32H417QEU6，依赖 [CH32H417EVT-1.81](https://www.wch.cn/downloads/CH32H417EVT_ZIP.html) 和 [ThreadX v6.5.2.202603b_rel](https://github.com/eclipse-threadx/threadx/tree/v6.5.2.202603b_rel)。纯 M 态的移植过程见[基础移植说明](porting.md)。
 
@@ -19,15 +19,14 @@
 
 ## 一、先跑通计数器示例
 
-示例里只有计数线程改到了 U 态，定时器、打印线程、串口驱动和 ThreadX 内核都在 M 态。
+默认 `dual-user` 预设中，计数线程在 U 态运行，打印线程、串口驱动和 ThreadX 内核在 M 态运行。每核的 `tx_application_define()` 先通过 [example_init()](../examples/example.h) 注册线程栈错误通知，再创建队列和线程。
 
-```text
-M 态  定时器线程运行 on_timer()，每 10 ms 给 pulse 发一次信号
-                             ↓
-U 态  count_samples() 等到 pulse，把 count 加 1，发进 messages 队列
-                             ↓
-M 态  print_count() 收消息，每满 100 条（1 秒）从 PA2 串口打印一次
-```
+| 镜像 | U 态 `count_samples()` | M 态 `print_count()` |
+| --- | --- | --- |
+| `v3f`、`v5f` | 每次休眠 1000 拍，递增并发送计数 | 收到消息后打印 `count` |
+| `amp_v3f`、`amp_v5f` | 每次休眠 10 拍，递增并发送序号 | 收到消息后推进握手，每满 100 条输出 `count` 和 `peer`。等队列 1 秒超时后仍推进握手 |
+
+两种镜像都只授权 `SEND_COUNT = 0` 用于发送队列消息。默认节拍为 1 kHz。第二节的 `pulse` 信号量和定时器回调仅用于讲解另一种唤醒方式。
 
 先按[根目录说明](../README.md#先跑起来)准备好工具链和依赖。下面的构建命令都在仓库根目录的 PowerShell 中执行，不需要连接开发板。要查参数和返回码，可以直接看 [M/U 接口速查](user-mode.md)。
 
@@ -64,7 +63,7 @@ CMake 会缓存上次传入的 `-D` 选项，不同配置建议用 `-B` 放进�
 
 ### 1. 划分 M 态和 U 态的数据
 
-改写前，`count_samples()` 在 M 态直接调用 `tx_semaphore_get(&pulse, ...)` 和 `tx_queue_send(&messages, ...)`。迁到 U 态后，计数线程只需要两项权限：等 `pulse` 信号量、往 `messages` 队列发消息。它用不到串口寄存器，也不需要知道队列控制块的地址。
+本节沿用拆分前的信号量教学片段。M 态的定时器回调 `on_timer()` 每 10 ms 释放一次信号量 `pulse`。计数线程要等 `pulse`，然后往 `messages` 队列发消息，因此需要两项授权。当前可构建示例用休眠代替等待信号量，无需 `WAIT_PULSE`。
 
 | 位置 | 计数器示例中的对象 | 原因 |
 | --- | --- | --- |
@@ -75,7 +74,7 @@ CMake 会缓存上次传入的 `-D` 选项，不同配置建议用 `-B` 放进�
 
 ### 2. 把对象指针换成授权表下标
 
-当前仓库已把纯 M 示例与混合态示例拆成独立文件（双核见 [examples/dual/queue.c](../examples/dual/queue.c)、[examples/dual/user_mode.c](../examples/dual/user_mode.c) 与 [examples/dual/user_amp.c](../examples/dual/user_amp.c)，单核见 [examples/single/queue.c](../examples/single/queue.c) 与 [examples/single/user_mode.c](../examples/single/user_mode.c)），方便对照阅读。下文仍以“定时发信号量 + 队列上报”的完整改造场景为例，展示把现成纯 M 线程迁到 U 态的每一步（原来纯 M 态的代码如下）：
+可对照双核的 [queue.c](../examples/dual/queue.c) 与 [user_mode.c](../examples/dual/user_mode.c)，或单核的 [queue.c](../examples/single/queue.c) 与 [user_mode.c](../examples/single/user_mode.c)。下面这段纯 M 线程额外等待信号量。
 
 ```c
 static void count_samples(ULONG unused)
@@ -84,14 +83,14 @@ static void count_samples(ULONG unused)
     ULONG count = 0;
     for (;;)
     {
-        check(tx_semaphore_get(&pulse, TX_WAIT_FOREVER));
+        example_check(tx_semaphore_get(&pulse, TX_WAIT_FOREVER));
         ++count;
-        check(tx_queue_send(&messages, &count, TX_WAIT_FOREVER));
+        example_check(tx_queue_send(&messages, &count, TX_WAIT_FOREVER));
     }
 }
 ```
 
-改到 U 态后，需要补上授权表 `grants`、用户栈 `user_stack` 和配置结构体 `counter`。下面把 `app.c` 中的配置字段展开成了命名初始化，便于对照 [wch_user.h](../ports/threadx/qingke/i/wch_user.h) 查看；移植自己的工程时别忘了包含 `wch_user.h`。
+改到 U 态后，需要补上授权表 `grants`、用户栈 `user_stack` 和配置结构体 `counter`。下面按 [wch_user.h](../ports/threadx/qingke/i/wch_user.h) 的字段名初始化。`SEND_COUNT` 在这张两项授权表中是 1，移植时应使用各自配置里的枚举名。
 
 ```c
 /** @brief 句柄编号只在当前线程的授权表内有效。 */
@@ -132,12 +131,12 @@ static const wch_user_config counter = {
 };
 ```
 
-在 `tx_application_define()` 中，先照常创建 `pulse` 和 `messages`，再把原来创建 `producer` 的 `tx_thread_create()` 换成下面这句（`check()` 用于核对返回值是否为 `TX_SUCCESS`）：
+在 `tx_application_define()` 中先调用 `example_init()`，再创建 `pulse` 和 `messages`。把原来创建 `producer` 的 `tx_thread_create()` 换成下面的调用，M 态的 `example_check()` 会检查返回状态。
 
 ```c
-check(wch_user_thread_create(&producer, "counter", &counter,
-                             producer_stack, sizeof(producer_stack),
-                             10, 10, TX_NO_TIME_SLICE, TX_AUTO_START));
+example_check(wch_user_thread_create(&producer, "counter", &counter,
+                                     producer_stack, sizeof(producer_stack),
+                                     10, 10, TX_NO_TIME_SLICE, TX_AUTO_START));
 ```
 
 ### 3. 改完后重点核对五处
@@ -176,8 +175,8 @@ CH32H417 复位后通过执行一条 `mret` 跳进 `main()`。单步跟到这里
 启动过程分四步完成：
 
 1. [images.cmake](../cmake/dual/images.cmake) 在构建目录生成 EVT 启动汇编的副本，把初始化 `mstatus` 的 `0x6088`（原厂配置为 `MPP=0` 进 U 态且 `MPIE=1` 开中断）替换成 `0x7800`（单精度）或 `0x1800`（纯整数），让 `mret` 以 `MPP=3`（M 态）、`MPIE=0`（关中断）进入 `main()`。升级 EVT 时要重新核对这一行。
-2. [boot.c](../boards/dual/boot.c) 的 `main()` 先关中断、将 `0x804`（`INTSYSCR`）清零以关闭硬件自动压栈和嵌套，混合态下同时清零 `mscratch`（确立 M 态运行期间 `mscratch == 0` 的约定）。接着由 V3F 初始化时钟、统一分配定时器中断（默认 V3F 用 TIM6，V5F 用 TIM7），并按模式唤醒 V5F。
-3. `tx_kernel_enter()` 调用 [dispatch.c](../ports/threadx/qingke/dispatch.c) 中的 `_tx_initialize_low_level()`，建好 4 KiB 中断栈和 1 KiB 空闲栈，随后调用 `wch_user_setup()`，最后才初始化节拍定时器。走到 `tx_application_define()` 时，特权锁和 PMP 已经就位。
+2. [boot.c](../boards/dual/boot.c) 的 `main()` 先关中断、清零 `0x804`（`INTSYSCR`），关闭硬件自动压栈和嵌套。混合态下同时清零 `mscratch`。V3F 初始化时钟，按模式唤醒 V5F。默认节拍为 V3F 的 SysTick0 和 V5F 的 SysTick1，切到硬件 TIM 时由 V3F 预先分配相应中断。
+3. `tx_kernel_enter()` 调用 [dispatch.c](../ports/threadx/qingke/dispatch.c) 中的 `_tx_initialize_low_level()`，建好 4 KiB 中断栈和 1 KiB 空闲栈，随后调用 `wch_user_setup()`，最后才初始化节拍定时器。走到 `tx_application_define()` 时，特权锁和已启用的 PMP 已经就位。
 4. `wch_user_setup()`（位于 [user_memory.c](../soc/dual/user_memory.c)）设置青稞的两个专用控制位：
 
 ```c
@@ -197,7 +196,7 @@ __asm__ volatile("csrc 0xbc0, %0\ncsrw 0x804, %1" : : "r"(1u << 5), "r"(1u << 31
 | `.wch_user.text`、`.wch_user.rodata` | `.highcode` 内，位于 `_highcode_vma_end` 之前 | EVT 启动代码从 Flash 搬到 SRAM，PMP 填写运行时的 SRAM 地址 |
 | `.wch_user.bss` | `.bss (NOLOAD)` 内，位于 `_ebss` 之前 | 随普通 BSS 一起清零，显式加 `(NOLOAD)` 避免把全零用户栈写入 Flash |
 
-代码区和数据区各导出 `start`、`used`、`end` 三个符号，地址范围按左闭右开 `[start, end)` 读取。以当前编出的 V3F 用户数据区为例：
+代码区和数据区各导出 `start`、`used`、`end` 三个符号，地址范围按左闭右开 `[start, end)` 读取。以一份 V3F 用户数据区为例：
 
 ```text
 __wch_user_data_start  0x20114000  ┐
@@ -269,7 +268,7 @@ V3F 多出第 2 项是因为实板行为差异：在 V3F 上，U 态代码能正
 
 ### 3. 两块栈在内存里的布局
 
-下面的地址来自 WCH GCC 12.2 编译的 `dual-user`，在 Unicorn 仿真中跟完 V3F 单核第一轮计数。RISC-V 栈向低地址增长，标注的“栈顶”是空栈初始 `sp`，写入的数据都在它下方。
+下面的地址来自拆分前的信号量示例，用 WCH GCC 12.2 构建，在 Unicorn 仿真中跟完 V3F 单核第一轮计数。第四至第六节用这份旧镜像说明地址和寄存器的变化。当前镜像的地址请按[第八节](#1-查出自己这份-elf-的断点地址)重新查找。RISC-V 栈向低地址增长，标注的“栈顶”是空栈初始 `sp`。
 
 ```text
 M 态内核栈：producer_stack（2048 B）
@@ -306,7 +305,7 @@ U 态用户栈：user_stack（2048 B）
 
 ## 五、等一次信号量，为什么要两次 `mret`
 
-在 `count_samples()` 的 `wch_u_semaphore_get(WAIT_PULSE, TX_WAIT_FOREVER)` 处打断点，一次完整的阻塞唤醒流程如下：
+以下跟踪第二节的信号量教学片段，使用 TIM6 作为节拍源。当前 `dual-user` 示例可在 `wch_u_sleep()` 处观察相同的换栈和两次返回过程，服务号为 `a7 = 1`。
 
 ```text
   [U 态] count_samples() 装好参数 a7=4, a0=0, a1=-1，执行 ecall
@@ -402,7 +401,7 @@ U 态用户栈：user_stack（2048 B）
 
 ## 六、发队列时，为什么要多拷贝一次
 
-`count` 加一后，U 线程调用 `wch_u_queue_send(SEND_COUNT, &count, TX_WAIT_FOREVER)`。在下面两处打断点，可以看到同一条消息传入的地址不同：
+`count` 加一后，U 线程调用 `wch_u_queue_send(SEND_COUNT, &count, TX_WAIT_FOREVER)`。下面保留信号量教学片段的地址和 `SEND_COUNT = 1`，当前两个可运行示例都传 `a0 = 0`。比较两处的 `a1`，可以看到同一条消息在两块栈中的地址。
 
 | 断点 | `a0` | `a1`（消息地址） | `a2`（等待时间） |
 | --- | --- | --- | --- |
@@ -473,11 +472,11 @@ WCH_THREADX_IRQ USART2_IRQHandler, serial_rx_isr
 
 | 现象 | 故障类别 | 排查位置与系统行为 |
 | --- | --- | --- |
-| 串口输出 `counter stopped 00000000`，且 `wch_user_fault.count == 0` | 1. API 返回错误码（未触发异常） | 先看两条 `ecall` 返回后的 `a0`。示例遇错直接 `return`，经 `user_return → WCH_U_EXIT` 正常结束为 `TX_COMPLETED`。末尾 `00000000` 是 `wch_user_fault.cause`，未发生异常因此为 0 |
-| `wch_user_fault.count > 0`（串口也会输出非零 `cause`） | 2. 用户异常或用户栈越界 | 查看本核 `wch_user_fault` 的 `thread`、`cause`、`pc`、`address`、`sp`。端口只调用 `tx_thread_terminate` 将出错线程停为 `TX_TERMINATED`，其他线程继续运行 |
+| 计数线程为 `TX_COMPLETED`，且 `wch_user_fault.count == 0` | 1. 用户调用返回错误码 | 先看休眠和发送消息两条 `ecall` 返回后的 `a0`。本例遇错直接 `return`，经 `user_return → WCH_U_EXIT` 退出 |
+| `wch_user_fault.count > 0` | 2. 用户异常或用户栈越界 | 查看本核 `wch_user_fault` 的 `thread`、`cause`、`pc`、`address`、`sp`。出错线程进入 `TX_TERMINATED`，其他线程继续运行 |
 | 整核停住，`wch_fault.code != 0` | 3. M 态内核故障 | 查看 `wch_fault.{code, pc, cause, status}`，全核停机等待调试器接入 |
 
-看到 `counter stopped 00000000`，先在两条 `ecall` 返回后看 `a0`。如果是 `0x13`（`TX_CALLER_ERROR`），查句柄和授权的操作。如果是 `0x03`（`TX_PTR_ERROR`），查缓冲区的边界和对齐。这两类错误都可能让计数函数直接返回，`wch_user_fault.count` 仍是 0。
+只有 [user_amp.c](../examples/dual/user_amp.c) 会在队列等待超时后记录 `counter stopped`，末尾数值是本核最近的 `wch_user_fault.cause`。官方板只有 V3F 能输出该行。若数值为零，先检查 U 线程状态和 `ecall` 的返回值。`0x13`（`TX_CALLER_ERROR`）提示核对句柄和授权动作，`0x03`（`TX_PTR_ERROR`）提示核对缓冲区边界和对齐。参见[计数停止时的 AMP 握手](../examples/dual/README.md#计数停止时的-amp-握手)。
 
 确属第 2 类用户异常时，对照下表查 `wch_user_fault.cause`（`pc` 是触发异常的指令地址，`address` 通常是它要访问的数据地址，两者往往不同）：
 
@@ -489,37 +488,42 @@ WCH_THREADX_IRQ USART2_IRQHandler, serial_rx_isr
 | `7` | 写访问异常 | U 态写内核数据、外设寄存器，或往只读区写入 |
 | `0xFFFFFFFF` | 端口判定的用户栈异常 | 检查用户 `sp` 是否超出 `[low, high]`，或未按 16 字节对齐 |
 
-属于第 3 类 M 态内核故障时，对照 `wch_fault.code`：
+属于第 3 类 M 态故障时，先查 `wch_fault.code`。栈错误通知注册失败或其他 M 态 API 返回非预期状态时，`0x20` 对应的 `wch_fault_detail` 保存 ThreadX 返回值。
 
 - `0xE1`：中断系统栈底的 `0xA5A5A5A5` 哨兵被改写（ISR 栈溢出）。
 - `0xE2`：青稞 CSR `0xBC0` 或 `0x804` 读回校验失败。
 - `0xE3`：PMP 寄存器读回不一致。
 - `0xE4`：终止出错用户线程后意外返回。
+- `0xE6` 表明 ThreadX 检测到线程栈异常，`wch_fault_detail` 保存线程控制块地址。混合态下检查的是线程的内核栈。
 - `0xF0`：NMI、M 态 `ecall` 或不可恢复的 M 态异常，入口会先切回启动栈 `_eusrstack` 再调用 `wch_panic(0xF0)`。
 
 ## 八、自己单步跟一遍，再上板验证
 
 ### 1. 查出自己这份 ELF 的断点地址
 
-前文列出的地址只对应本次构建，换核、改编译选项或增删代码都会挪动位置。把 MounRiver Studio 3 里 WCH GCC 12 的 `bin` 目录加入当前 PowerShell 的 `PATH`，运行下面几行（最后一行两个地址替换成上一行反汇编里的 `ecall` 地址）：
+把 MounRiver Studio 3 里 WCH GCC 12 的 `bin` 目录加入当前 PowerShell 的 `PATH`。以下命令从当前 V3F 单核镜像提取 `count_samples()` 的所有 `ecall` 地址，再用 `addr2line -i` 展开内联调用。
 
 ```powershell
 $elf = "build/examples/dual-user/v3f.elf"
 riscv-wch-elf-nm -n $elf | Where-Object { $_ -match '__wch_user_|count_samples|user_stack|producer_stack|wch_ecall_' }
-riscv-wch-elf-objdump -d --disassemble=count_samples $elf
-riscv-wch-elf-addr2line -f -i -e $elf 0x2010702e 0x2010701c
+$dump = riscv-wch-elf-objdump -d --disassemble=count_samples $elf
+$dump
+$calls = $dump | ForEach-Object {
+    if ($_ -match '^\s*([\da-f]+):.*\becall\b') { '0x' + $Matches[1] }
+}
+riscv-wch-elf-addr2line -f -i -e $elf @calls
 ```
 
-`addr2line` 要带 `-i` 展开内联调用，不加 `-i` 时两次查询都会落在 `wch_u_call()` 的同一行。反汇编里会看到取信号量的 `ecall`（`0x2010702E`）地址比发队列的 `ecall`（`0x2010701C`）更大，却先执行；这是因为 GCC 优化 `while` 循环时，函数开头先 `j 0x20107022` 跳去后面做循环条件，成功后再回跳到 `0x20107016` 执行 `++count` 和发队列。按实际运行顺序，这份 ELF 依次看下面 6 处：
+编译器可能把循环条件放在函数后半段，按执行顺序设置断点。以下步骤对应当前 [user_mode.c](../examples/dual/user_mode.c)。
 
 | 顺序 | 断点位置 | 观察内容 |
 | --- | --- | --- |
-| 1 | `count_samples`（`0x20107010`） | 已在 U 态，`sp = 0x20114800`。开头减栈、存 `count`，然后跳去后面等信号量 |
-| 2 | `0x2010702E` | 取信号量 `ecall`（`a7 = 4`）。进异常入口看 `mepc`，仍指向 `0x2010702E` |
-| 3 | `wch_user_dispatch` | 已换到 M 栈且 `mscratch = 0`。核对 `ctx->sp`（`0x201147F0`）和 `ctx->frame.x[0]` 是否保留原值 |
-| 4 | `on_timer`、`0x20107032` | 第 10 拍先在定时器回调里发信号，随后回到 `0x20107032`（U 态），此时 `a0 = 0`、`sp = 0x201147F0` |
-| 5 | `0x2010701C`、`_tx_queue_send` | 循环回跳后执行发队列 `ecall`（`a7 = 6`）。对比两处 `a1`，一次在 U 栈，一次在 M 栈副本 |
-| 6 | `0x20107020` | 消息发送完成回到 U 态，确认 `a0 == 0`，再进入下一轮等待 |
+| 1 | `count_samples` | 确认已在 U 态，`sp` 位于 `user_stack` 顶部 |
+| 2 | `wch_u_sleep` 的 `ecall` | `a7 = 1`，`a0 = 1000`。AMP 镜像中为 `a0 = 10` |
+| 3 | `wch_user_dispatch` | 已换到 M 栈且 `mscratch = 0`。核对 `ctx->sp` 和 `ctx->frame.x[0]` 保存的 U 栈指针及原 PC |
+| 4 | `_tx_thread_sleep`、休眠 `ecall` 后一条指令 | 线程挂起，等待指定节拍后返回 U 态，确认 `a0 == TX_SUCCESS` |
+| 5 | `wch_u_queue_send` 的 `ecall`、`_tx_queue_send` | 用户侧 `a7 = 6`、`a0 = 0`。对照两处 `a1`，检查 U 栈地址和 M 栈副本 |
+| 6 | 发队列 `ecall` 后一条指令 | 确认 `a0 == TX_SUCCESS`，然后进入下一轮休眠 |
 
 调试 AMP 时分别加载 `amp_v3f.elf` 和 `amp_v5f.elf`。两核各有独立的 `producer`、授权表、`wch_user_fault` 和 ThreadX 内核，V3F 的句柄在 V5F 上没有对应含义。需要对照两核时先同时暂停，单核长时间停住可能触发对端 5 秒超时（`0xA1`）。要在 MRS3 中查看工程，运行 `python tools/mrs.py build/examples/dual-user`。
 
@@ -531,15 +535,14 @@ riscv-wch-elf-addr2line -f -i -e $elf 0x2010702e 0x2010701c
 python tools/flash.py build/examples/dual-user amp --flash
 ```
 
-V5F 单核使用带 V3F 引导的 `v5f_pair.bin`，`v5f_boot` 唤醒 V5F 后休眠。AMP 使用 `amp_pair.bin`，两核各跑一套计数器，只有 V3F 从串口输出。下面是 AMP 的前三行计数日志。
+V5F 单核使用带 V3F 引导的 `v5f_pair.bin`，`v5f_boot` 唤醒 V5F 后休眠。AMP 使用 `amp_pair.bin`，两核各跑一套计数器，只有 V3F 从串口输出。下面是 AMP 每满 100 条消息时的一组示意输出。
 
 ```text
-3 M/U PMP 00000001
 3 count 00000001
 3 peer 00000032
 ```
 
-收到首批 100 条消息后才会打印模式信息。之后 `count` 每秒加一，`peer` 持续增长。第一行末尾的 `1` 只说明编译时开了 `WCH_PMP`。要确认硬件能拦下越界访问，还要在实板上读回 PMP 权限，并分别验证越界读、写和取指异常。
+正常运行时 `count` 约每秒加一，`peer` 是已确认的对端序号，具体数值随两核执行进度变化。当前示例不打印 `M/U PMP` 模式行。可从 `CMakeCache.txt` 确认 `WCH_PMP` 的配置，硬件保护效果仍要在实板上读回 PMP 权限并验证越界读、写和取指异常。
 
 ## 九、换到另一颗青稞 MCU，哪些地方要重做
 

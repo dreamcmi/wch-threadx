@@ -94,7 +94,7 @@ python tools/check.py build/examples/v307-tim7
 
 ## 小内存和分区
 
-[tx_user.h](../configs/single/tx_user.h) 保留栈检查。2 KiB RAM 时只建一个应用线程，4～8 KiB 用两个线程和队列。这些配置的定时器回调在 ISR 中运行，不能阻塞。更大的目标使用独立定时器线程。RV32E 缺少上游节拍汇编需要的高寄存器，用 [C 版入口](../ports/threadx/qingke/compact_tick.h)，到期处理和时间片切换仍由上游内核完成。
+[单核示例](../examples/single/README.md)中，纯 M 态默认的 `basic` 只建一个工作线程。2 KiB RAM 的型号也能运行 `timer`，双线程的 `queue` 要求 RAM 大于 2 KiB。各档中断栈、空闲栈和软件定时器回调位置见[单核配置表](../configs/single/README.md)，选用 M/U 时注意 10～12 KiB 型号的回调改在节拍 ISR 中执行，不能阻塞。RV32E 缺少上游节拍汇编需要的高寄存器，用 [C 版入口](../ports/threadx/qingke/compact_tick.h)，到期处理和时间片切换仍由上游内核完成。
 
 内存清单给的是这个工程允许使用的范围。比如 CH32V307RCT6 先按 128 KiB Flash、32 KiB RAM 落位，兼容多种分区。CH32V407 系列跳过 RAM 开头 1 KiB。CH573 系列普通 RAM 从 `0x20003800` 开始。CH569 不把 RAMX 当成普通堆栈。CH565M 的模板和同系列链接脚本容量不同，暂取较小的 32 KiB 程序空间。调整分区前要核对实际芯片和选项字节，工具不会自动改它们。
 

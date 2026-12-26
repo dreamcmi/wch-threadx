@@ -6,10 +6,13 @@
 
 [tx_user.h](tx_user.h) 设置 1000 Hz 系统节拍，所有档位都保留 `TX_ENABLE_STACK_CHECKING`。`WCH_RAM_KB` 来自料号清单。
 
-| RAM 容量 | 中断栈 | 空闲栈 | 定时器执行位置 |
-| --- | ---: | ---: | --- |
-| 2 KiB | 384 B | 96 B | ISR，最小应用线程栈 384 B |
-| 4～8 KiB | 640 B | 128 B | ISR，最小应用线程栈 512 B |
-| 10 KiB 及以上 | 1536 B | 384 B | 独立定时器线程，栈 1280 B |
+| RAM 容量 | 中断栈 | 空闲栈 | `TX_MINIMUM_STACK` | 纯 M 态软件定时器回调 |
+| --- | ---: | ---: | ---: | --- |
+| 2 KiB | 384 B | 96 B | 384 B | 节拍 ISR |
+| 4～8 KiB | 640 B | 128 B | 512 B | 节拍 ISR |
+| 10 KiB | 1024 B | 384 B | 1024 B | 独立定时器线程，栈 1280 B |
+| 大于 10 KiB | 1536 B | 384 B | 1024 B | 独立定时器线程，栈 1280 B |
+
+在支持 M/U 的型号上，启用 `WCH_USER_MODE` 且 RAM 不超过 12 KiB 时，[单核构建配置](../../cmake/single/user-mode.cmake) 会定义 `TX_TIMER_PROCESS_IN_ISR`，省去定时器线程。此时和 2～8 KiB 的配置一样，回调使用中断栈，只能调用允许在 ISR 中使用的服务，不能等待。用户线程的两块栈另见 [M/U 与 PMP 速查](../../docs/user-mode.md)。
 
 独立启动栈在 [memory()](../../tools/single/device.py) 划分。切换 `WCH_TIM` 见[节拍选择](../../docs/single.md#定时器怎么换)。加回调、用大局部变量或接入库后，都要重新检查栈余量。
