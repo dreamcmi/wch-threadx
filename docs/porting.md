@@ -60,7 +60,7 @@ ThreadX 临界区和上下文切换要频繁读写 `mstatus`、`mepc`，退到 U
 - 默认单精度模式换成 `0x7800`（`FS=11` 开浮点，`MPP=11` 保持机器态，`MPIE=0, MIE=0` 保持关中断）。
 - 纯整数模式（`WCH_INTEGER_ONLY=ON`）换成 `0x1800`（`FS=00` 关闭浮点单元，`MPP=11` 保持机器态，同样关中断）。
 
-这样 `mret` 跳到 `main` 后，CPU 处于机器态且全局中断关闭。开启性能测量（`WCH_PROFILE=ON`）时，构建脚本还会在 `la sp, _eusrstack` 后面插一段循环，把整个启动栈填成 `0xA5A5A5A5`，方便事后扫描启动栈水位。
+这样 `mret` 跳到 `main` 后，CPU 处于机器态且全局中断关闭。
 
 ### 2. 链接脚本改造：划出双核共享区并隔离 C 库堆
 
@@ -108,7 +108,7 @@ __asm__ volatile("csrci mstatus, 8\ncsrw 0x804, zero" ::: "memory");
 ```
 
 1. 进门先关中断并清零 `0x804`（青稞 `INTSYSCR`）。原厂启动汇编往 `0x804` 写了 `0x07`（V3F）或 `0x0F`（V5F），打开了硬件自动压栈（HPE）和硬件中断嵌套（INESTEN）。RTOS 中断退出时可能会切到另一个线程，如果硬件往隐藏栈压了一半寄存器、软件又把 `sp` 换成了别的线程栈，`mret` 出栈就会错位。把 `0x804` 清零后，所有中断现场全由 `context.S` 用软件栈帧管理。
-2. 由 V3F 统一配时钟和外设中断归属。只有 V3F 镜像（`Core_V3F`）调用 `SystemInit()`（配成 V5F 400 MHz、V3F 100 MHz、HCLK 100 MHz）和 `route_timers()`。两核共用 RCC 的 HB1 外设时钟寄存器，为避免启动时并发读改写冲突，在唤醒 V5F 前由 V3F 一次性打开两核用到的 TIM 时钟，并通过 `NVIC_SetAllocateIRQ()` 将各中断号分配给 `Core_ID_V3F` 或 `Core_ID_V5F`。示例和测量模式用到的 USART2、GPIOA、AFIO 时钟也在这里一并打开。
+2. 由 V3F 统一配时钟和外设中断归属。只有 V3F 镜像（`Core_V3F`）调用 `SystemInit()`（配成 V5F 400 MHz、V3F 100 MHz、HCLK 100 MHz）和 `route_timers()`。两核共用 RCC 的 HB1 外设时钟寄存器，为避免启动时并发读改写冲突，在唤醒 V5F 前由 V3F 一次性打开两核用到的 TIM 时钟，并通过 `NVIC_SetAllocateIRQ()` 将各中断号分配给 `Core_ID_V3F` 或 `Core_ID_V5F`。QEU6 官方板示例用到的 USART2、GPIOA、AFIO 时钟也在这里一并打开。
 3. 两核各自调用 `SystemAndCoreClockUpdate()` 更新 `HCLKClock` 和 `SystemCoreClock`，供后面的 `wch_tick_init()` 计算定时器分频。示例模式下由 `WCH_CONSOLE_OWNER` 控制只有一个核初始化 USART2（PA2 发送，115200 8N1）：V3F 单核和 AMP 模式由 V3F 输出，V5F 单核模式由 V5F 输出，不抢串口。
 4. 按运行模式决定是否唤醒 V5F 并启动内核：V3F 单核（`Run_Core == 0`）直接调 `tx_kernel_enter()`；V5F 单核（`Run_Core == 1`）由 V3F 执行 `fence iorw, iorw` 并调用 `NVIC_WakeUp_V5F(Core_V5F_StartAddr)` 唤醒 `0x00010000` 上的 V5F，随后 V3F 进入 `for (;;) wfi` 休眠，V5F 走完 `main()` 进入 `tx_kernel_enter()`；双核 AMP（`Run_Core == 2`）由 V3F 先调 `amp_init()` 初始化 IPC 和 `0x2017F000` 共享区，打内存屏障后再唤醒 V5F，之后两核各自调用 `tx_kernel_enter()`。
 
@@ -212,12 +212,12 @@ RISC-V 的 `x0` 恒为 0 不用存，`x2`（`sp`）出栈时靠加帧长还原�
      │ f0 .. f31 (32 个单精度浮点寄存器)   │
 256  ├────────────────────────────────────┤  <- WCH_FCSR (fcsr)
 260  │ isr        (仅中断入口暂存 C 回调)  │  <- WCH_ISR
-264  │ vector_time(仅测量版存硬件计数值)   │  <- WCH_VECTOR_TIME
+264  │ reserved   (对齐填充)              │
 268  │ call_frame (0=完整帧, 1=快速主动帧) │  <- WCH_CALL_FRAME
 272  └────────────────────────────────────┘  <- 帧顶 (原 sp)
 ```
 
-单精度开启 `WCH_FAST_SWITCH=ON` 时，主动切换只存取 `ra`（放 `WCH_EPC`）、`mstatus`、`gp`、`tp`、`t0`、`t1`（供计时探针使用）、`s0..s11`、`fs0..fs11`、`fcsr` 和 `call_frame = 1`，跳过其余 15 个整数和 20 个浮点临时寄存器。
+单精度开启 `WCH_FAST_SWITCH=ON` 时，主动切换只存取 `ra`（放 `WCH_EPC`）、`mstatus`、`gp`、`tp`、`t0`、`t1`、`s0..s11`、`fs0..fs11`、`fcsr` 和 `call_frame = 1`，跳过其余 15 个整数和 20 个浮点临时寄存器。
 
 纯整数帧（完整帧 144 字节 / 快速主动帧 80 字节）：
 
@@ -231,10 +231,10 @@ RISC-V 的 `x0` 恒为 0 不用存，`x2`（`sp`）出栈时靠加帧长还原�
  12 │ x[2] -> mstatus         │             12 │ WCH_STATUS (mstatus)    │
  16 │ x3 (gp)                 │             16 │ gp                      │
  20 │ x4 (tp)                 │             20 │ tp                      │
- 24 │ x5 (t0) .. x31 (t6)     │             24 │ (仅 WCH_PROFILE 存 t0/t1)│
+ 24 │ x5 (t0) .. x31 (t6)     │             24 │ (保留 8 B)              │
 132 │ isr                     │             32 │ s0 .. s11 (连续密排 48B) │
-136 │ vector_time             │             80 └─────────────────────────┘
-140 │ reserved (对齐填充)      │
+136 │ reserved[0]             │             80 └─────────────────────────┘
+140 │ reserved[1]             │
 144 └─────────────────────────┘
 ```
 
@@ -244,7 +244,7 @@ RISC-V 的 `x0` 恒为 0 不用存，`x2`（`sp`）出栈时靠加帧长还原�
 
 1. 首次调度（`_tx_thread_schedule`）：`tx_kernel_enter()` 初始化完成后跳入这里。此时仍在启动栈，没有旧线程要保存。汇编先 `csrci mstatus, 8` 关中断，设 `a0 = 0`，把 `sp` 切到系统栈 `_tx_thread_system_stack_ptr` 并调用 `wch_dispatch(0)`。`select_thread(0)` 将 `_tx_thread_current_ptr` 设为 `_tx_thread_execute_ptr`，装载时间片，递增 `tx_thread_run_count` 并返回首帧指针，最后走 `.Lrestore` 执行 `mret` 启动首个线程。
 2. 主动切换（`_tx_thread_system_return`）：线程阻塞、休眠或让出时由 ThreadX 调用。汇编先 `addi sp, sp, -WCH_CALL_SIZE` 留出栈帧，再执行 `csrrci t0, mstatus, 8` 关中断并读出原 `mstatus`。将 `ra` 存入 `WCH_EPC(sp)`，把原 `t0` 里的 `MIE`（bit 3）左移 4 位变成 `MPIE`（bit 7）与 `WCH_BASE_STATUS` 拼合写入 `WCH_STATUS(sp)`，使将来 `mret` 恢复进入前的中断状态。存完寄存器并置 `call_frame = 1`（开启快速切换时）后，将 `sp` 传入 `a0`，切到系统栈调用 `wch_dispatch(previous)`，保存旧线程栈指针和剩余时间片，取出下一线程帧走 `.Lrestore` 返回。
-3. 中断进入与抢占（`WCH_THREADX_IRQ` -> `wch_irq_entry` -> `wch_irq_dispatch`）：外设中断触发后，PFIC 按向量表跳入 `WCH_THREADX_IRQ` 生成的入口：关中断、在当前栈减 `WCH_FRAME_SIZE`、保存 `t0` 并用 `t0` 传入 C 回调地址，跳至 `wch_irq_entry`。公共入口把回调地址暂存到 `WCH_ISR(sp)`，清零 `WCH_CALL_FRAME(sp)`，保存 `mstatus`、`mepc` 和全套寄存器；若 `_tx_thread_system_state == 0`（最外层中断），把 `sp` 切到 4 KiB 系统栈，调用 `wch_irq_dispatch(frame, isr)`。`wch_irq_dispatch()` 递增 `_tx_thread_system_state`，最外层且有运行线程时先将 `frame` 写回 `_tx_thread_current_ptr->tx_thread_stack_ptr` 供回调或分析钩子读取，随后调用 `isr()`。回调返回后兜底关中断，递减 `_tx_thread_system_state`，核对 `irq_stack[0] == 0xA5A5A5A5u`。若仍在中断嵌套中、`_tx_thread_preempt_disable != 0` 或 `_tx_thread_current_ptr == _tx_thread_execute_ptr`，直接返回原 `frame`；否则递增 `wch_irq_preemptions` 并调 `select_thread(frame)` 切换线程。
+3. 中断进入与抢占（`WCH_THREADX_IRQ` -> `wch_irq_entry` -> `wch_irq_dispatch`）：外设中断触发后，PFIC 按向量表跳入 `WCH_THREADX_IRQ` 生成的入口：关中断、在当前栈减 `WCH_FRAME_SIZE`、保存 `t0` 并用 `t0` 传入 C 回调地址，跳至 `wch_irq_entry`。公共入口把回调地址暂存到 `WCH_ISR(sp)`，清零 `WCH_CALL_FRAME(sp)`，保存 `mstatus`、`mepc` 和全套寄存器；若 `_tx_thread_system_state == 0`（最外层中断），把 `sp` 切到 4 KiB 系统栈，调用 `wch_irq_dispatch(frame, isr)`。`wch_irq_dispatch()` 递增 `_tx_thread_system_state`，最外层且有运行线程时先将 `frame` 写回 `_tx_thread_current_ptr->tx_thread_stack_ptr` 供回调或分析钩子读取，随后调用 `isr()`。回调返回后兜底关中断，递减 `_tx_thread_system_state`，核对 `irq_stack[0] == 0xA5A5A5A5u`。若仍在中断嵌套中、`_tx_thread_preempt_disable != 0` 或 `_tx_thread_current_ptr == _tx_thread_execute_ptr`，直接返回原 `frame`；否则调用 `select_thread(frame)` 切换线程。
 4. 空闲态：没有就绪线程时 `_tx_thread_execute_ptr` 为 `NULL`，`select_thread()` 将 `_tx_thread_current_ptr` 置空、时间片清零并返回 `idle_frame`，CPU 在 `idle_stack` 上执行 `wfi`。后续中断唤醒线程时，中断入口把 `idle()` 被打断的现场存回 `idle_frame`，出口返回被唤醒线程的栈帧。
 
 ### 线程栈的双帧叠加预算
@@ -253,7 +253,7 @@ RISC-V 的 `x0` 恒为 0 不用存，`x2`（`sp`）出栈时靠加帧长还原�
 
 ```asm
     addi sp, sp, -WCH_CALL_SIZE
-    sw t0, WCH_T0(sp)           /* 浮点模式或测量版 */
+    sw t0, WCH_T0(sp)           /* 浮点模式或关闭快速切换时 */
     csrrci t0, mstatus, 8       /* 执行完这一条才真正关中断 */
 ```
 
@@ -275,9 +275,9 @@ RISC-V 的 `x0` 恒为 0 不用存，`x2`（`sp`）出栈时靠加帧长还原�
 
 - **禁止调用原厂 SDK 延时函数**：使用 SysTick 作为 RTOS 时基时，严禁在内核启动后调用原厂 `debug.c` 里的 `Delay_Init` / `Delay_Us` / `Delay_Ms`，这些函数会改写 `SysTick0` / `SysTick1` 的控制与比较寄存器并关闭计数，导致 RTOS 节拍停振或异常；任务内延时请改用 `tx_thread_sleep()`。
 - **双核共享状态寄存器原子清除**：CH32H417 的 `SysTick0->ISR`（`0xE000F004`）由两核共享（bit 0 为 SysTick0，bit 1 为 SysTick1，均为 RW0 写 0 清零、写 1 无效）。驱动不采用存在跨核竞态的 `ISR &= ~bit`，而是由 V3F 直接写 `(1u << 1)`、V5F 直接写 `(1u << 0)`，单次写操作原子清除本核标志且绝不误清对端标志。
-- **切回硬件 TIM**：如果应用必须使用原厂 `Delay_*` 延时函数，或启用了占用 SysTick 作自由周期计数器的性能计时开关（`WCH_PROFILE` / `WCH_ECALL_TIMING`），可改 [configs/dual/wch_timers.h](../configs/dual/wch_timers.h) 或在 CMake 传 `-DWCH_V3F_TIM=6 -DWCH_V5F_TIM=7`（可选 TIM2～TIM7，两核不能重复），[timer_select.h](../soc/dual/timer_select.h) 和 CMake 会自动校验冲突并切换对应的时钟、IRQ 号和向量名。
+- **切回硬件 TIM**：如果应用必须使用原厂 `Delay_*` 延时函数，可改 [configs/dual/wch_timers.h](../configs/dual/wch_timers.h) 或在 CMake 传 `-DWCH_V3F_TIM=6 -DWCH_V5F_TIM=7`（可选 TIM2～TIM7，两核不能重复），[timer_select.h](../soc/dual/timer_select.h) 和 CMake 会自动校验冲突并切换对应的时钟、IRQ 号和向量名。
 
-SysTick 模式下，`wch_tick_init()` 检查 `HCLKClock` 能被 `TX_TIMER_TICKS_PER_SECOND`（1000）整除后设置 `CMP = HCLKClock / 1000 - 1`、`CTLR = 0x0F`（自动重装 + HCLK + 开中断 + 使能）并打开对应 SysTick 与 `Software_IRQn` 中断（优先级 `0xE0`）。切到硬件 TIM 模式时，则先分频出 1 MHz 基准（`PSC = HCLKClock / 1000000 - 1`）和 1 ms 重装值（`ATRLR = 1000 - 1`），不满足整除或位宽条件则调 `wch_panic(0x10)`。
+SysTick 模式下，`wch_tick_init()` 检查 `HCLKClock` 能被 `TX_TIMER_TICKS_PER_SECOND`（1000）整除后设置 `CMP = HCLKClock / 1000 - 1`、`CTLR = 0x0F`（自动重装 + HCLK + 开中断 + 使能）并打开对应 SysTick 中断（优先级 `0xE0`）。切到硬件 TIM 模式时，则先分频出 1 MHz 基准（`PSC = HCLKClock / 1000000 - 1`）和 1 ms 重装值（`ATRLR = 1000 - 1`），不满足整除或位宽条件则调 `wch_panic_detail(WCH_FAULT_CLOCK, HCLKClock)`。
 
 节拍中断经 [vectors.S](../soc/dual/vectors.S) 进 `wch_tick_isr()`，先清本核时基到期标志、递增不受 `tx_time_set()` 影响的硬件单调计数 `wch_ticks`（供 AMP 超时判断使用），再调上游 `_tx_timer_interrupt()` 推进系统时钟、软件定时器和时间片。开启选项 `-DWCH_COMPACT_TICK=ON` 时，不链接上游 `tx_timer_interrupt.S`，改走 `tick.c` 内联的 `advance_tick()`，省一次汇编跳转。
 
@@ -288,7 +288,7 @@ SysTick 模式下，`wch_tick_init()` 检查 `HCLKClock` 能被 `TX_TIMER_TICKS_
 下面用 `TIM2` 说明接入外设中断的四个步骤。
 
 1. 在 `third_party/CH32H417EVT-1.81/EVT/EXAM/SRC/Startup/startup_ch32h417_v3f.S`（或 `v5f.S`）的 `_vector_base` 里查准向量名，如 `TIM2_IRQHandler` 或 `USART2_IRQHandler`。
-2. 新建或编辑一个大写 `.S` 汇编文件（以便运行 C 预处理器），加入构建目标，用 [ports/threadx/qingke/wch_irq.h](../ports/threadx/qingke/wch_irq.h) 里的 `WCH_THREADX_IRQ` 宏生成强符号覆盖弱定义（注意同一个向量不能重复绑定，也不要和节拍或测试定时器冲突）：
+2. 新建或编辑一个大写 `.S` 汇编文件（以便运行 C 预处理器），加入构建目标，用 [ports/threadx/qingke/wch_irq.h](../ports/threadx/qingke/wch_irq.h) 里的 `WCH_THREADX_IRQ` 宏生成强符号覆盖弱定义（注意同一个向量不能重复绑定，也不要和节拍定时器冲突）：
 
 ```asm
 #include "wch_irq.h"
@@ -371,11 +371,10 @@ python tools/check.py build/examples/integer
 | `WCH_V5F_SINGLE_CSR_RESTORE` | `OFF` | 实验开关，V5F 临界区退出时只做单条 `csrsi`/`csrci` 恢复，默认关闭 |
 | `WCH_COMPACT_TICK` | `OFF` | 用 `tick.c` 中的合并版 `advance_tick()` 代替上游 `tx_timer_interrupt.S` |
 | `TX_NO_WFI` | `OFF` | 空闲线程不执行 `wfi`，改为开中断 `nop` 轮询 |
-| `TX_ENABLE_EXECUTION_CHANGE_NOTIFY` | `OFF` | 打开 ThreadX 执行通知钩子（`_tx_execution_*`），供分析工具统计各线程和 ISR 耗时 |
 | `WCH_V3F_TIM` / `WCH_V5F_TIM` | `auto`（默认 `systick`） | 覆盖 [wch_timers.h](../configs/dual/wch_timers.h) 的时基配置，可选 `systick`（`255`，禁止调用 SDK `Delay_*`）或 `2`～`7`（两核不可共用同一 TIM） |
 | `WCH_LIBC_HEAP_SIZE` | `4096` | 每核给 EVT `_sbrk` 预留的 C 库堆字节数，16 字节对齐，之后为 ThreadX 空闲内存 |
 
-测试和性能诊断开关（`WCH_SMOKE_TESTS`、`WCH_API_TESTS`、`WCH_PROFILE`、`WCH_UPSTREAM_TESTS` 等）需要本地测试套件。
+需要 ThreadX 执行通知时，在内核和端口统一定义 `TX_ENABLE_EXECUTION_CHANGE_NOTIFY` 宏，并在应用中提供 `_tx_execution_initialize()`、`_tx_execution_thread_enter()`、`_tx_execution_thread_exit()`、`_tx_execution_isr_enter()` 和 `_tx_execution_isr_exit()`。普通示例未提供这些回调。
 
 ## 九、调试排错与常见故障码
 
@@ -392,7 +391,7 @@ extern volatile uint32_t wch_fault_caller; /* 软件 panic 的调用点地址 (r
 extern volatile uint32_t wch_fault_detail; /* 附加诊断值（如 ThreadX status） */
 ```
 
-下表列出板级启动、端口和普通示例的统一故障码。运行测试固件时，回归断言和计时探针故障码另见本地 `tests/dual/README.md`。
+下表列出板级启动、端口和普通示例的统一故障码。
 
 | 故障码 | 宏名（`wch_fault.h`） | 来源文件 | 含义 |
 | --- | --- | --- | --- |
@@ -418,5 +417,5 @@ CH32V307、CH592、CH583 等型号已使用[单核启动和节拍配置](single.
 1. 核对指令集、寄存器数和 ABI。32 个通用寄存器的内核选 [qingke/i/](../ports/threadx/qingke/i/README.md)，CH32V003 等 RV32E 型号选 [qingke/e/](../ports/threadx/qingke/e/README.md)。两者共用 [qingke/](../ports/threadx/qingke/README.md) 下的调度和中断绑定。
 2. 核对原厂启动汇编的 `mstatus`，进入 `main` 时保持 M 态并关闭 `MPIE`/`MIE`。在支持 `INTSYSCR` 的内核上关闭硬件压栈和嵌套，V3A 不写 `0x804`。确认 `mtvec` 模式和向量名与 `WCH_THREADX_IRQ` 一致。
 3. 核对链接脚本的堆、栈和空闲内存。查看原厂 `_sbrk` 用到的符号（通常是 `_end`、`_heap_end`），按本文第二节分开 C 库堆和 `__tx_free_memory_start .. __tx_free_memory_end`，确认栈 16 字节对齐。
-4. 选一个空闲定时器配出 1 kHz 更新中断，用 `WCH_THREADX_IRQ` 绑定 `wch_tick_isr()`。确认中断源后调用上游节拍入口或 [C 版入口](../ports/threadx/qingke/compact_tick.h)。
-5. 编好后先跑 `check.py` 检查向量、ABI 和内存边界，再跑 Unicorn 仿真和 ThreadX 官方回归用例，最后上板做多轮冷启动复位和长时间运行测试。
+4. 默认用 SysTick 产生 1 kHz 节拍，也可切换到空闲的 TIM/TMR，用 `WCH_THREADX_IRQ` 绑定 `wch_tick_isr()`。确认中断源后调用上游节拍入口或 [C 版入口](../ports/threadx/qingke/compact_tick.h)。
+5. 编好后用 [check.py](../tools/check.py) 检查向量、ABI 和内存边界。上板后核对冷启动、复位、线程切换和长时间运行情况。

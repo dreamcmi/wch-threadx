@@ -24,21 +24,19 @@
 | [`examples/<分组>/`](examples/README.md) | 能直接编译运行的最小应用。用线程、定时器、信号量、队列展示实际协作，写明如何看到运行结果 |
 | [cmake/](cmake/README.md)、[manifests/](manifests/README.md) | 按板型登记系列、芯片、端口、SDK 和工具链。端口选项在 `cmake/ports/`，启动、布局和镜像登记放 `cmake/<分组>/` |
 | [tools/](tools/README.md) | 拉取依赖、校验镜像、烧录、导出 MRS3 工程。芯片专用辅助程序放 `tools/<分组>/` |
-| `tests/<分组>/`、`tests/<分组>/profile/` | 板端回归、故障注入、官方用例适配和计时探针。H417 的板端测试说明在 `tests/dual/README.md` |
-| `tests/scripts/`、`tests/cmake/` | 公共命令和上游用例构建。各系列的仿真、采样和回归组合放 `tests/scripts/targets/<分组>/`，板端专用测试配置放 `tests/cmake/<分组>/` |
 
-上表里的 `<分组>` 由清单的 `series` 指定。按芯片实际核数用 `single/` 或 `dual/`，构建、配置、板级、芯片、示例、工具和测试各层统一。H4 只跑 V3F 或 V5F 时也用 `dual/`。芯片和板型有专用实现时再放到对应分组下面，不在同一级混用料号和核数。青稞端口另按 ABI 分 `i/` 与 `e/`。
+上表里的 `<分组>` 由清单的 `series` 指定。按芯片实际核数用 `single/` 或 `dual/`，构建、配置、板级、芯片、示例和工具各层统一。H4 只跑 V3F 或 V5F 时也用 `dual/`。芯片和板型有专用实现时再放到对应分组下面，不在同一级混用料号和核数。青稞端口另按 ABI 分 `i/` 与 `e/`。
 
 预设以 `single-` 或 `dual-` 开头。已有 `h417-*` 命令保留为兼容入口，继承对应的 `dual-*` 配置。改目录时保留历史记录里的原料号、包名、镜像名和摘要。
 
-示例、功能回归、性能测量、官方用例使用独立构建目标或预设。每个运行 ThreadX 的镜像只链接一个 `tx_application_define()`。压测循环、故障注入、测试断言、打点和采集脚本都放 `tests/`，普通示例不依赖测试固件或探针。
+每个运行 ThreadX 的镜像只链接一个 `tx_application_define()`。普通示例独立构建。压测循环、故障注入、测试断言、计时探针、采集脚本和专用预设在仓库外维护。
 
 ## 文档和结果归档
 
 - 根目录 [README.md](README.md) 维护已支持的目标、快速上手和常用入口。[ROADMAP.md](ROADMAP.md) 维护计划、未完成事项和验收条件。区分计划支持、已编译、已仿真和已上板。
-- [docs/](docs/README.md) 只放长期有用的移植教程、接口说明、使用方法和排错指南。讲设计取舍时简述原因并链接对应报告。性能对比、回归记录和测试命令清单放在测试目录。
+- [docs/](docs/README.md) 只放长期有用的移植教程、接口说明、使用方法和排错指南。讲设计取舍时简述原因并链接对应报告。性能对比、回归记录和测试命令清单随外部验证资料保存。
 - 新建或调整源码目录时，补齐对应的中文 `README.md`，简要说明每个文件的用途、入口和必要配置。示例的接线、运行方法和预期输出跟着示例放。相同内容维护一份，其余地方用相对链接。
-- `tests/README.md` 是本地测试入口。芯片专用测量与复现步骤放 `tests/<分组>/measure.md`。按 `tests/results/README.md` 的约定把实测报告、优化前后对照、JSON、SVG 和可重放的原始帧放到 `tests/results/<分组>/`，更新该目录索引。
+- 芯片专用测量与复现步骤、实测报告、优化前后对照和原始帧在仓库外按芯片分组归档。
 - 临时日志留在 `build/board/`。归档时保留原始记录和当时的源码位置，另存新基线。移动文件后检查入口、相对路径、标题锚点、图片、脚本命令和数据链接，清掉失效引用。
 
 ## 代码和注释
@@ -58,17 +56,17 @@ clang-format --style=file --dry-run --Werror examples/dual/basic.c
 1. WCH 的 SDK、EVT 和手册从沁恒官网获取。使用官网发布页和官方文件地址，不用 OpenWCH 或第三方镜像代替。引用 EVT 时写完整版本，如 `CH32H417EVT-1.81`。ThreadX 使用 Eclipse ThreadX 官方发布源。
 2. 在 [manifests/versions.cmake](manifests/versions.cmake) 锁定下载地址、版本和包的 SHA-256，ThreadX 同时锁定标签与完整提交号。让依赖脚本、构建、固件版本串和归档读取或核对同一份信息。升级后重查启动汇编、链接脚本、向量名称和官方用例清单。
 3. 通过 `python tools/fetch.py` 拉取并校验依赖。`third_party/` 保留原始文件。确需适配启动、链接或插桩时，在 `build/` 生成副本并校验替换位置。原厂内容变化时明确报错，避免静默产生错误镜像。
-4. 以 CMake + Ninja 为主，兼容 MounRiver Studio 3。示例构建产物放 `build/examples/<预设>/`，测试构建产物放 `build/tests/<预设>/`。不同 ABI 和测试配置用独立构建目录，各运行模式用独立镜像。C、预处理汇编、库和链接脚本的选项要一致。
+4. 以 CMake + Ninja 为主，兼容 MounRiver Studio 3。示例构建产物放 `build/examples/<预设>/`。不同 ABI 和示例配置用独立构建目录，各运行模式用独立镜像。C、预处理汇编、库和链接脚本的选项要一致。
 5. 新系列补齐构建预设、镜像校验、烧录识别和 MRS3 导出。配置变动后重新生成工程。分别记录导出、IDE 编译和实板调试的验证情况。机器路径用环境变量或本地预设配置，`build/`、`.cache/`、`.venv/`、`third_party/` 和 `CMakeUserPresets.json` 不纳入版本库。
 
 ## 新芯片移植顺序
 
-先按[新增目标](docs/add-target.md)核对手册和 EVT，在 [targets.json](manifests/targets.json) 登记板型。参考 [H417 基础移植](docs/porting.md) 和 [M/U 移植教程](docs/user-mode-porting.md)决定哪些代码能复用。芯片地址、向量号、镜像名和测试模式留在系列实现里，公共命令从构建目录核对目标，不能遇到未知板型就套用默认板。
+先按[新增目标](docs/add-target.md)核对手册和 EVT，在 [targets.json](manifests/targets.json) 登记板型。参考 [H417 基础移植](docs/porting.md) 和 [M/U 移植教程](docs/user-mode-porting.md)决定哪些代码能复用。芯片地址、向量号、镜像名和运行模式留在系列实现里，公共命令从构建目录核对目标，不能遇到未知板型就套用默认板。
 
 1. **先核对硬件。** 确认完整料号、板型、时钟、Flash/SRAM、启动核、调试口和串口。核对通用寄存器数量、指令集、浮点能力、ABI、PFIC、CSR、向量表、硬件压栈和异常返回方式。不要照搬 H417 的寄存器值、中断号、内存地址或双核布局。
 2. **选处理器端口。** 只有上下文和异常约定兼容时才复用 [qingke](ports/threadx/qingke/README.md)。调度和中断绑定放在公共目录，栈帧和切换汇编按 ABI 放在 `i/`（32 个通用寄存器）或 `e/`（16 个通用寄存器）。每个镜像只引入一套。纯整数构建须确认应用、内核、ISR 和链接库都不使用硬件浮点，才能省略浮点现场。带 FPU 的目标也按实际编译和运行配置选帧。
 3. **先让纯 M 态启动。** 确认复位后以 M 态进入初始化，在中断栈和向量准备好前保持全局中断关闭。核对向量基址、数据搬运、BSS 清零、栈对齐和边界。启动栈、中断栈、线程栈、C 库堆、ThreadX 可用内存和核间共享区不能重叠。用链接断言、ELF 和 map 文件交叉检查。
-4. **接入节拍和中断。** 单核与双核默认使用内核 SysTick 作为 1 kHz RTOS 时基，释放全部硬件 TIM/TMR；同时允许通过配置宏和 CMake（`WCH_TIM` / `WCH_V3F_TIM` / `WCH_V5F_TIM`）切换至空闲基础 TIM/TMR。使用 SysTick 时必须在文档和选项注释中明确禁止内核启动后调用原厂 SDK 的 SysTick 延时函数（`Delay_Init` / `Delay_Us` / `Delay_Ms` 等）。校验分频、重装值、中断路由、非法编号和跨核或测试探针冲突。
+4. **接入节拍和中断。** 单核与双核默认使用内核 SysTick 作为 1 kHz RTOS 时基，释放全部硬件 TIM/TMR；同时允许通过配置宏和 CMake（`WCH_TIM` / `WCH_V3F_TIM` / `WCH_V5F_TIM`）切换至空闲基础 TIM/TMR。使用 SysTick 时必须在文档和选项注释中明确禁止内核启动后调用原厂 SDK 的 SysTick 延时函数（`Delay_Init` / `Delay_Us` / `Delay_Ms` 等）。校验分频、重装值、中断路由、非法编号和跨核或应用定时器冲突。
 5. **保持调度语义。** 先跑通首次调度、主动阻塞与恢复、空闲唤醒和中断抢占。以 ThreadX 的就绪选择、抢占保护、时间片和等待状态为准。异步中断保存该配置的完整现场，按被选中线程的目标帧恢复。C 和汇编共用帧偏移并用静态断言核对。只在调用约定允许时精简同步路径，保留完整路径作对照。
 6. **最后接可选功能。** 先验证默认配置，再分别开启优化、混合态或多核运行。用宏控制可选路径，并在配置阶段拦截不支持的组合。涉及官方行为的改动要说明差异并补回归。
 
@@ -100,22 +98,11 @@ clang-format --style=file --dry-run --Werror examples/dual/basic.c
 
 命令在仓库根目录运行。H417 使用 WCH GCC 12。单独构建时按[快速上手](README.md#先跑起来)运行 `cmake --preset dual-release`、`cmake --build --preset dual-release` 和 `python tools/check.py build/examples/dual-release`。新芯片要扩展对应的构建、校验、仿真和实板脚本，核对实际运行的镜像和用例清单。仅 H417 通过不能证明其他芯片可用。
 
-下表的命令使用本地 `tests/` 和 `CMakeUserPresets.json`。改动涉及示例对本地测试文件的依赖时，提交前再确认示例能在不含这两项的目录中独立构建和校验。
-
-| 命令 | 用途 |
-| --- | --- |
-| `python tests/scripts/verify.py` | 基础构建、镜像校验和仿真 |
-| `python tests/scripts/verify.py --user` | M/U 配置与 ECALL 抢占边界 |
-| `python tests/scripts/verify.py --upstream` | ThreadX 官方回归 |
-| `python tests/scripts/verify.py --user-upstream` | 在 M/U 与 PMP 构建里分别运行单精度和纯整数官方回归 |
-| `python tests/scripts/verify.py --matrix` | 完整离线配置矩阵，包含混合态和官方回归 |
-| `python tests/scripts/baseline.py --target ch32h417qeu6` | 对照 `tests/results/dual/baseline-20261225.json`，从空目录验证原厂版本、历史记录和 BIN 摘要 |
-
-工程分层或工具改动可能影响固件内容时，选代表镜像与已有基线做逐字节对比。基线有意变化时先说明原因，保留旧基线，另存新记录。核对已有产物时参照 `tests/README.md` 中的预设基线和官方回归记录。
+当改动影响示例或构建入口时，从空目录确认示例能独立构建和校验。工程分层或工具改动可能影响固件内容时，选代表镜像与已有基线做逐字节对比。基线有意变化时先说明原因，保留旧基线，另存新记录。
 
 ### 实板回归和结果判定
 
-- 真机操作按 `tests/README.md` 执行，性能测量另看 `tests/dual/measure.md`。`--flash` 会覆盖板上固件。H417 标准稳定性回归按 V3F、V5F、AMP 顺序，每种约 10 分钟，合计约半小时，另做多次冷启动和复位检查。专项测试按对应方案和用户指定时长执行。实测耗时和复位次数如实记录。
+- 真机操作前核对外部验证方案、目标板和镜像。`--flash` 会覆盖板上固件。H417 标准稳定性回归按 V3F、V5F、AMP 顺序，每种约 10 分钟，合计约半小时，另做多次冷启动和复位检查。专项测试按对应方案和用户指定时长执行。实测耗时和复位次数如实记录。
 - 出现死锁、异常复位、意外故障、进度停滞或结果偏差时，先保存现场，修复后重跑失败用例和关联配置。不要用放宽阈值、关闭断言或删掉失败样本来换取通过。
 - 汇报时列出目标、配置、实际执行的测试、结果和未验证项。归档时写清板型、EVT 和 ThreadX 版本、编译选项、镜像 SHA-256、采样轮次和时长。仿真不能证明真机时延和 PMP 拦截，重放历史数据不能代替新固件上板。
 - 极小容量型号经合理裁剪仍无法稳定运行时，记录裁剪选项、最小线程配置、链接报告和 Flash/RAM 缺口。能运行时补上实际栈水位。有实证的资源限制才可单列例外。缺板、工具链问题和未定位故障分别记录。

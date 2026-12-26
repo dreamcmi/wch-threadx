@@ -10,9 +10,9 @@
 | --- | --- |
 | [user_memory.c](user_memory.c) | 混合态下关闭 U 态改写中断状态的映射并锁定软件压栈设置，启用 PMP 后配置并读回本核的四个区域 |
 | [platform.h](platform.h) | 声明板级和芯片接口：`wch_ticks`（本核硬件单调节拍计数，不受 `tx_time_set` 影响）、`wch_panic`、`wch_log`、`wch_tick_init`、`amp_init`、`amp_poll` |
-| [timer_select.h](timer_select.h) | 读取 [wch_timers.h](../../configs/dual/wch_timers.h) 或 CMake 传入的时基配置（默认 `WCH_TIM_SYSTICK=255`，可选 `2`～`7`），拼出 SysTick0/SysTick1 或 `TIMx` 宏、IRQ 号和向量名，编译期拦截非法配置、两核 TIM 冲突及 `WCH_PROFILE` / `WCH_ECALL_TIMING` 与 SysTick 冲突 |
+| [timer_select.h](timer_select.h) | 读取 [wch_timers.h](../../configs/dual/wch_timers.h) 或 CMake 传入的时基配置（默认 `WCH_TIM_SYSTICK=255`，可选 `2`～`7`），拼出 SysTick0/SysTick1 或 `TIMx` 宏、IRQ 号和向量名，编译期拦截非法配置和两核 TIM 冲突 |
 | [tick.c](tick.c) | 节拍驱动。默认配置 `SysTick0`（V3F）/`SysTick1`（V5F）按 `HCLKClock` 产生 1 kHz 节拍，并对共享 `SysTick0->ISR`（RW0）执行单次原子写清标志；切到硬件 TIM 时分频为 1 MHz 基准。`wch_tick_isr()` 递增 `wch_ticks` 后调用 `_tx_timer_interrupt()`（开 `WCH_COMPACT_TICK` 时走 `advance_tick()`） |
-| [vectors.S](vectors.S) | 用 `WCH_THREADX_IRQ` 把选中的节拍定时器向量和软件中断 `SW_Handler` 分别绑到 `wch_tick_isr` 和 `wch_sw_isr` |
+| [vectors.S](vectors.S) | 用 `WCH_THREADX_IRQ` 把选中的节拍向量绑定到 `wch_tick_isr` |
 | [amp.c](amp.c) | 双核 AMP 握手演示（仅 `Run_Core == 2` 时编入）。V3F 在唤醒 V5F 前通过 `amp_init()` 初始化 IPC 通道 0/1 和 `0x2017F000` 处的 4 KiB 共享 RAM；运行后两端轮询 `amp_poll()`，用 `HSEM_ID1` 互斥保护共享计数并加 `fence iorw, iorw` 屏障，超过 5 秒无进展报 `0xA1`，数据或序号校验失败报 `0xA2` / `0xA3` |
 
 ## 常用改动提示

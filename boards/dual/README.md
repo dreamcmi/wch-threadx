@@ -23,16 +23,13 @@ python tools/flash.py build/examples/h416-release amp --plan
 ## 上电之后 `boot.c` 的执行顺序
 
 1. 关闭全局中断和硬件压栈。进门先执行 `csrci mstatus, 8` 和 `csrw 0x804, zero`，关掉原厂启动代码开启的青稞硬件自动压栈和中断嵌套，改由 ThreadX 端口的软件栈帧接管。
-2. V3F 完成全局硬件初始化。只有 V3F 镜像执行 `SystemInit()`（配成 V5F 400 MHz、V3F 100 MHz、HCLK 100 MHz）和 `route_timers()`（一次性打开两核所需的 TIM 时钟，并用 `NVIC_SetAllocateIRQ()` 分配定时器中断归属，避免双核同时改写 RCC）。示例和测量模式使用的 GPIOA、AFIO、USART2 时钟也在这一步打开。
-3. 两核各自调 `SystemAndCoreClockUpdate()` 更新 `HCLKClock`。示例模式下通过宏 `WCH_CONSOLE_OWNER` 决定串口归属并初始化 USART2（PA2 复用 AF7 发送，115200 8N1；PA3 留给应用或性能测量接收）：V3F 单核和 AMP 模式由 V3F 输出，AMP 下 V5F 的 `wch_log()` 为空操作；V5F 单核模式由 V5F 输出。
+2. V3F 完成全局硬件初始化。只有 V3F 镜像执行 `SystemInit()`（配成 V5F 400 MHz、V3F 100 MHz、HCLK 100 MHz）和 `route_timers()`（一次性打开两核所需的 TIM 时钟，并用 `NVIC_SetAllocateIRQ()` 分配定时器中断归属，避免双核同时改写 RCC）。QEU6 官方板在这一步同时打开 GPIOA、AFIO 和 USART2 时钟。
+3. 两核各自调 `SystemAndCoreClockUpdate()` 更新 `HCLKClock`。QEU6 官方板通过 `WCH_CONSOLE_OWNER` 决定哪个核初始化 USART2 并在 PA2（AF7）发送，PA3 留给应用。V3F 单核和 AMP 模式由 V3F 输出，AMP 下 V5F 的 `wch_log()` 为空操作。V5F 单核模式由 V5F 输出。
 4. 按运行模式唤醒 V5F 并启动内核：V3F 单核（`Run_Core == 0`）直接调 `tx_kernel_enter()`；V5F 单核（`Run_Core == 1`）由 V3F 打 `fence iorw, iorw` 屏障后调 `NVIC_WakeUp_V5F(0x00010000)` 唤醒 V5F，随后 V3F 留在 `wfi` 循环中，V5F 启动后进入 `tx_kernel_enter()`；AMP 双核（`Run_Core == 2`）由 V3F 先调 `amp_init()` 初始化共享 RAM（`0x2017F000`）和 IPC，打屏障后唤醒 V5F，两核再各自调 `tx_kernel_enter()`。
 
 ## 串口接线
 
-接 WCH-Link 或 USB 转串口模块时：
-
-- `dual-debug`、`dual-release` 和 `dual-user` 都用 PA2 接适配器 RX，共地，115200 8N1。
-- 使用本地计时固件做双向应答测试时，再把 PA3 接到适配器 TX。
+使用 `dual-debug`、`dual-release` 或 `dual-user` 时，将 PA2 接到 WCH-Link 或 USB 转串口模块的 RX 引脚，两端共地，串口配置为 115200 8N1。
 
 ## 故障现场（`wch_fault`）
 

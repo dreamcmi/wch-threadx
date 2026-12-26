@@ -11,7 +11,7 @@
 | [device.py](device.py) | 根据料号选择 ABI、启动文件、内存分区和可用定时器 |
 | [prepare.py](prepare.py) | 核对官方 ZIP、原厂输入和替换位置，在构建目录内生成单核启动与时钟代码、链接脚本、宏和 CMake 输入 |
 | [layout.py](layout.py) | 登记 `single` 镜像、内核、模式和 BIN 名 |
-| [image.py](image.py) | 核对 ELF 与 BIN、复位、向量、加载范围、栈、ABI、型号和节拍，区分具体示例与回归固件 |
+| [image.py](image.py) | 核对 ELF 与 BIN、复位、向量、加载范围、栈、ABI、型号和节拍，确认镜像与所选示例一致 |
 | [mrs.py](mrs.py) | 从实际编译命令还原源文件、宏、头文件、链接脚本和器件信息，导出 MRS3 工程 |
 | [flash.py](flash.py) | 按原厂 ID 规则识别目标，独立读回并逐字节比对，全部通过后再复位运行 |
 

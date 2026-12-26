@@ -14,7 +14,7 @@ V3F 和 V5F 两个调度器共用这两个头文件，但编出来的镜像各�
   - `WCH_V3F_TIM = WCH_TIM_SYSTICK`（255，使用 V3F 的 `SysTick0`）
   - `WCH_V5F_TIM = WCH_TIM_SYSTICK`（255，使用 V5F 的 `SysTick1`）
   - 默认使用各核自带的 SysTick，释放全部硬件 TIM 给应用外设。
-  - **注意**：使用 SysTick 作为 RTOS 时基时，内核启动后严禁调用原厂 SDK 的 `Delay_Init` / `Delay_Us` / `Delay_Ms`（会改写 SysTick 寄存器导致 RTOS 节拍停振或异常），任务内延时请使用 `tx_thread_sleep()`。性能计时预设（`WCH_PROFILE` / `WCH_ECALL_TIMING`）会占用 SysTick 计数，需改用硬件 TIM（如 TIM6 / TIM7）。
+  - **注意**：使用 SysTick 作为 RTOS 时基时，内核启动后严禁调用原厂 SDK 的 `Delay_Init` / `Delay_Us` / `Delay_Ms`（会改写 SysTick 寄存器导致 RTOS 节拍停振或异常），任务内延时请使用 `tx_thread_sleep()`。
 
 ## 怎么临时换节拍定时器
 

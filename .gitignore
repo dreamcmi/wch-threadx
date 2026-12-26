@@ -5,6 +5,7 @@
 /.venv/
 /third_party/
 /build/
+/tests/
 /CMakeUserPresets.json
 __pycache__/
 *.pyc

@@ -445,7 +445,7 @@ static UINT queue_call(TX_QUEUE *queue, UINT service, ULONG *buffer, ULONG wait)
 1. 在 [wch_user.h](../ports/threadx/qingke/i/wch_user.h) 的 `wch_user_service` 末尾追加服务号，写好内联封装并定下 `a0..a4` 参数顺序（`wch_u_flags_get` 用 `a0` 传句柄、`a1` 传掩码、`a2` 传选项、`a3` 传输出地址 `actual`、`a4` 传等待节拍）。
 2. 若涉及内核对象，在 [user.c](../ports/threadx/qingke/i/user.c) 的 `valid_grants()` 中补上控制块大小检查，再给需要的线程配置授权项（像 `WCH_U_TIME_GET` 这样的无对象服务不需要授权项）。
 3. 在 `service_call()` 中校验权限与缓冲区，用 M 态临时变量中转并调用官方 API，逐一核对每种返回值下输出参数的语义。`tx_event_flags_get()` 在 `TX_SUCCESS`、`TX_NO_EVENTS`、`TX_WAIT_ABORTED`、`TX_DELETED` 四种返回值下都会写回 `actual`，不能照搬队列接收只在 `TX_SUCCESS` 拷贝的做法。
-4. 用同一组输入对照运行 M 态原 API 和 U 态封装，比较返回码、输出数据和唤醒顺序，再补测错误句柄、越界地址、超时和等待中止。新服务的回归放进本地 `tests/dual/`，不改动计数示例。
+4. 用同一组输入对照运行 M 态原 API 和 U 态封装，比较返回码、输出数据和唤醒顺序，再补测错误句柄、越界地址、超时和等待中止。
 
 ## 七、外设中断怎么接，线程不动了怎么查
 
@@ -453,7 +453,7 @@ static UINT queue_call(TX_QUEUE *queue, UINT service, ULONG *buffer, ULONG wait)
 
 只要某个外设中断有可能在 U 线程运行时触发，即便中断里只收一个字节、完全不调 ThreadX，也必须经过统一的换栈入口。否则进入中断时 `sp` 仍指着用户栈、`gp` 也可能被用户代码改过，普通 C 中断函数一压栈就会踩坏用户栈。
 
-H417 启动时配置 `mtvec = _vector_base | 3` 使用地址向量表。先确认启动文件里的弱符号已被端口覆盖，特别是 3 号 `HardFault_Handler`、8 号 `Ecall_U_Mode_Handler` 和 9 号 `Break_Point_Handler`。节拍与软件中断绑定在 [soc/dual/vectors.S](../soc/dual/vectors.S) 中。要加 USART2 接收中断时，在同一个大写 `.S` 汇编文件里加一行即可：
+H417 启动时配置 `mtvec = _vector_base | 3` 使用地址向量表。先确认启动文件里的弱符号已被端口覆盖，特别是 3 号 `HardFault_Handler`、8 号 `Ecall_U_Mode_Handler` 和 9 号 `Break_Point_Handler`。节拍中断绑定在 [soc/dual/vectors.S](../soc/dual/vectors.S) 中。要加 USART2 接收中断时，在同一个大写 `.S` 汇编文件里加一行即可：
 
 ```asm
 /* @brief USART2 先经过统一的换栈入口，再调用普通 C 回调 serial_rx_isr。 */
@@ -554,4 +554,4 @@ V5F 单核使用带 V3F 引导的 `v5f_pair.bin`，`v5f_boot` 唤醒 V5F 后休�
 2. 写一个只调用一次 `wch_u_time_get()` 就返回的 U 态入口，在入口和返回处各设断点，确认线程最终进入 `TX_COMPLETED`，先打通“进 U → 进 M → 回 U → 回 ThreadX 外壳”整条路径。
 3. 让 U 线程等待初值为 0 的信号量，确认真正挂起过，再测高优先级线程的抢占。
 4. 打开 PMP 跑越界读写与取指用例，确认只终止出错线程，其他线程照常运行。
-5. 最后打开 `WCH_FAST_ECALL=ON`，复跑前面全部测试。
+5. 最后打开 `WCH_FAST_ECALL=ON`，再核对阻塞、唤醒和异常返回。
