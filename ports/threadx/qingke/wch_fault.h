@@ -18,16 +18,12 @@
 #define WCH_FAULT_AMP_HEADER 0xA2
 #define WCH_FAULT_AMP_SEQ 0xA3
 
-/** @name 测试套件断言故障码 (0xB0..0xCF) */
-#define WCH_FAULT_TEST_ASSERT 0xB0
-
 /** @name 内核、端口、特权级与硬件异常故障码 (0xE0..0xFF) */
 #define WCH_FAULT_KERNEL_EXIT 0xE0
 #define WCH_FAULT_IRQ_STACK 0xE1
 #define WCH_FAULT_USER_CSR 0xE2
 #define WCH_FAULT_PMP 0xE3
 #define WCH_FAULT_USER_TERM 0xE4
-#define WCH_FAULT_USER_TEST 0xE5
 #define WCH_FAULT_THREAD_STACK 0xE6 /**< ThreadX 线程栈检查失败，附加值为 TX_THREAD 地址。 */
 #define WCH_FAULT_HARDFAULT_M 0xEF
 #define WCH_FAULT_HARDFAULT 0xF0

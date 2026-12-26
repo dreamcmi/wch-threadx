@@ -25,7 +25,6 @@
 #define WCH_CALL_S0 24
 #define WCH_SAVED_S_COUNT 2
 #define WCH_ISR 68
-#define WCH_VECTOR_TIME 72
 #define WCH_FRAME_SIZE 80
 #ifdef WCH_FAST_SWITCH
 #define WCH_CALL_SIZE 32
@@ -41,8 +40,7 @@ typedef struct wch_frame
     uint32_t call_frame;
     uint32_t x[16]; /**< x0 放 mepc，x2 放 mstatus。线程恢复时用帧地址还原 sp。 */
     uint32_t isr;
-    uint32_t vector_time;
-    uint32_t reserved;
+    uint32_t reserved[2]; /**< 使完整帧对齐到 16 字节。 */
 } wch_frame;
 #endif
 #endif

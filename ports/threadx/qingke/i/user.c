@@ -13,20 +13,19 @@ extern UCHAR __wch_user_code_start[], __wch_user_code_used[];
 extern UCHAR __wch_user_data_start[], __wch_user_data_used[], __wch_user_data_end[];
 extern void wch_user_run(ULONG config);
 
-/** @brief 仅在用户线程的内核栈上保留，汇编在切换栈时读写最后四个字。 */
+/** @brief 仅在用户线程的内核栈上保留，汇编换栈时使用用户 sp 和栈边界。 */
 typedef struct
 {
     wch_frame frame;
     uint32_t sp;
     uint32_t low;
     uint32_t high;
-    uint32_t reserved;
+    uint32_t reserved; /**< 使上下文长度为 16 字节的整数倍。 */
 } user_context;
 
 _Static_assert(offsetof(user_context, sp) == WCH_FRAME_SIZE, "user sp");
 _Static_assert(offsetof(user_context, low) == WCH_FRAME_SIZE + 4, "user stack low");
 _Static_assert(offsetof(user_context, high) == WCH_FRAME_SIZE + 8, "user stack high");
-_Static_assert(offsetof(user_context, reserved) == WCH_FRAME_SIZE + 12, "reserved slot");
 _Static_assert(sizeof(user_context) == WCH_FRAME_SIZE + 16, "machine frame");
 _Static_assert(sizeof(ULONG) == sizeof(uintptr_t), "RV32 syscall ABI");
 

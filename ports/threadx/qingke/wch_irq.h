@@ -26,10 +26,9 @@
 /* clang-format on */
 #endif
 
-/** @brief 覆盖启动表的弱向量，先保护 t0，再用它传递回调地址。
- *  @details 测量时可传入计数器绝对地址或采样符号，二者均读取低 16 位。 */
+/** @brief 覆盖启动表的弱向量，先保护 t0，再用它传递回调地址。 */
 /* clang-format off */
-.macro WCH_THREADX_IRQ vector, callback, counter=0, sample
+.macro WCH_THREADX_IRQ vector, callback
     .pushsection .text.\vector,"ax",@progbits
     .align 2
     .global \vector
@@ -40,17 +39,6 @@
     /* 用户可能改过 gp，向量在恢复内核 gp 之前只能用 PC 相对寻址。 */
     .option push
     .option norelax
-#endif
-#ifdef WCH_PROFILE
-    .ifnb \sample
-    la t0, \sample
-    lhu t0, 0(t0)
-    sw t0, WCH_VECTOR_TIME(sp)
-    .elseif \counter
-    li t0, \counter
-    lhu t0, 0(t0)
-    sw t0, WCH_VECTOR_TIME(sp)
-    .endif
 #endif
     la t0, \callback
 #ifdef WCH_USER_MODE

@@ -9,10 +9,6 @@
 #include "tx_timer.h"
 #include "frame.h"
 #include "wch_fault.h"
-#ifdef WCH_PROFILE
-#include "profile.h"
-#include "api_test.h"
-#endif
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -27,7 +23,6 @@ _Static_assert(offsetof(wch_frame, fcsr) == WCH_FCSR, "fcsr offset");
 _Static_assert(offsetof(wch_frame, f) == WCH_FP, "f0 offset");
 #endif
 _Static_assert(offsetof(wch_frame, isr) == WCH_ISR, "isr offset");
-_Static_assert(offsetof(wch_frame, vector_time) == WCH_VECTOR_TIME, "counter offset");
 _Static_assert(offsetof(wch_frame, call_frame) == WCH_CALL_FRAME, "frame type offset");
 _Static_assert(offsetof(wch_frame, x[0]) == WCH_EPC, "mepc offset");
 _Static_assert(offsetof(wch_frame, x[5]) == WCH_T0, "t0 offset");
@@ -44,8 +39,6 @@ _Static_assert(WCH_IDLE_STACK_BYTES >= WCH_FRAME_SIZE + 16, "idle stack too smal
 static _Alignas(16) uint32_t irq_stack[WCH_IRQ_STACK_BYTES / 4];
 static _Alignas(16) uint32_t idle_stack[WCH_IDLE_STACK_BYTES / 4];
 static wch_frame *idle_frame;
-/** @brief 中断返回时确实更换了当前线程的次数，排除空闲唤醒。 */
-volatile uint32_t wch_irq_preemptions;
 extern void wch_tick_init(void);
 #ifdef WCH_USER_MODE
 extern void wch_user_setup(void);
@@ -100,9 +93,6 @@ void _tx_initialize_low_level(void)
     memset(irq_stack, 0xA5, sizeof(irq_stack));
     _tx_thread_system_stack_ptr = irq_stack + WCH_IRQ_STACK_BYTES / 4;
     _tx_initialize_unused_memory = __tx_free_memory_start;
-#ifdef WCH_PROFILE
-    memset(idle_stack, 0xA5, sizeof(idle_stack));
-#endif
     idle_frame = initial_frame((uintptr_t)(idle_stack + WCH_IDLE_STACK_BYTES / 4), idle);
 #ifdef WCH_USER_MODE
     wch_user_setup();
@@ -136,7 +126,7 @@ static wch_frame *select_thread(wch_frame *previous)
     return next->tx_thread_stack_ptr;
 }
 
-/** @brief 首次调度及主动交出处理器。中断抢占由 ISR 退出通知负责计时。 */
+/** @brief 首次调度及主动交出处理器。中断抢占由 ISR 退出路径发送执行通知。 */
 wch_frame *wch_dispatch(wch_frame *previous)
 {
 #ifdef WCH_EXECUTION_NOTIFY
@@ -156,20 +146,6 @@ wch_frame *wch_irq_dispatch(wch_frame *frame, void (*isr)(void))
     _tx_execution_isr_enter();
 #endif
     isr();
-#ifdef WCH_PROFILE
-    ++perf_epoch;
-    if (isr == api_timer_isr)
-    {
-        perf_vector = frame->vector_time;
-#ifdef WCH_PROFILE_PC
-        perf_interrupted_pc = frame->x[0];
-#ifdef WCH_PROFILE_TAIL
-        if (frame->vector_time > 200u)
-            api_trace_tail(frame->vector_time, frame->x[0], frame->x[1], frame->x[8]);
-#endif
-#endif
-    }
-#endif
     __asm__ volatile("csrci mstatus, 8" ::: "memory");
 #ifdef WCH_EXECUTION_NOTIFY
     _tx_execution_isr_exit();
@@ -182,7 +158,5 @@ wch_frame *wch_irq_dispatch(wch_frame *frame, void (*isr)(void))
     if (_tx_thread_system_state || _tx_thread_preempt_disable ||
         _tx_thread_current_ptr == _tx_thread_execute_ptr)
         return frame;
-    if (_tx_thread_current_ptr)
-        ++wch_irq_preemptions;
     return select_thread(frame);
 }

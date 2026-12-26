@@ -9,9 +9,6 @@
 #include "wch_fault.h"
 #ifdef WCH_USER_MODE
 #include "wch_irq.h"
-#ifdef WCH_ECALL_TIMING
-#include "ecall_timing.h"
-#endif
     /* 受保护的线程栈从低地址到高地址依次为 U 帧、扩展槽和 M 入口帧。 */
 #define WCH_M_FRAME (WCH_FRAME_SIZE + 16)
     .macro trusted_registers
@@ -57,16 +54,13 @@
 
 #ifdef WCH_FAST_SWITCH
     /** @brief 主动切换跨越普通 C 调用边界，ra 从 mepc 副本恢复。
-     *  整数模式保留 gp、tp 和 s0..s11，仅测量包装额外需要 t0、t1。
+     *  整数模式保留 gp、tp 和 s0..s11。
      *  单精度模式沿用原帧布局，额外保留 fs0..fs11 和 fcsr。
      */
     .macro call_registers integer, floating
 #ifndef __riscv_flen
     \integer gp, WCH_INT_BASE+12(sp)
     \integer tp, WCH_INT_BASE+16(sp)
-#ifdef WCH_PROFILE
-    \integer t1, WCH_INT_BASE+24(sp)
-#endif
     \integer s0, WCH_CALL_S0(sp)
     \integer s1, WCH_CALL_S0+4(sp)
     .irp n,18,19,20,21,22,23,24,25,26,27
@@ -91,15 +85,10 @@ _tx_thread_schedule:
     j .Ldispatch
 
     /** @brief 主动阻塞或让出。用调用者 ra 和进入前的 MIE 构造 mret 帧。 */
-#ifdef WCH_PROFILE
-    .global wch_raw_return
-wch_raw_return:
-#else
     .global _tx_thread_system_return
 _tx_thread_system_return:
-#endif
     addi sp, sp, -WCH_CALL_SIZE
-#if defined(__riscv_flen) || !defined(WCH_FAST_SWITCH) || defined(WCH_PROFILE)
+#if defined(__riscv_flen) || !defined(WCH_FAST_SWITCH)
     sw t0, WCH_T0(sp)
 #endif
     csrrci t0, mstatus, 8
@@ -212,13 +201,11 @@ wch_context_mret:
     lw t0, WCH_STATUS(sp)
     csrw mstatus, t0
     lw ra, WCH_EPC(sp)
-#if defined(__riscv_flen) || defined(WCH_PROFILE)
-    lw t0, WCH_T0(sp)
-#endif
 #ifndef __riscv_flen
     addi sp, sp, WCH_CALL_SIZE
     j wch_context_mret
 #else
+    lw t0, WCH_T0(sp)
     j .Lpop
 #endif
 #endif
@@ -252,9 +239,6 @@ wch_user_run:
     .irp n,1,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
     lw x\n, WCH_INT_BASE+4*\n(sp)
     .endr
-#ifdef WCH_ECALL_TIMING
-    ecall_finish
-#endif
     lw sp, WCH_FRAME_SIZE(sp)
     mret
 
@@ -267,9 +251,6 @@ Ecall_U_Mode_Handler:
 HardFault_Handler:
 Break_Point_Handler:
     wch_push_frame .Lmachine_fault
-#ifdef WCH_ECALL_TIMING
-    ecall_stamp WCH_VECTOR_TIME
-#endif
     csrr t0, mstatus
     sw t0, WCH_STATUS(sp)
     srli t0, t0, 11
@@ -299,16 +280,10 @@ Break_Point_Handler:
     csrw mepc, t0
     li t0, WCH_INITIAL_STATUS
     csrw mstatus, t0
-#ifdef WCH_ECALL_TIMING
-    ecall_stamp WCH_ISR
-#endif
     mret
 .Lservice_thread:
     call wch_user_dispatch
     csrci mstatus, 8
-#ifdef WCH_ECALL_TIMING
-    ecall_stamp WCH_FRAME_SIZE+12
-#endif
     beqz a0, .Lcontinue_user
     addi sp, sp, WCH_M_FRAME
 .Lcontinue_user:
@@ -335,9 +310,6 @@ Break_Point_Handler:
     csrw mepc, t0
     li t0, WCH_INITIAL_STATUS
     csrw mstatus, t0
-#ifdef WCH_ECALL_TIMING
-    ecall_stamp WCH_ISR
-#endif
     mret
 
     .global wch_ecall_save
@@ -358,9 +330,6 @@ wch_ecall_restore:
     .global wch_ecall_commit
 wch_ecall_commit:
     csrci mstatus, 8
-#ifdef WCH_ECALL_TIMING
-    ecall_stamp WCH_FRAME_SIZE+12
-#endif
     lw t0, WCH_EPC(sp)
     csrw mepc, t0
 #ifdef __riscv_flen
@@ -374,9 +343,6 @@ wch_ecall_commit:
     lw gp, WCH_INT_BASE+12(sp)
     lw tp, WCH_INT_BASE+16(sp)
     lw t0, WCH_T0(sp)
-#ifdef WCH_ECALL_TIMING
-    ecall_finish
-#endif
     lw sp, WCH_FRAME_SIZE(sp)
     mret
 .Lecall_exit:

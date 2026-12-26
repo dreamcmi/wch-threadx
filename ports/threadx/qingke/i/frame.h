@@ -23,7 +23,6 @@
 #define WCH_CALL_S0 32
 #define WCH_SAVED_S_COUNT 12
 #define WCH_ISR 132
-#define WCH_VECTOR_TIME 136
 #define WCH_FRAME_SIZE 144
 #define WCH_BASE_STATUS 0x1800
 #elif defined(__riscv_float_abi_single) && defined(__riscv_flen) && (__riscv_flen == 32)
@@ -32,7 +31,6 @@
 #define WCH_FP 128
 #define WCH_FCSR 256
 #define WCH_ISR 260
-#define WCH_VECTOR_TIME 264
 #define WCH_CALL_FRAME 268
 #define WCH_FRAME_SIZE 272
 #define WCH_BASE_STATUS 0x7800
@@ -61,11 +59,11 @@ typedef struct wch_frame
     uint32_t f[32]; /**< 单精度寄存器的位模式。 */
     uint32_t fcsr;
 #endif
-    uint32_t isr;         /**< 中断入口临时保存普通 C 回调，恢复时不使用。 */
-    uint32_t vector_time; /**< 测量版的定时器入口计数。 */
+    uint32_t isr; /**< 中断入口临时保存普通 C 回调，恢复时不使用。 */
 #ifndef __riscv_flen
-    uint32_t reserved; /**< 使完整帧对齐到 16 字节。 */
+    uint32_t reserved[2]; /**< 使完整帧对齐到 16 字节。 */
 #else
+    uint32_t reserved;   /**< 保持 call_frame 在完整帧的最后一个字。 */
     uint32_t call_frame; /**< 仅主动切换的 ABI 帧置一。首次启动、空闲和异步中断均为零。 */
 #endif
 } wch_frame;
