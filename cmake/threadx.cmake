@@ -6,6 +6,62 @@ file(GLOB kernel_sources CONFIGURE_DEPENDS "${TX}/common/src/*.c")
 add_library(threadx STATIC ${kernel_sources} ${WCH_KERNEL_EXTRA})
 target_link_libraries(threadx PUBLIC abi)
 
+option(WCH_TRACE "在各运行核的 RAM 中记录 TraceX 事件" OFF)
+set(WCH_TRACE_BYTES "8192" CACHE STRING "每核 TraceX 缓冲区总字节数，含头部和对象表")
+set(WCH_TRACE_OBJECTS "16" CACHE STRING "每核 TraceX 对象表项数，包含系统定时器线程")
+set(WCH_TRACE_CLOCK "timer" CACHE STRING "TraceX 时间戳：timer 使用节拍计数器，sequence 使用事件序号")
+set_property(CACHE WCH_TRACE_CLOCK PROPERTY STRINGS timer sequence)
+if(WCH_TRACE)
+    if(WCH_SERIES STREQUAL "single")
+        math(EXPR trace_ram "${WCH_RAM_KB} * 1024")
+    else()
+        # H4 同时生成两核应用，按较小的 V5F 数据区初筛，实际余量由链接脚本检查。
+        math(EXPR trace_ram "256 * 1024 - 512 - 256")
+    endif()
+    if(NOT WCH_TRACE_BYTES MATCHES "^[1-9][0-9]*$" OR WCH_TRACE_BYTES GREATER_EQUAL trace_ram)
+        message(FATAL_ERROR "WCH_TRACE_BYTES 须为小于 ${trace_ram} 字节的正整数，另需预留内核和应用空间")
+    endif()
+    if(NOT WCH_TRACE_OBJECTS MATCHES "^[1-9][0-9]*$" OR WCH_TRACE_OBJECTS GREATER WCH_TRACE_BYTES)
+        message(FATAL_ERROR "WCH_TRACE_OBJECTS 须为可放入缓冲区的正整数")
+    endif()
+    # RV32 默认头部和对象项各 48 字节，启动即写入两条 32 字节的 RUNNING 事件。
+    math(EXPR trace_minimum "48 + 48 * ${WCH_TRACE_OBJECTS} + 64")
+    math(EXPR trace_remainder "${WCH_TRACE_BYTES} % 4")
+    if(WCH_TRACE_BYTES LESS trace_minimum OR trace_remainder)
+        message(FATAL_ERROR "WCH_TRACE_BYTES 须为 4 的倍数且至少为 ${trace_minimum} 字节")
+    endif()
+    # 每核包括系统定时器线程。basic 和 amp 各建一个应用对象，其他内置示例各建三个。
+    if(WCH_USER_MODE OR WCH_EXAMPLE MATCHES "^(timer|queue)$")
+        set(trace_needed 4)
+    else()
+        set(trace_needed 2)
+    endif()
+    # configs/single/tx_user.h 和 single_user_configure_abi 将小容量目标的定时器移入 ISR。
+    if(WCH_SERIES STREQUAL "single" AND
+       (WCH_RAM_KB LESS_EQUAL 8 OR (WCH_USER_MODE AND WCH_RAM_KB LESS_EQUAL 12)))
+        math(EXPR trace_needed "${trace_needed} - 1")
+    endif()
+    if(WCH_TRACE_OBJECTS LESS trace_needed)
+        message(WARNING "WCH_TRACE_OBJECTS=${WCH_TRACE_OBJECTS}，本示例默认每核至少需要 ${trace_needed} 项。"
+            "表满后仍记录事件，但新增对象会缺少名称。自定义应用请按实际对象数调整。")
+    endif()
+
+    set(trace_definitions TX_ENABLE_EVENT_TRACE WCH_TRACE_BYTES=${WCH_TRACE_BYTES}
+        WCH_TRACE_OBJECTS=${WCH_TRACE_OBJECTS})
+    if(WCH_TRACE_CLOCK STREQUAL "timer")
+        list(APPEND trace_definitions WCH_TRACE_TIMER)
+    elseif(NOT WCH_TRACE_CLOCK STREQUAL "sequence")
+        message(FATAL_ERROR "WCH_TRACE_CLOCK 仅支持 timer 或 sequence")
+    endif()
+    if(WCH_SERIES STREQUAL "single")
+        target_compile_definitions(abi INTERFACE ${trace_definitions})
+    else()
+        # 只向运行 ThreadX 的镜像传播宏，V3F 引导程序不参与。
+        target_compile_definitions(threadx PUBLIC ${trace_definitions})
+        target_compile_definitions(${WCH_PORT} PRIVATE ${trace_definitions})
+    endif()
+endif()
+
 # @brief 登记镜像，设置固件身份并为运行 ThreadX 的目标链接端口及内核。
 # @param name CMake 可执行目标名
 # @param kernel 静态库名，引导程序传空字符串

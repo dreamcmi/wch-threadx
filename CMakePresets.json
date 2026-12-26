@@ -32,6 +32,11 @@
       "cacheVariables": { "WCH_USER_MODE": "ON", "WCH_PMP": "ON" }
     },
     {
+      "name": "single-trace",
+      "inherits": "single-release",
+      "cacheVariables": { "WCH_TARGET": "ch32v307vct6", "WCH_EXAMPLE": "queue", "WCH_TRACE": "ON" }
+    },
+    {
       "name": "dual-debug",
       "inherits": "wch-base",
       "cacheVariables": { "WCH_TARGET": "ch32h417qeu6", "CMAKE_BUILD_TYPE": "Debug" }
@@ -46,6 +51,11 @@
       "inherits": "dual-release",
       "cacheVariables": { "WCH_USER_MODE": "ON", "WCH_PMP": "ON" }
     },
+    {
+      "name": "dual-trace",
+      "inherits": "dual-release",
+      "cacheVariables": { "WCH_EXAMPLE": "queue", "WCH_TRACE": "ON", "WCH_TRACE_BYTES": "98304" }
+    },
     { "name": "h417-debug", "inherits": "dual-debug", "displayName": "兼容旧命令 h417-debug" },
     { "name": "h417-release", "inherits": "dual-release", "displayName": "兼容旧命令 h417-release" },
     { "name": "h417-user", "inherits": "dual-user", "displayName": "兼容旧命令 h417-user" }
@@ -54,9 +64,11 @@
     { "name": "single-debug", "configurePreset": "single-debug" },
     { "name": "single-release", "configurePreset": "single-release" },
     { "name": "single-user", "configurePreset": "single-user" },
+    { "name": "single-trace", "configurePreset": "single-trace" },
     { "name": "dual-debug", "configurePreset": "dual-debug" },
     { "name": "dual-release", "configurePreset": "dual-release" },
     { "name": "dual-user", "configurePreset": "dual-user" },
+    { "name": "dual-trace", "configurePreset": "dual-trace" },
     {
       "name": "h417-debug",
       "configurePreset": "h417-debug"

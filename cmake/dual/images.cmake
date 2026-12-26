@@ -15,7 +15,7 @@ if(WCH_INLINE_IRQ AND WCH_V5F_SINGLE_CSR_RESTORE)
     get_target_property(v5_sources threadx SOURCES)
     add_library(threadx_v5f STATIC ${v5_sources})
     target_link_libraries(threadx_v5f PUBLIC abi)
-    target_compile_definitions(threadx_v5f PUBLIC WCH_SINGLE_CSR_RESTORE)
+    target_compile_definitions(threadx_v5f PUBLIC WCH_SINGLE_CSR_RESTORE ${trace_definitions})
     set(kernel_V5F threadx_v5f)
 endif()
 
