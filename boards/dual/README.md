@@ -33,11 +33,15 @@ python tools/flash.py build/examples/h416-release amp --plan
 
 ## 故障现场（`wch_fault`）
 
-`boot.c` 定义了全局结构体 `wch_fault`、软件停机诊断字 `wch_fault_caller` / `wch_fault_detail` 以及 `HardFault_Handler()`、`wch_panic()`、`wch_panic_detail()` 和弱符号钩子 `wch_panic_hook()`。出错时会立即关中断、将现场写入内存后原地死循环，不再操作串口。用 GDB 或 OpenOCD 停核读取 `wch_fault` 可看到 4 个 32 位字段：
+纯 M 态的 `HardFault_Handler` 和 `NMI_Handler` 共用 [fault.S](../../soc/dual/fault.S) 入口，包含 V5F 单核运行时的 V3F 引导镜像。入口先保存三个 CSR，重建本核的 `gp` 和启动栈指针，再调用 [boot.c](boot.c) 的 `wch_h4_fault()`。即使原栈指针损坏，也能记录故障。此时 `wch_fault_caller` 和 `wch_fault_detail` 均为 0。M/U 运行核的异常仍由[端口汇编](../../ports/threadx/qingke/i/context.S)处理。
+
+软件停机时，`wch_panic()` 和 `wch_panic_detail()` 在 `wch_fault_caller` 保存调用方返回地址，后者另在 `wch_fault_detail` 保存附加值。两条停机路径都在关中断状态下记录现场，写完故障码后调用一次弱符号钩子 `wch_panic_hook()`。钩子返回后原地停核。
+
+用 GDB 或 OpenOCD 读取 `wch_fault` 可看到 4 个 32 位字段：
 
 - `wch_fault.code`：统一故障码（定义见 [wch_fault.h](../../ports/threadx/qingke/wch_fault.h)）
 - `wch_fault.pc`：当时的 `mepc`
 - `wch_fault.cause`：当时的 `mcause`
-- `wch_fault.status`：当时的 `mstatus`
+- `wch_fault.status`：纯 M 态硬件异常记录入口清除 MIE 前的 `mstatus`，软件停机记录关中断后的值
 
-常见故障码包括 `0x10`（节拍定时器分频不合法）、`0x11`（串口发送超时）、`0x20`（应用层 ThreadX API 失败，真实 `status` 在 `wch_fault_detail`，调用点在 `wch_fault_caller`）、`0xA1`（AMP 对端 5 秒无进展）、`0xE0`（`tx_kernel_enter` 意外返回）、`0xE1`（中断系统栈溢出）和 `0xF0`（进入 HardFault）。其他故障码见[移植说明的排错章节](../../docs/porting.md#九调试排错与常见故障码)。
+常见故障码包括 `0x10`（节拍定时器分频不合法）、`0x11`（串口发送超时）、`0x20`（应用层 ThreadX API 失败，真实 `status` 在 `wch_fault_detail`，调用点在 `wch_fault_caller`）、`0xA1`（AMP 对端 5 秒无进展）、`0xE0`（`tx_kernel_enter` 意外返回）、`0xE1`（中断系统栈溢出）和 `0xF0`（HardFault 或 NMI，查看 `wch_fault.cause` 区分）。其他故障码见[移植说明的排错章节](../../docs/porting.md#九调试排错与常见故障码)。

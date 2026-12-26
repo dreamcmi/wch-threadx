@@ -68,6 +68,8 @@ def export(directory, folder, commands, target, mode, board):
               "RV32": TX / "ports/risc-v32/gnu/src", "Port": board.port_dir, "Context": board.arch_dir,
               "Example": ROOT / "examples" / board.series}
     require(groups["Board"] / "boot.c" in sources, f"{target}: 缺少板级引导和时基记录")
+    require((groups["SoC"] / "fault.S" in sources) == ("WCH_USER_MODE" not in keys),
+            f"{target}: fault.S 与运行模式不符，请重新配置并构建后再导出")
     startup = directory / (target + "_startup.S")
     linked, excluded, selected = [], [], {startup}
     for label, src in groups.items():

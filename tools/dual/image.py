@@ -82,6 +82,10 @@ class Image(ElfImage):
             if start >= 0x20000000:
                 require(low <= start and start + size <= top, f"{self.name}: RAM {start:#x}")
         vectors = {3: "HardFault_Handler"}
+        if self.has_timers or self.user_mode:
+            vectors[2] = "NMI_Handler"
+        if self.has_timers:
+            require(("wch_h4_fault" in self.strong) == (not self.user_mode), "H4 异常入口不符")
         require(("wch_user_run" in self.strong) == self.user_mode, "user mode selection")
         require(not self.fast_ecall or self.user_mode, "快速 ECALL 需要用户态")
         for symbol in ("wch_ecall_save", "wch_ecall_restore", "wch_ecall_commit"):
@@ -90,8 +94,7 @@ class Image(ElfImage):
         require(("__wch_vectors_start" in self.sym) == (self.pmp and not self.core),
                 "V3F vector permission")
         if self.user_mode:
-            vectors.update({2: "NMI_Handler", 5: "Ecall_M_Mode_Handler",
-                            8: "Ecall_U_Mode_Handler", 9: "Break_Point_Handler"})
+            vectors.update({5: "Ecall_M_Mode_Handler", 8: "Ecall_U_Mode_Handler", 9: "Break_Point_Handler"})
             for region in ("code", "data"):
                 begin, used, end = (self.sym[f"__wch_user_{region}_{part}"]
                                     for part in ("start", "used", "end"))

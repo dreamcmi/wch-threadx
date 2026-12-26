@@ -31,19 +31,25 @@ __attribute__((weak)) void wch_panic_hook(unsigned code, uint32_t detail)
     (void)detail;
 }
 
-/** @brief 关闭中断、保存故障现场及调用方地址，执行可选钩子后停核。 */
-static void __attribute__((noreturn)) panic_halt(unsigned code, uint32_t detail, uintptr_t caller)
+/** @brief 在本核已关中断并保存 CSR 后写入故障码，执行可选钩子并停核。 */
+static _Noreturn void panic_stop(unsigned code, uint32_t detail, uintptr_t caller)
 {
-    __asm__ volatile("csrci mstatus, 8" ::: "memory");
     wch_fault_caller = (uint32_t)caller;
     wch_fault_detail = detail;
     wch_fault.code = code;
-    __asm__ volatile("csrr %0, mepc" : "=r"(wch_fault.pc));
-    __asm__ volatile("csrr %0, mcause" : "=r"(wch_fault.cause));
-    __asm__ volatile("csrr %0, mstatus" : "=r"(wch_fault.status));
     wch_panic_hook(code, detail);
     for (;;)
         __asm__ volatile("nop");
+}
+
+/** @brief 软件停机时保留调用方地址和关中断后的 CSR 读数。 */
+static _Noreturn void panic_halt(unsigned code, uint32_t detail, uintptr_t caller)
+{
+    __asm__ volatile("csrci mstatus, 8" ::: "memory");
+    __asm__ volatile("csrr %0, mepc" : "=r"(wch_fault.pc));
+    __asm__ volatile("csrr %0, mcause" : "=r"(wch_fault.cause));
+    __asm__ volatile("csrr %0, mstatus" : "=r"(wch_fault.status));
+    panic_stop(code, detail, caller);
 }
 
 /** @brief 关闭中断并保存故障现场。 @param code 分类故障码。 */
@@ -59,10 +65,17 @@ void wch_panic_detail(unsigned code, uint32_t detail)
 }
 
 #ifndef WCH_USER_MODE
-/** @brief 记录异常信息供 GDB 查看，禁止在故障中尝试打印或继续调度。 */
-void HardFault_Handler(void)
+/** @brief 纯 M 态异常在本核启动栈上记录现场，硬件异常没有软件调用点。
+ *  @param pc 异常入口读取的 mepc。
+ *  @param cause 异常入口读取的 mcause。
+ *  @param status 入口清除 MIE 前的 mstatus。
+ */
+_Noreturn void wch_h4_fault(uint32_t pc, uint32_t cause, uint32_t status)
 {
-    wch_panic(WCH_FAULT_HARDFAULT);
+    wch_fault.pc = pc;
+    wch_fault.cause = cause;
+    wch_fault.status = status;
+    panic_stop(WCH_FAULT_HARDFAULT, 0u, 0u);
 }
 #endif
 

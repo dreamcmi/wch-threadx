@@ -408,7 +408,7 @@ extern volatile uint32_t wch_fault_detail; /* 附加诊断值（如 ThreadX stat
 | `0xE4` | `WCH_FAULT_USER_TERM` | `ports/threadx/qingke/i/user.c` | 终止出错的当前线程后意外返回 |
 | `0xE6` | `WCH_FAULT_THREAD_STACK` | `examples/example.h` | ThreadX 检测到线程栈异常。`wch_fault_detail` 保存出错的 `TX_THREAD` 地址，混合态下检查的是内核栈 |
 | `0xEF` | `WCH_FAULT_HARDFAULT_M` | `soc/single/fault.S` | 单核纯 M 态 NMI / HardFault，现场在 `wch_fault_mepc` 与 `wch_fault_mcause` |
-| `0xF0` | `WCH_FAULT_HARDFAULT` | `boot.c` 或 `context.S` | 双核纯 M 下的 HardFault，或混合态下的 NMI、M 态 ECALL 和不可恢复的 M 态异常 |
+| `0xF0` | `WCH_FAULT_HARDFAULT` | [H4 异常入口](../soc/dual/fault.S) 或 `context.S` | H4 纯 M 态和引导镜像的 HardFault、NMI，或混合态下的 NMI、M 态 ECALL 和不可恢复的 M 态异常 |
 
 ## 十、移植到其他沁恒 RISC-V 芯片时的核对项
 

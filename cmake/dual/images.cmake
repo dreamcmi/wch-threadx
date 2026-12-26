@@ -78,6 +78,10 @@ ASSERT(__tx_free_memory_start < __tx_free_memory_end, \"No ThreadX application R
     set(entry "${CMAKE_CURRENT_BINARY_DIR}/${name}_startup.S")
     file(CONFIGURE OUTPUT "${entry}" CONTENT "${reset}" @ONLY)
     add_executable(${name} "${WCH_BOARD_DIR}/boot.c")
+    # M/U 运行核由端口接管异常。V5F 单核运行时，V3F 引导镜像始终是纯 M 态。
+    if(NOT WCH_USER_MODE OR name STREQUAL "v5f_boot")
+        target_sources(${name} PRIVATE "${WCH_SOC_DIR}/fault.S")
+    endif()
     set_target_properties(${name} PROPERTIES LINK_DEPENDS "${linker}")
     add_library(${name}_evt OBJECT "${entry}"
         "${SRC}/Core/core_riscv.c" "${SRC}/Debug/debug.c" "${user}/system_ch32h417.c")
