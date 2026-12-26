@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """@file flash.py
 @brief 通过 WCH-Link 在 CH32H417QEU6 上校验或烧录单核和双核镜像。
-@details 显式指定 --flash 才会写入。每次连接结束后都复位运行。
+@details 显式指定 --flash 才会写入。写入和独立校验期间保持停核，校验通过后再复位运行。
 """
 import hashlib
 import subprocess
@@ -34,16 +34,12 @@ class Board:
         print(self.target.name, self.mode, self.bin.name, "0x0", self.size, self.sha,
               f"ID {self.key.value:#x} mask={self.key.mask:#x}")
 
-    def run(self, cmd, *, timeout=75):
-        """@brief 同一连接先判断芯片 ID，程序结束再释放双核，不在调试态恢复从核。"""
+    def run(self, cmd, *, timeout=75, reset_run=True):
+        """@brief 先检查 ID。板测采样后默认复位，写入和校验时保持停核。"""
         before = "tcl_port disabled; telnet_port disabled; init; targets wch_riscv.cpu.0; halt; "
-        if self.target.name == DEFAULT:
-            before += (f"set id [capture {{mdw {ID_ADDRESS:#x} 1}}]; echo $id; "
-                       f"if {{[string first {CHIP:08x} [string tolower $id]] < 0}} {{error {{unexpected chip}}}}; ")
-        else:
-            before += self.key.guard()
+        after = "reset run; shutdown" if reset_run else "halt; shutdown"
         args = [str(OPENOCD / "openocd.exe"), "-f", str(OPENOCD / "wch-dual-core.cfg"),
-                "-c", before + cmd + "reset run; shutdown"]
+                "-c", before + self.key.guard() + cmd + after]
         result = subprocess.run(args, cwd=self.bin.parent, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, timeout=timeout)
         text = result.stdout.decode(errors="replace")
@@ -64,10 +60,15 @@ class Board:
                 guard = (f"set check [capture {{verify_image {previous.bin.name} 0 bin}}]; "
                          f"if {{[string first {{verified {previous.size} bytes}} $check] < 0}} "
                          "{error {previous image changed}}; ")
-            output = self.run(f"reset halt; {guard}echo [capture {{flash write_image erase {self.bin.name} 0 bin}}]; ")
+            output = self.run(f"reset halt; {guard}echo [capture {{flash write_image erase {self.bin.name} 0 bin}}]; ",
+                              reset_run=False)
             for line in output.splitlines():
                 if "Error:" in line:
                     print("Flash diagnostic:", line, flush=True)
-        output = self.run(f"reset halt; echo [capture {{verify_image {self.bin.name} 0 bin}}]; ")
+        output = self.run(f"reset halt; echo [capture {{verify_image {self.bin.name} 0 bin}}]; ",
+                          reset_run=False)
         require(f"verified {self.size} bytes" in output and "Error:" not in output, output[-1200:])
+        # 回读连接结束且完整镜像通过校验后，再独立核对芯片身份并释放双核。
+        output = self.run("")
+        require("Error:" not in output, output[-1200:])
         print(now(), self.prefix, "verified", self.size, self.sha, flush=True)

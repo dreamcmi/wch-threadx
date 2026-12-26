@@ -60,9 +60,20 @@ python tools/mrs.py build/examples/dual-release
 - 修改整数模式、定时器编号或切换 Debug / Release / 测试预设后，需要重新运行 `mrs.py` 导出。
 - 仓库的自动化验证针对 CMake 产物。`mrs.py` 已验证工程导出，MRS3 图形界面里的编译、烧录和单步调试列在[适配计划](../ROADMAP.md)中。
 
+## 烧录预览与校验
+
+```powershell
+python tools/flash.py build/examples/dual-release amp --plan
+```
+
+去掉 `--plan` 会连接板子并校验现有固件，**校验通过后会复位运行**。确认可以覆盖板上固件后，才将 `--plan` 换成 `--flash`。每次 OpenOCD 连接都会先核对芯片 ID。
+
+1. 仅 `--flash` 执行擦写，写完保持停核。
+2. 独立连接校验完整镜像。单核用 `dump_image` 读回并逐字节比较，H4 用 `verify_image` 核对完整长度和校验结果。
+3. 通过后另起连接核对芯片 ID，再执行 `reset run`。写入或校验失败时，工具不会下发启动命令。
+
 ## 烧录常见问题
 
-- `flash.py` 调用的是 WCH 版 OpenOCD 和 `wch-dual-core.cfg`，运行前先关掉 MRS3 调试器、WCH-LinkUtility 或其他占用 WCH-Link 的软件。
-- 写 Flash 时偶尔会看到 `Unsupported register (enum gdb_regno)(8)`。要等独立连接再次读到正确的芯片 ID，且 `verify_image` 校验完整镜像通过后，才能开始采样。
+- `flash.py` 调用 WCH 版 OpenOCD，单核用 `wch-riscv.cfg`，H4 用 `wch-dual-core.cfg`。运行前先关掉 MRS3 调试器、WCH-LinkUtility 或其他占用 WCH-Link 的软件。
+- 写 Flash 时偶尔会看到 `Unsupported register (enum gdb_regno)(8)`。等独立校验和复位运行都成功后再采样。
 - 若写入中断后只能识别 Link，先检查板子供电和调试线。由 WCH-LinkE 单独供电的板子，可以在 [WCH-LinkUtility 的 Target 菜单](https://www.wch.cn/uploads/file/20250122/1737510981191225.pdf#page=9)关掉接线对应的输出，等几秒再开回原来那一路。不要选擦除 Flash 的菜单项。重新连上后再写入并独立校验。
-- 想确认当前板子上是不是已经烧了对应固件，又不想擦写 Flash，直接跑 `python tools/flash.py build/examples/dual-release amp`（不带 `--flash`），工具会做校验然后复位板子。

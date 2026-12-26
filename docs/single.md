@@ -102,7 +102,7 @@ python tools/check.py build/examples/v307-tim7
 - 调试器断在 `handle_reset` 或 `SystemInit`，先检查复位入口、外部晶振和数据搬运。`wch_fault == 0x10`（`WCH_FAULT_CLOCK`）表示频率回读不符，实测频率保存在 `wch_fault_detail`。
 - `wch_ticks` 不动，先核对 `wch_tick_config` 四个字，依次为定时器编号、IRQ、输入频率、每秒节拍数，再看 PFIC 使能、外设标志和 `mtvec`。节拍在走但 `example_count` 不动，检查发送线程和定时器。
 - 所有单核/双核故障码集中定义在 [wch_fault.h](../ports/threadx/qingke/wch_fault.h)：`0x20`（`WCH_FAULT_APP_API`）表示示例中的 ThreadX API 调用失败，真实返回状态保存在 `wch_fault_detail`，精确调用点 PC 保存在 `wch_fault_caller`（可用 `addr2line` 反查行号）；`0xE0` 表示 `tx_kernel_enter()` 意外返回；`0xE1` 表示中断栈底保护字损坏；`0xE2`/`0xE3` 对应 M/U CSR 或 PMP 读回失败；`0xEF`/`0xF0` 表示进了 NMI 或 HardFault，读 `wch_fault_mepc` 和 `wch_fault_mcause` 定位。产品固件可定义同名强符号 `wch_panic_hook()` 接管停机前的保护或复位动作。
-- `python tools/flash.py 构建目录 single --plan` 只检查本地文件。已有识别值的型号也要核对丝印，特别是只返回系列号的芯片。未确认 ID 的目标不能自动下载。没有 `--plan` 就会连接硬件，只有 `--flash` 会写 Flash。
+- `python tools/flash.py 构建目录 single --plan` 只检查本地文件。已有识别值的型号也要核对丝印，特别是只返回系列号的芯片。未确认 ID 的目标不能自动下载。省略 `--plan` 会连接硬件，只有 `--flash` 会写 Flash。写入和独立回读期间工具保持停核，逐字节比对通过后才重新连接、核对芯片 ID 并复位运行。
 - CH5xx 无线系列在空闲线程执行 `wfi` 后可能阻断无独立复位脚的 SDI 调试连接（在 CH573F 上已复现）。若使用调试器在线暂停或采样普通示例，配置时可传 `-DTX_NO_WFI=ON` 改为空闲开中断轮询；若已卡住调试口，先通过 ISP 或断电清全片 Flash 恢复。
 
 ## 需要使用 malloc 时

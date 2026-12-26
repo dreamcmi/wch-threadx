@@ -57,7 +57,7 @@ def program(board):
                "mww 0x20118008 0x417fc001; resume 0x20100000; sleep 3000; halt; "
                + read_words(0x20118000, 12))
         print(board.prefix, "EVT", LOCK["WCH_LABEL"], "bytes", len(data), "CRC32", hex(crc), flush=True)
-        result = board.run(cmd, timeout=320)
+        result = board.run(cmd, timeout=320, reset_run=False)
         mem = parse_words(result)
         require("Error:" not in result and mem[0x2011800c] == 6 and mem[0x2011801c] == crc,
                 result[-1000:])

@@ -61,12 +61,14 @@ class Board:
             if self.key.mask <= 0xffff:
                 print("仅能确认系列，下载前须核对芯片完整型号。")
 
-    def run(self, folder, cmd, *, timeout=90, allow_diagnostic=False):
-        """@brief 在同一连接内先检查 ID。禁止外部端口，不操作选项字节和读保护。"""
+    def run(self, folder, cmd, *, timeout=90, allow_diagnostic=False, reset_run=True):
+        """@brief 先检查 ID。板测采样后默认复位，写入和回读阶段须保持停核。"""
         require(self.key, "未确认芯片 ID")
         before = "tcl_port disabled; telnet_port disabled; gdb_port disabled; init; halt; "
+        operation = f"reset halt; {cmd}; " if cmd else ""
+        after = "reset run; shutdown" if reset_run else "halt; shutdown"
         args = [str(OPENOCD / "openocd.exe"), "-f", str(OPENOCD / "wch-riscv.cfg"), "-c",
-                before + self.key.guard() + "reset halt; " + cmd + "; reset run; shutdown"]
+                before + self.key.guard() + operation + after]
         result = subprocess.run(args, cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
         output = result.stdout.decode(errors="replace")
         with (self.log / (self.target.name + ".log")).open("a", encoding="utf8") as log:
@@ -91,10 +93,12 @@ class Board:
                 (folder / "firmware.bin").write_bytes(raw)
                 # WCH OpenOCD 写 Flash 时可能打印非致命寄存器告警，写入结果由随后的独立回读校验判定。
                 output = self.run(folder, "flash write_image erase firmware.bin 0 bin",
-                                  allow_diagnostic=True)
+                                  allow_diagnostic=True, reset_run=False)
                 for line in output.splitlines():
                     if "Error:" in line:
                         print("Flash diagnostic:", line, flush=True)
-            self.run(folder, f"dump_image readback.bin 0 {len(raw)}")
+            self.run(folder, f"dump_image readback.bin 0 {len(raw)}", reset_run=False)
             require((folder / "readback.bin").read_bytes() == raw, "读回数据与镜像不一致")
+            # 完整比对通过后另起连接，重新核对芯片身份才允许固件启动。
+            self.run(folder, "")
         print(now(), self.target.name, "校验通过", self.sha)

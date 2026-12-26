@@ -13,7 +13,7 @@
 | [layout.py](layout.py) | 登记 `single` 镜像、内核、模式和 BIN 名 |
 | [image.py](image.py) | 核对 ELF 与 BIN、复位、向量、加载范围、栈、ABI、型号和节拍，区分具体示例与回归固件 |
 | [mrs.py](mrs.py) | 从实际编译命令还原源文件、宏、头文件、链接脚本和器件信息，导出 MRS3 工程 |
-| [flash.py](flash.py) | 按原厂 ID 规则识别目标，另起连接逐字节核对写入的固件 |
+| [flash.py](flash.py) | 按原厂 ID 规则识别目标，独立读回并逐字节比对，全部通过后再复位运行 |
 
 `python tools/mrs.py 构建目录` 将工程放在该目录的 `mrs3/` 下。MRS3 的单核模板固定用 `-Os`，便于同一套工程格式兼顾小容量芯片。CMake 中 RAM 大于 8 KiB 的 Release 默认用 `-O3`。两者的二进制和栈用量可能不同，比较时要用各自的 ELF 和 BIN。修改定时器、ABI 或预留堆后重新构建并导出。
 
