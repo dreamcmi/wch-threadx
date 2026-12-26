@@ -7,7 +7,7 @@
 面向沁恒（WCH）32 位青稞（QingKe）RISC-V 单片机的 **Eclipse ThreadX**（`v6.5.2.202603b_rel`）移植工程。
 
 - **统一内核端口**：[青稞端口](ports/threadx/qingke/README.md)拆分 32 寄存器（`i/`，RV32I/F）与 16 寄存器（`e/`，RV32E）汇编，支持单核与双核（独立运行 / 双核 AMP），可选硬浮点 FPU、M/U 混合特权级与 PMP 内存保护。
-- **全流程工程化**：[目标清单](manifests/targets.json)登记 **164 个料号**，基于 CMake + Ninja 提供依赖拉取与 SHA-256 校验、镜像自检、WCH-Link 安全烧录和 MounRiver Studio 3 工程导出，不修改 `third_party/` 原件。
+- **全流程工程化**：[目标清单](manifests/targets.json)登记 **164 个料号**，基于 CMake + Ninja 提供依赖拉取与 SHA-256 校验、双核镜像自动合并和 MounRiver Studio 3 工程导出，不修改 `third_party/` 原件。
 
 ## 支持进度
 
@@ -75,11 +75,11 @@ $out = "build/examples/$chip-release"
 python tools/fetch.py --target $chip
 cmake --preset single-release -B $out -DWCH_TARGET=$chip
 cmake --build $out
-python tools/check.py $out --target $chip
-python tools/flash.py $out single --plan
 ```
 
-确认覆盖板上固件后，将 `--plan` 换为 `--flash` 即可经 WCH-Link 烧录并回读校验；也可执行 `python tools/mrs.py $out` 导出 MRS3 工程。默认构建最简的 `basic` 示例，可传 `-DWCH_EXAMPLE=timer` 或 `queue` 切换示例；单核默认关闭 M/U 与 PMP，支持 U 态的型号可改用 `single-user` 预设（无硬件 PMP 的 V4B/V3B 追加 `-DWCH_PMP=OFF`），详见[单核示例](examples/single/README.md)、[单核说明](docs/single.md)与 [M/U 与 PMP 指南](docs/user-mode.md)。
+构建成功后，用[原厂工具烧录](tools/README.md#用原厂工具烧录)构建目录下的 `single.bin`。需要 MRS3 工程时运行 `python tools/mrs.py $out`。
+
+默认构建最简的 `basic` 示例，可传 `-DWCH_EXAMPLE=timer` 或 `queue` 切换示例；单核默认关闭 M/U 与 PMP，支持 U 态的型号可改用 `single-user` 预设（无硬件 PMP 的 V4B/V3B 追加 `-DWCH_PMP=OFF`），详见[单核示例](examples/single/README.md)、[单核说明](docs/single.md)与 [M/U 与 PMP 指南](docs/user-mode.md)。
 
 ### 双核示例
 
@@ -87,11 +87,10 @@ python tools/flash.py $out single --plan
 python tools/fetch.py
 cmake --preset dual-release
 cmake --build --preset dual-release
-python tools/check.py build/examples/dual-release
-python tools/flash.py build/examples/dual-release amp --flash
 ```
 
-- 烧录模式 `amp` 为双核 AMP，可按需换为单核 `v3f` 或 `v5f`；也可传 `-DWCH_EXAMPLE=basic|timer|queue|amp` 切换示例，或改用 `dual-user` 预设体验 M/U 混合特权级与 PMP。
+- 默认构建自动生成两份组合镜像。用[原厂工具烧录](tools/README.md#用原厂工具烧录)时，双核 AMP 选 `amp_pair.bin`，V5F 单核选 `v5f_pair.bin`，V3F 单核选 `v3f.bin`。
+- 运行 `python tools/mrs.py build/examples/dual-release` 可导出三套工程。配置时可传 `-DWCH_EXAMPLE=basic|timer|queue|amp` 切换示例，或改用 `dual-user` 预设体验 M/U 混合特权级与 PMP。
 - 串口观察、其他封装配置、常用 CMake 开关与移植原理详见[双核示例](examples/dual/README.md)、[双核板级说明](boards/dual/README.md)、[移植说明](docs/porting.md)和 [M/U 指南](docs/user-mode.md)。
 
 > [!WARNING]
@@ -107,7 +106,7 @@ python tools/flash.py build/examples/dual-release amp --flash
 | [configs](configs/README.md) | `tx_user.h` 内核裁剪与默认节拍定时器配置 |
 | [examples](examples/README.md) | 单核与双核最小可运行示例 |
 | [cmake](cmake/README.md)、[manifests](manifests/README.md) | 目标清单、版本与 SHA-256 锁定、构建脚本 |
-| [tools](tools/README.md) | 依赖拉取、镜像校验、WCH-Link 烧录与 MRS3 工程导出 |
+| [tools](tools/README.md) | 依赖拉取、单核构建准备、MRS3 工程导出 |
 | [docs](docs/README.md) | 移植教程、单核芯片表、M/U 与 PMP 指南、[新增目标](docs/add-target.md)、[适配计划](ROADMAP.md) |
 
 ## 开源协议

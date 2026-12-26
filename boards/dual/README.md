@@ -14,9 +14,9 @@ CH32H415REU6、CH32H416RDU6、CH32H417MEU6、CH32H417WEU6 共用这里的引导�
 python tools/fetch.py --target ch32h416rdu6
 cmake --preset dual-release -B build/examples/h416-release -DWCH_TARGET=ch32h416rdu6
 cmake --build build/examples/h416-release
-python tools/check.py build/examples/h416-release --target ch32h416rdu6
-python tools/flash.py build/examples/h416-release amp --plan
 ```
+
+构建时自动生成双核 AMP 镜像 `build/examples/h416-release/amp_pair.bin`。写入前核对芯片型号和程序区布局，操作见[原厂工具烧录](../../tools/README.md#用原厂工具烧录)。
 
 这些型号只做离线检查。下文串口接线和上板记录适用于 QEU6 官方板。
 

@@ -6,7 +6,7 @@
 
 先看芯片上的完整丝印。比如开发板只写了“V307R”，得再看一眼芯片是不是 CH32V307RCT6。CH32V203CCT6 和 CH32V203C8T6 连内核都不同，不能只看前面的数字。
 
-[单核示例](../examples/single/README.md)能直接构建。想知道某个料号选了什么参数，运行 `python tools/fetch.py --list-targets`，再到 [targets.json](../manifests/targets.json) 查它对应的 `profiles`。下面按原厂包分组。时钟是示例的运行频率，编号是这一组能选的定时器并集。每个封装具体能用哪些，看 [routes()](../tools/single/device.py) 和构建生成的 `device/wch_device.h`。
+[单核示例](../examples/single/README.md)能直接构建。想知道某个料号选了什么参数，运行 `python tools/fetch.py --list-targets`，再到 [targets.json](../manifests/targets.json) 查它对应的 `profiles`。下面按原厂包分组。时钟是示例的运行频率，编号是这一组能选的定时器并集。每个封装具体能用哪些，看 [routes()](../tools/single/prepare.py) 和构建生成的 `device/wch_device.h`。
 
 | 芯片 | 型号数 | 内核 | 原厂依赖 | 时钟 / MHz | 默认时基 | 可选硬件定时器编号 |
 | --- | ---: | --- | --- | --- | --- | --- |
@@ -73,7 +73,6 @@ V3A 用跳转向量，其他单核目标用地址表。CH571、CH573 的跳转�
 ```powershell
 cmake --preset single-release -B build/examples/v307-tim7 -DWCH_TARGET=ch32v307rct6 -DWCH_TIM=7
 cmake --build build/examples/v307-tim7
-python tools/check.py build/examples/v307-tim7
 ```
 
 `WCH_TIM` 支持 `auto`（默认 SysTick）、`systick`（或 `255`）及各芯片允许的硬件定时器编号。配置阶段把它写进生成的 `device/wch_device.h`，C 和预处理汇编共用这一份。外部工程要用宏覆盖时，驱动和向量汇编都要定义同一个 `WCH_TIM`。切换后重新配置、编译、导出工程。
@@ -104,7 +103,6 @@ python tools/check.py build/examples/v307-tim7
 - `wch_ticks` 不动，先核对 `wch_tick_config` 四个字，依次为定时器编号、IRQ、分频前的时钟频率、每秒节拍数，再看 PFIC 使能、外设标志和 `mtvec`。节拍在走但 `example_count` 不动，按[当前示例](../examples/single/README.md)检查工作线程、定时器回调或队列收发。
 - [示例公共代码](../examples/example.h)在创建应用对象前用 `tx_thread_stack_error_notify()` 注册线程栈错误通知。`wch_fault == 0xE6` 表示 ThreadX 检测到线程栈异常，`wch_fault_detail` 保存出错线程的 `TX_THREAD` 地址。`0xE1` 则表示中断栈底保护字损坏。
 - 示例中经 `example_check()` 检查的 M 态 API 调用失败时，`wch_fault` 为 `0x20`，`wch_fault_detail` 保存返回状态，`wch_fault_caller` 保存调用方返回地址（可用 `addr2line` 反查）。其他故障码见 [wch_fault.h](../ports/threadx/qingke/wch_fault.h)。`0xE0` 表示 `tx_kernel_enter()` 意外返回，`0xE2`/`0xE3` 对应 M/U CSR 或 PMP 读回失败。遇到 `0xEF`/`0xF0` 时读 `wch_fault_mepc` 和 `wch_fault_mcause` 定位异常。产品固件可定义同名强符号 `wch_panic_hook()` 接管软件停机前的保护或复位动作。
-- `python tools/flash.py 构建目录 single --plan` 只检查本地文件。已有识别值的型号也要核对丝印，特别是只返回系列号的芯片。未确认 ID 的目标不能自动下载。省略 `--plan` 会连接硬件，只有 `--flash` 会写 Flash。写入和独立回读期间工具保持停核，逐字节比对通过后才重新连接、核对芯片 ID 并复位运行。
 - CH5xx 无线系列在空闲线程执行 `wfi` 后可能阻断无独立复位脚的 SDI 调试连接（在 CH573F 上已复现）。若使用调试器在线暂停或采样普通示例，配置时可传 `-DTX_NO_WFI=ON` 改为空闲开中断轮询；若已卡住调试口，先通过 ISP 或断电清全片 Flash 恢复。
 
 ## 需要使用 malloc 时
@@ -117,9 +115,7 @@ python tools/check.py build/examples/v307-tim7
 
 ## 下载和 IDE 的限制
 
-CH581M、CH584 和 CH592 都可能返回 `0x92`。CH592 还会检查 `marchid`，缺少该读数就停止。CH581M 与 CH584 仍然无法可靠区分。CH564 的封装查询需要原厂库，本工具没有把它当作简单的只读寄存器。
-
-当前禁用自动下载的单核料号为 CH32M007K8U7、CH32M030K9U7、CH32V103C6T6、CH32V103C8U6、CH32V203C6U6、CH32X035D8U6、CH564C/F/L/Q、CH565M、CH581M、CH584F/M/X。它们仍可构建、校验和导出工程。其他型号也要等真机核对 ID、分区和读回流程。
+CH581M、CH584 和 CH592 都可能返回 `0x92`，不能只凭系列号选择目标。先核对芯片丝印、容量和程序区布局，再将对应构建目录的 `single.bin` 写到程序区偏移 `0`，回读比对一致后再复位运行。操作见[原厂工具烧录](../tools/README.md#用原厂工具烧录)。
 
 本机 MRS3 的 NoneOS 目录里缺少 CH32M030K9U7、CH32V203C6U6、CH32V203K8U7、CH32V407KEU6、CH586M、CH586X、CH592A、CH596D 的同名模板。这些工程会提示核对 IDE 器件识别。导出器不会借用其他封装的料号。
 

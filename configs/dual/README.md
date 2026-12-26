@@ -31,4 +31,4 @@ cmake --build --preset dual-release
 cmake --preset dual-release -DWCH_V3F_TIM=auto -DWCH_V5F_TIM=auto
 ```
 
-改完定时器或 `tx_user.h` 里的任何宏之后，都要重新编译并跑一遍 `tools/check.py`；如果用 MRS3 工程，也要重新运行 `tools/mrs.py` 导出。
+修改定时器或 `tx_user.h` 中的宏后，重新构建完整预设，让两核和引导程序使用同一配置。使用 MRS3 时还要重新运行 `tools/mrs.py` 导出工程。

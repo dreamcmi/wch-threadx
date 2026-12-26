@@ -316,7 +316,7 @@ void my_timer_isr(void)
 
 ### 1. 五个 ELF 与两个组合 BIN
 
-CMake 一次生成 5 个 ELF，对应三种运行模式。[tools/check.py](../tools/check.py) 加载 [H417 校验规则](../tools/dual/image.py)，核对各 ELF 的入口地址、向量表、ABI、内存边界和版本串，再按偏移拼出双核整包 BIN。中间间隙填 `0xFF`。
+[H4 默认构建](../cmake/dual/images.cmake)生成 5 个 ELF 和各自的 BIN，并自动合并出两份组合 BIN。每份组合 BIN 从偏移 `0` 放置 V3F 镜像，从偏移 `0x10000` 放置 V5F 镜像，中间空隙填 `0xFF`。
 
 | 运行模式 | Flash 偏移 `0x00000` | Flash 偏移 `0x10000` | 实际烧录文件 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -353,10 +353,9 @@ AMP 模式下，V3F 和 V5F 各自链接一份完整的 ThreadX 静态库，拥�
 ```powershell
 cmake --preset dual-release -B build/examples/integer -DWCH_INTEGER_ONLY=ON
 cmake --build build/examples/integer
-python tools/check.py build/examples/integer
 ```
 
-不要手工只改 `-mabi=ilp32` 而保留 `-march=rv32imafc`，那样编译器仍可能生成硬件浮点指令，启动关闭 `mstatus.FS` 后执行到浮点指令会立即进 `HardFault`。端口代码直接依据编译器内置宏 `__riscv_flen` 与 `__riscv_float_abi_soft` / `__riscv_float_abi_single` 自动切换整数与单精度上下文（无需外部手工定义 `WCH_INTEGER_ONLY` 宏）；CMake 开关 `WCH_INTEGER_ONLY=ON` 会同步切换编译、链接选项和启动 `mstatus`（`0x1800`），[frame.h](../ports/threadx/qingke/i/frame.h) 在编译期、[check.py](../tools/check.py) 检查 `.riscv.attributes` 时也会做双重校验。切回浮点模式时同样要全量重编。
+不要手工只改 `-mabi=ilp32` 而保留 `-march=rv32imafc`，那样编译器仍可能生成硬件浮点指令，启动关闭 `mstatus.FS` 后执行到浮点指令会立即进 `HardFault`。端口代码直接依据编译器内置宏 `__riscv_flen` 与 `__riscv_float_abi_soft` / `__riscv_float_abi_single` 自动切换整数与单精度上下文（无需外部手工定义 `WCH_INTEGER_ONLY` 宏）。CMake 开关 `WCH_INTEGER_ONLY=ON` 会同步切换编译、链接选项和启动 `mstatus`（`0x1800`）。[frame.h](../ports/threadx/qingke/i/frame.h) 在编译时检查 ABI，移植验收时再核对 ELF 的 `.riscv.attributes`。切回浮点模式时同样要全量重编。
 
 ### 常用 CMake 开关速查
 
@@ -418,4 +417,4 @@ CH32V307、CH592、CH583 等型号已使用[单核启动和节拍配置](single.
 2. 核对原厂启动汇编的 `mstatus`，进入 `main` 时保持 M 态并关闭 `MPIE`/`MIE`。在支持 `INTSYSCR` 的内核上关闭硬件压栈和嵌套，V3A 不写 `0x804`。确认 `mtvec` 模式和向量名与 `WCH_THREADX_IRQ` 一致。
 3. 核对链接脚本的堆、栈和空闲内存。查看原厂 `_sbrk` 用到的符号（通常是 `_end`、`_heap_end`），按本文第二节分开 C 库堆和 `__tx_free_memory_start .. __tx_free_memory_end`，确认栈 16 字节对齐。
 4. 默认用 SysTick 产生 1 kHz 节拍，也可切换到空闲的 TIM/TMR，用 `WCH_THREADX_IRQ` 绑定 `wch_tick_isr()`。确认中断源后调用上游节拍入口或 [C 版入口](../ports/threadx/qingke/compact_tick.h)。
-5. 编好后用 [check.py](../tools/check.py) 检查向量、ABI 和内存边界。上板后核对冷启动、复位、线程切换和长时间运行情况。
+5. 编好后按[移植验收要求](add-target.md#3-准备烧录镜像和移植验收)检查向量、ABI 和内存边界。上板后核对冷启动、复位、线程切换和长时间运行情况。

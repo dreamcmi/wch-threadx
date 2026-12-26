@@ -12,14 +12,14 @@
 
 要补同系列的单核型号，先看[单核清单](single.md)。`targets` 允许直接填目标对象，也可以引用 `profiles` 里的配置名。内核、Flash、RAM、型号宏、SDK 和启动文件都一致时才共用配置。多种容量共用一个 EVT 时，仍按具体芯片核对定时器和分区。
 
-单核通用板不操作引脚，默认复用 `boards/single/`、`soc/single/` 和 `single-debug`、`single-release`。给新 SDK 加一条 [devices.json](../soc/single/devices.json) 记录，按 [device.py](../tools/single/device.py) 选择启动文件和时基。核对识别寄存器后再补 [chip_ids.json](../soc/single/chip_ids.json)，未核实的料号只能离线构建。
+单核通用板不操作引脚，默认复用 `boards/single/`、`soc/single/` 和 `single-debug`、`single-release`。给新 SDK 加一条 [devices.json](../soc/single/devices.json) 记录，在 [prepare.py](../tools/single/prepare.py) 中核对启动文件、内存分区和可用时基。
 
 用现有的 H417 走一遍，可以看到每层从哪里取值。
 
 | [登记表](../manifests/targets.json)中的值 | 使用位置 |
 | --- | --- |
 | 板型键 `ch32h417qeu6` | `WCH_TARGET` 和 `--target` 的值。所有编译单元用 `WCH_BOARD_ID` 记录完整型号 |
-| `series = dual` | 按芯片核数分组。`boards/`、`soc/`、`configs/`、`examples/`、`cmake/` 和 `tools/` 都使用同一个分组名 |
+| `series = dual` | 按芯片核数分组。`boards/`、`soc/`、`configs/`、`examples/` 和 `cmake/` 使用同一个分组名 |
 | `soc = ch32h417` | 记录实际芯片系列。H4 的节拍、向量和核间通信放在 [soc/dual/](../soc/dual/README.md) |
 | `port = qingke` | [公共端口](../ports/threadx/qingke/README.md)和[构建入口](../cmake/ports/qingke.cmake) |
 | `sdk = H417` | [版本清单](../manifests/versions.cmake)里的 `WCH_H417_*`，多个板可以指向同一个 EVT |
@@ -45,29 +45,22 @@ python tools/fetch.py --target ch32h417qeu6
 
 第一次配置完，打开构建目录的 `wch-target.json` 看一下。所有目标都要出现在 `images`，运行 ThreadX 的目标还要出现在 `kernels`。默认 M 态先跑通首次调度、阻塞与唤醒、外设抢占，再开浮点优化、M/U 或多核。
 
-## 3. 给工具提供独立的检查依据
+## 3. 准备烧录镜像和移植验收
 
-在 `tools/<分组>/` 放芯片实现。不要从待测 ELF 反推出正确的 RAM 上界和中断号，应从数据手册、原厂启动文件和已确认的芯片分区取值。
+单核构建直接生成 `single.bin`。双核芯片需要合并镜像时，参考 [H4 构建规则](../cmake/dual/images.cmake)和[镜像布局](porting.md#1-五个-elf-与两个组合-bin)，按新芯片的启动核和分区安排每份 BIN 的 Flash 偏移。
 
-| 模块 | 接口与检查重点 |
-| --- | --- |
-| [layout.py](../tools/dual/layout.py) | `IMAGES` 按构建顺序列出所有镜像，`KERNELS` 列出带内核的镜像。`MODES` 指明各模式运行 ThreadX 的镜像，`BINS` 指明烧录哪个文件。无需组合时 `COMBINED = {}` |
-| [image.py](../tools/dual/image.py) | 实现 `Image(directory, name, *, target=None)` 和 `verify()`。共用 [ElfImage](../tools/elf_image.py) 读段和符号，逐项核对入口、ABI、实际加载地址、向量、栈、堆及版本串 |
-| [flash.py](../tools/dual/flash.py) | 提供 `Board(directory, mode, log, *, checked=None)` 和 `program(flash)`。检查芯片 ID、写入地址与容量，写入后另起连接回读。无 `--flash` 时禁止写入 |
-| [mrs.py](../tools/dual/mrs.py) | 实现 `generate(directory, board)`，按目标选择器件信息，核对实际编译单元、宏、启动文件和链接脚本。[单核导出](../tools/single/mrs.py)只复用可读的工程格式模板 |
+在仓库外的移植验收工具中补齐新目标的检查。根据数据手册、原厂启动文件和已确认的芯片分区确定 RAM 上界和中断号，不能从待测 ELF 反推。逐个核对 ELF 的入口、ABI、加载地址、向量、栈、堆和版本串，逐段比对 BIN，再检查组合镜像的偏移和填充。
 
-需要备用 RAM 下载通道时，再为该系列提供 `evt_flash.py`。H417 的下载地址和保护位规则只适用于本板。
+为新系列写清原厂工具需要选择的完整料号、镜像文件及程序区偏移。实板验证前核对芯片 ID、容量和分区，写入后独立回读校验。参见[用原厂工具烧录](../tools/README.md#用原厂工具烧录)。
 
 ## 4. 验证构建和工程导出
 
-以下命令以现有板为例，换板时同步替换预设、目录和目标名。
+以下命令以现有板为例，换板时同步替换预设、目录和目标名。导出时，[mrs.py](../tools/mrs.py) 按构建清单选择工程模板。新增型号要核对器件、编译单元、ABI、宏、启动文件和链接脚本。
 
 ```powershell
 cmake --preset dual-release
 cmake --build --preset dual-release
-python tools/check.py build/examples/dual-release --target ch32h417qeu6
-python tools/mrs.py build/examples/dual-release
-python tools/flash.py build/examples/dual-release amp --plan
+python tools/mrs.py build/examples/dual-release --target ch32h417qeu6
 ```
 
 每种内核方案至少选一块代表板做[实板回归](../ROADMAP.md#第一阶段验收标准)。验收记录里分开写明编译、仿真、上板和 MRS3 图形界面验证结果。

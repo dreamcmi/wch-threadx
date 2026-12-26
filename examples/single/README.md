@@ -25,9 +25,7 @@ $out = "build/examples/$chip-release"
 python tools/fetch.py --target $chip
 cmake --preset single-release -B $out -DWCH_TARGET=$chip
 cmake --build $out
-python tools/check.py $out --target $chip
-python tools/flash.py $out single --plan
-python tools/mrs.py $out
+python tools/mrs.py $out --target $chip
 ```
 
 切换其他示例建议改用独立构建目录，例如：
@@ -42,10 +40,11 @@ cmake --build build/examples/$chip-queue
 ```powershell
 cmake --preset single-user -B build/examples/$chip-user -DWCH_TARGET=$chip
 cmake --build build/examples/$chip-user
-python tools/check.py build/examples/$chip-user --target $chip
 ```
 
 目录内会生成 `single.elf`、`single.bin`、`device/` 和（运行 `mrs.py` 后的）`mrs3/`。只用 CMake 时可以跳过 `mrs.py`。
+
+核对芯片型号和容量后，将对应构建目录的 `single.bin` 写到程序区偏移 `0`，回读比对一致后再复位运行。操作见[原厂工具烧录](../../tools/README.md#用原厂工具烧录)。
 
 ## 怎么看运行结果
 

@@ -22,8 +22,9 @@
 ```powershell
 cmake --preset dual-release -B build/examples/dual-queue -DWCH_EXAMPLE=queue
 cmake --build build/examples/dual-queue
-python tools/check.py build/examples/dual-queue
 ```
+
+构建时会自动生成[组合镜像](../../docs/porting.md#1-五个-elf-与两个组合-bin)。V3F 单核用 `v3f.bin`，V5F 单核用 `v5f_pair.bin`，双核 AMP 用 `amp_pair.bin`。三种镜像都从程序区偏移 `0` 写入，写完回读比对，详见[原厂工具烧录](../../tools/README.md#用原厂工具烧录)。
 
 烧录后接好 USART2（PA2 接串口模块 RX，115200 8N1）。输出第一列为核编号（`3` 为 V3F，`5` 为 V5F），中间为事件名，末尾为 8 位十六进制数：
 
@@ -39,13 +40,11 @@ python tools/check.py build/examples/dual-queue
 
 ## 体验 M/U 混合态与 PMP
 
-在仓库根目录执行下面四行（前三行只构建和校验，最后一行会把双核示例写入开发板）：
+在仓库根目录构建混合态示例。运行双核 AMP 时，选用 `build/examples/dual-user/amp_pair.bin`。
 
 ```powershell
 cmake --preset dual-user
 cmake --build --preset dual-user
-python tools/check.py build/examples/dual-user
-python tools/flash.py build/examples/dual-user amp --flash
 ```
 
 该预设同时开启 `WCH_USER_MODE` 与 `WCH_PMP`（`dual-release` 默认关闭）：
@@ -64,11 +63,3 @@ python tools/flash.py build/examples/dual-user amp --flash
 
 - 接入外设中断时，不要直接写 `__attribute__((interrupt))` 函数，请按[移植说明](../../docs/porting.md#2-给自己的应用接入外设中断)用 `WCH_THREADX_IRQ` 把向量绑到普通 C 回调，在回调里以 `TX_NO_WAIT` 唤醒线程。
 - 双核应用若沿用 `amp.c` 心跳通道，请保持高频调用 `amp_poll()`（避免触发 5 秒对端超时 `0xA1`）；不需要该通道时可直接以 [basic.c](basic.c) / [queue.c](queue.c) 为起点，替换成自己的 IPC 或共享内存协议。
-
-## 离线验证
-
-没有开发板时，可在构建完成后运行镜像静态校验：
-
-```powershell
-python tools/check.py build/examples/dual-release --check-only
-```

@@ -33,10 +33,9 @@
 ```powershell
 cmake --preset dual-user -DWCH_FAST_ECALL=ON -DWCH_INTEGER_ONLY=OFF
 cmake --build --preset dual-user --parallel 4
-python tools/check.py build/examples/dual-user
 ```
 
-镜像检查通过后，可以[上板看串口](#2-在板上看计数器输出)。
+构建完成后，可以按运行模式选择镜像，[上板看串口](#2-在板上看计数器输出)。
 
 与混合态相关的几个 CMake 选项分工如下：
 
@@ -54,10 +53,9 @@ python tools/check.py build/examples/dual-user
 ```powershell
 cmake --preset dual-user -B build/examples/mu-guide-full -DWCH_FAST_ECALL=OFF
 cmake --build build/examples/mu-guide-full --parallel 4
-python tools/check.py build/examples/mu-guide-full
 ```
 
-CMake 会缓存上次传入的 `-D` 选项，不同配置建议用 `-B` 放进不同目录。改动开关后要重新配置、编译并运行 `check.py`；不要只在示例 `.c` 里手写 `#define WCH_USER_MODE`，那样汇编和链接脚本都不会同步切换。
+CMake 会缓存上次传入的 `-D` 选项，不同配置建议用 `-B` 放进不同目录。改动开关后要重新配置并完整构建。不要只在示例 `.c` 里手写 `#define WCH_USER_MODE`，那样汇编和链接脚本都不会同步切换。
 
 ## 二、把一个现成的线程改到 U 态
 
@@ -165,7 +163,6 @@ example_check(wch_user_thread_create(&producer, "counter", &counter,
 ```powershell
 cmake --preset dual-user -B build/examples/mu-guide-switch -DWCH_PMP=OFF -DWCH_FAST_ECALL=OFF
 cmake --build build/examples/mu-guide-switch --parallel 4
-python tools/check.py build/examples/mu-guide-switch
 ```
 
 ### 2. 复位后确认 M 态入口并锁住芯片控制位
@@ -529,13 +526,9 @@ riscv-wch-elf-addr2line -f -i -e $elf @calls
 
 ### 2. 在板上看计数器输出
 
-把 PA2 接到 WCH-LinkE 串口的 RX，两边共地，串口设为 115200、8N1。下面这条命令会覆盖板上固件。只跑一个核时，把 `amp` 换成 `v3f` 或 `v5f`。
+把 PA2 接到 WCH-LinkE 串口的 RX，两边共地，串口设为 115200、8N1。从 `build/examples/dual-user/` 选择构建时生成的镜像。写入时从程序区偏移 `0` 开始，写完回读比对，详见[原厂工具烧录](../tools/README.md#用原厂工具烧录)。
 
-```powershell
-python tools/flash.py build/examples/dual-user amp --flash
-```
-
-V5F 单核使用带 V3F 引导的 `v5f_pair.bin`，`v5f_boot` 唤醒 V5F 后休眠。AMP 使用 `amp_pair.bin`，两核各跑一套计数器，只有 V3F 从串口输出。下面是 AMP 每满 100 条消息时的一组示意输出。
+V3F 单核使用 `v3f.bin`。V5F 单核使用带 V3F 引导的 `v5f_pair.bin`，`v5f_boot` 唤醒 V5F 后休眠。AMP 使用 `amp_pair.bin`，两核各跑一套计数器，只有 V3F 从串口输出。下面是 AMP 每满 100 条消息时的一组示意输出。
 
 ```text
 3 count 00000001
