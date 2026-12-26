@@ -25,8 +25,8 @@ python -m pip install -r tools/requirements.txt
 | [probe.py](probe.py) | 定位 OpenOCD，生成读内存指令，解析带地址的回读结果 |
 | [requirements.txt](requirements.txt) | 锁定 `ninja`、`pyelftools`、`unicorn`、`pyserial` 的精确版本 |
 | [fetch.py](fetch.py) | 按 [versions.cmake](../manifests/versions.cmake) 从官网下载原厂 EVT 和 ThreadX 压缩包到 `.cache/`，校验 SHA-256 和 Git 提交号，再解压需要的文件到 `third_party/`（发现本地篡改过原厂文件会拒绝覆盖） |
-| [check.py](check.py) | 逐一核对本板的 ELF 和 BIN，全部通过后按布局生成组合镜像。传 `--check-only` 时只读核对已有的组合文件 |
-| [flash.py](flash.py) | `--plan` 只读本地文件。其他模式会连接 WCH-Link，核对目标 ID 后校验并复位。`--flash` 会擦写 Flash，另起连接核对写入结果。单核运行模式为 `single`，H4 为 `v3f`、`v5f`、`amp` |
+| [check.py](check.py) | 逐一核对本板的 ELF 和 BIN，全部通过后按布局生成组合镜像。`--check-only` 只读检查，要求所有组合文件已存在且内容正确 |
+| [flash.py](flash.py) | 查看[烧录计划](#烧录预览与校验)或经 WCH-Link 校验、烧录。单核运行模式为 `single`，H4 为 `v3f`、`v5f`、`amp` |
 | [mrs.py](mrs.py) | 读取构建目录里的 `compile_commands.json`，套用 EVT 的 `.wvproj` / `.wvsln` 模板，把本次编译真正用到的源码、头文件、宏定义和生成好的启动汇编/链接脚本打包导出成 MounRiver Studio 3 工程 |
 | [evt_flash.py](evt_flash.py) | 备用烧录通道：把 [evt_load.c](dual/README.md) 编成 V3F 驻 RAM 下载程序，连同待烧镜像一起载入 SRAM 跑原厂 Flash 驱动写入。平时不用它，只有显式传 `--flash` 和 `--log` 才会执行 |
 
@@ -61,6 +61,8 @@ python tools/mrs.py build/examples/dual-release
 - 仓库的自动化验证针对 CMake 产物。`mrs.py` 已验证工程导出，MRS3 图形界面里的编译、烧录和单步调试列在[适配计划](../ROADMAP.md)中。
 
 ## 烧录预览与校验
+
+`--plan` 与 `--flash` 互斥。预览只读本地构建产物，不连接 WCH-Link，不创建日志目录。H4 还未生成组合 BIN 时，工具在内存中拼接并显示目标镜像的长度和 SHA-256。已有的组合 BIN 都要通过比对，出错时保留原文件。
 
 ```powershell
 python tools/flash.py build/examples/dual-release amp --plan

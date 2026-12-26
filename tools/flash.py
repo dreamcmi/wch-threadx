@@ -29,13 +29,14 @@ def main(*, backup=False):
     modes = target.tool("layout").MODES
     if args.mode not in modes:
         parser.error(f"{target.name} 支持的模式为 {', '.join(modes)}")
-    check(directory, target.name)
     if backup and target.name != DEFAULT:
         parser.error("备用下载器只支持已验证的 CH32H417QEU6 官方板")
-    board = target.tool("flash").Board(directory, args.mode, args.log)
+    plan = not backup and args.plan
+    images = check(directory, target.name, write=not plan, allow_missing=plan)
+    board = target.tool("flash").Board(directory, args.mode, args.log, checked=images)
     if backup:
         target.tool("evt_flash").program(board)
-    elif args.plan:
+    elif plan:
         board.plan()
     else:
         board.program(args.flash)

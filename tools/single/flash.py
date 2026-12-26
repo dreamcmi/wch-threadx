@@ -37,11 +37,14 @@ def identity(board):
 
 class Board:
     """@brief 构造和 plan 只读构建产物。仅 program 会接触调试器。"""
-    def __init__(self, directory, mode, log):
+    def __init__(self, directory, mode, log, *, checked=None):
         self.target = from_build(directory)
         require(self.target.series == "single" and mode == "single", "单核模式不符")
-        self.image = Image(directory, mode, target=self.target)
-        self.image.verify()
+        if checked is None:
+            self.image = Image(directory, mode, target=self.target)
+            self.image.verify()
+        else:
+            self.image = checked[mode]
         self.bin = directory / BINS[mode]
         self.sha = hashlib.sha256(self.image.binary).hexdigest()
         self.key = identity(self.target)

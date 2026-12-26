@@ -25,8 +25,8 @@ def combine(images, names):
     return bytes(output)
 
 
-def check(directory, expected=None, *, write=True):
-    """@brief 校验全部镜像。复核旧基线时传 write=False，避免覆盖原有的组合文件。"""
+def check(directory, expected=None, *, write=True, allow_missing=False):
+    """@brief 校验全部镜像。只读复核默认要求组合文件齐全，下载预览允许尚未生成的组合文件。"""
     board = from_build(directory, expected)
     layout = board.tool("layout")
     image_type = board.tool("image").Image
@@ -38,7 +38,7 @@ def check(directory, expected=None, *, write=True):
         path = directory / name
         if write:
             path.write_bytes(data)
-        else:
+        elif not allow_missing or path.exists():
             require(path.read_bytes() == data, f"{name}: 组合镜像与各段原始数据不一致")
     return images
 

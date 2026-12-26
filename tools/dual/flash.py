@@ -6,28 +6,35 @@
 import hashlib
 import subprocess
 
+from check import combine
 from probe import OPENOCD, Identity, now, parse_words
 from target import DEFAULT, from_build, require
 from .image import Image
-from .layout import BINS, CHIP, ID_ADDRESS, MODES, PACKAGES
+from .layout import BINS, CHIP, COMBINED, ID_ADDRESS, MODES, PACKAGES
 
 
 class Board:
     """@brief 选择单核或双核镜像，校验目标芯片并记录 OpenOCD 输出。"""
 
-    def __init__(self, directory, mode, log):
+    def __init__(self, directory, mode, log, *, checked=None):
         """@brief 从 ELF 解析符号，避免不同优化级别下地址漂移。"""
         self.mode = mode
         self.target = from_build(directory)
         self.key = (Identity(ID_ADDRESS, 0xffffffff, CHIP) if self.target.name == DEFAULT else
                     Identity(ID_ADDRESS, 0xffffff0f, PACKAGES[self.target.name]))
-        self.images = [Image(directory, name, target=self.target) for name in MODES[mode]]
         self.bin = directory / BINS[mode]
-        self.size = self.bin.stat().st_size
-        self.sha = hashlib.sha256(self.bin.read_bytes()).hexdigest()
+        if checked is None:
+            self.images = [Image(directory, name, target=self.target) for name in MODES[mode]]
+            data = self.bin.read_bytes()
+        else:
+            # --plan 也支持仅完成构建的目录，组合文件缺失时直接使用已校验的各段。
+            self.images = [checked[name] for name in MODES[mode]]
+            parts = COMBINED.get(self.bin.name)
+            data = combine(checked, parts) if parts else self.images[0].binary
+        self.size = len(data)
+        self.sha = hashlib.sha256(data).hexdigest()
         self.log = log
         self.prefix = f"{directory.name}-{mode}"
-        self.log.mkdir(exist_ok=True, parents=True)
 
     def plan(self):
         """@brief 只打印期望的硬件 ID、掩码和完整下载范围。"""
@@ -36,6 +43,7 @@ class Board:
 
     def run(self, cmd, *, timeout=75, reset_run=True):
         """@brief 先检查 ID。板测采样后默认复位，写入和校验时保持停核。"""
+        self.log.mkdir(exist_ok=True, parents=True)
         before = "tcl_port disabled; telnet_port disabled; init; targets wch_riscv.cpu.0; halt; "
         after = "reset run; shutdown" if reset_run else "halt; shutdown"
         args = [str(OPENOCD / "openocd.exe"), "-f", str(OPENOCD / "wch-dual-core.cfg"),
