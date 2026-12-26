@@ -14,6 +14,7 @@ MANIFESTS = ROOT / "manifests"
 CATALOG = json.loads((MANIFESTS / "targets.json").read_bytes())
 TARGETS = CATALOG["targets"]
 DEFAULT = CATALOG["default"]
+FLOAT_CORES = {"V3F", "V4F"}
 
 
 def require(ok, detail):
@@ -117,6 +118,7 @@ def select(name):
     for value in (board.series, board.soc, board.sdk, board.port):
         require(re.fullmatch("[A-Za-z][A-Za-z0-9_]*", value), f"非法目标名 {value}")
     require(type(board.gcc) is int and board.gcc > 0, "gcc")
+    require(board.series in ("single", "dual"), f"不支持的目标分组 {board.series}")
     if board.series == "single":
         require(name.startswith(board.soc) and board.flash > 0 and board.ram >= 2, f"无效分区 {name}")
         require(re.fullmatch(r"V[234][A-Z]", board.core), f"无效内核 {board.core}")
@@ -129,6 +131,23 @@ def add_target(parser, *, default=DEFAULT):
     """@brief 未构建时用默认板型。已有构建目录时可用此参数额外指定期望的板型。"""
     parser.add_argument("--target", choices=sorted(TARGETS), metavar="WCH_TARGET", default=default,
                         help="目标型号，运行 python tools/fetch.py --list-targets 查看")
+
+
+def abi(board, integer):
+    """@brief 只启用实际使用的 ISA。V2C 支持乘法子集，V3V 基线不启用向量。"""
+    if board.series == "dual":
+        require(board.sdk == "H417", f"未登记的双核 ABI {board.sdk}")
+        return ("rv32imac", "ilp32") if integer else ("rv32imafc", "ilp32f")
+    require(integer or board.core in FLOAT_CORES, f"{board.name} 不支持单精度浮点上下文，请设 WCH_INTEGER_ONLY=ON")
+    if not integer:
+        return "rv32imafc", "ilp32f"
+    if board.rv32e:
+        return ("rv32ec" if board.core == "V2A" else "rv32ec_zmmul"), "ilp32e"
+    if board.core in {"V3B", "V3C"}:
+        return "rv32imc", "ilp32"
+    require(board.core in FLOAT_CORES | {"V3V", "V3A", "V4A", "V4B", "V4C", "V4J"},
+            f"未知内核 {board.core}")
+    return "rv32imac", "ilp32"
 
 
 class ImageConfig:

@@ -3,15 +3,341 @@
 @brief 按构建目录中记录的板型和工具链导出 MounRiver Studio 3 工程。
 """
 import argparse
+import json
+import os
+import re
+import shutil
 from pathlib import Path
 
-from target import add_target, from_build
+from fetch import MRS_ROOT, package_zip
+from target import ROOT, abi, add_target, cmake_enabled, require, sdk_lock, select
+
+PROJECT = "${project}/"
+SDK = "${WCH:SDK:default}/RISC-V/"
+# @brief MRS 用同一个系列目录管理多个料号。烧录类型取自对应的原厂 -flash.json。
+SERIES = {"V407": "CH32V4X7", "X035": "CH32X035", "X315": "CH32X315", "CH569": "CH56X",
+          "CH572": "CH572", "CH573": "CH57X", "CH581": "CH585", "CH583": "CH58X",
+          "CH585": "CH585", "CH587": "CH587", "CH592": "CH59X", "CH595": "CH595"}
+
+# @brief 采用原厂工程的枚举拼写。M030、V205、V407、X315 和 CH564 默认单线。
+# CH572、CH585 组按 EVT 的单线选项导出。实板的调试接口仍受接线和 ISP 配置约束。
+ONE_WIRE = {"V003", "V006", "CH641", "M030", "V205", "V407", "X315",
+            "CH564", "CH572", "CH581", "CH585", "CH587"}
+
+# @brief 顺序对应 Run_Core=0/1/2，每组按 V3F、V5F 排列。
+H4 = {"V3Only": ("v3f",), "V5Only": ("v5f_boot", "v5f"), "AMP": ("amp_v3f", "amp_v5f")}
+
+
+def check_define(rows, key, value):
+    """@brief 每个编译单元都要恰好定义一次指定宏。"""
+    pattern = re.compile(rf"(?:^|\s)-D{key}=(\S+)")
+    for row in rows:
+        require(pattern.findall(row["command"]) == [value], f"{row['file']}: 应定义 {key}={value}")
+
+
+class Build:
+    """@brief 单双核共用同一份 CMake 配置和编译清单，导出无需链接产物。"""
+
+    def __init__(self, directory, expected):
+        self.directory = directory
+        info = json.loads((directory / "wch-target.json").read_bytes())
+        cache = (directory / "CMakeCache.txt").read_text(encoding="utf8")
+        self.options = dict(re.findall(r"^(WCH_\w+):\w+=(.*)$", cache, re.M))
+        self.board = board = select(info.get("target"))
+        require(expected is None or expected == board.name, f"期望目标 {expected}，实际为 {board.name}")
+        require(self.options.get("WCH_TARGET") == self.options.get("WCH_CONFIGURED_TARGET") == board.name,
+                "构建目录与目标板不符")
+        require(type(info.get("image_format")) is int and info["image_format"] == 1,
+                "缺少当前镜像身份版本，请重新配置")
+        images = ["single"] if board.series == "single" else [n for group in H4.values() for n in group]
+        fields = dict(series=board.series, soc=board.soc, port=board.port, evt=board.lock["WCH_LABEL"],
+                      threadx=board.lock["TX_TAG"], commit=board.lock["TX_REV"], images=images,
+                      kernels=[n for n in images if n != "v5f_boot"])
+        for key, value in fields.items():
+            require(info.get(key) == value, f"{key} 与目标清单不一致，请重新配置")
+        require(info.get("compiler", "").startswith(f"{board.gcc}."), "GCC 版本不符")
+        self.integer = cmake_enabled(self.options["WCH_INTEGER_ONLY"])
+        self.abi = abi(board, self.integer)
+        self.units = {}
+        rows = json.loads((directory / "compile_commands.json").read_bytes())
+        check_define(rows, "WCH_BOARD_ID", board.name)
+        for row in rows:
+            output = row.get("output", "").replace("\\", "/")
+            unit = re.search(r"(?:^|/)CMakeFiles/([^/]+)\.dir/", output)
+            require(unit, "编译清单缺少有效 output，请用 CMake 3.26 或更高版本重新配置")
+            self.units.setdefault(unit[1], []).append(row)
+        if board.series == "dual":
+            self.check_timers(images)
+        for name in images:
+            self.check_role(name)
+
+    def check_timers(self, images):
+        """@brief 引导、运行核和原厂库都必须使用 CMake 解析后的同一对时基。"""
+        timers = self.options.get("WCH_H4_TIMERS", "").split(",")
+        require(len(timers) == 2 and all(re.fullmatch("255|[2-7]", t) for t in timers)
+                and (timers[0] == "255" or timers[0] != timers[1]), "双核时基配置无效，请重新配置")
+        rows = [row for unit, group in self.units.items() if unit.removesuffix("_evt") in images for row in group]
+        for core, value in zip(("V3F", "V5F"), timers):
+            key = f"WCH_{core}_TIM"
+            option = self.options[key].lower()
+            require(option in ("auto", value) or (option == "systick" and value == "255"), f"{key} 与缓存不符")
+            check_define(rows, key, value)
+
+    def check_role(self, name):
+        """@brief 引导不带示例，运行核的示例源码、配置与用途宏须一致。"""
+        choice = self.options["WCH_EXAMPLE"]
+        if name == "v5f_boot":
+            role = "boot"
+        elif cmake_enabled(self.options["WCH_USER_MODE"]):
+            require(choice in ("auto", "user_mode"), "混合态示例选择不符")
+            role = "user_amp" if name in H4["AMP"] else "user_mode"
+        elif choice == "auto" or (choice == "amp" and self.board.series == "dual"):
+            role = "amp" if name in H4["AMP"] else "basic"
+        else:
+            require(choice in ("basic", "timer", "queue"), "未知示例")
+            role = choice
+        rows = self.units.get(name, ())
+        examples = [p for r in rows if (p := Path(r["file"])).is_relative_to(ROOT / "examples")]
+        expected = [] if role == "boot" else [ROOT / "examples" / self.board.series / (role + ".c")]
+        require(examples == expected, f"{name}: 示例源码与配置不符")
+        check_define(rows, "WCH_IMAGE_ROLE", role)
+
+
+def relative(path, base):
+    """@brief 使用相对路径，保持整个工作区可移动。"""
+    return Path(os.path.relpath(path, base)).as_posix()
+
+
+def project_sources(build, name, *, kernel="threadx"):
+    """@brief 逐个检查工程的编译选项及源文件，阻止混用 ABI、重复编译或遗漏端口入口。"""
+    board = build.board
+    units = {name, name + "_evt"}
+    if kernel:
+        units.update((kernel, board.port))
+    require(units <= build.units.keys(), f"{name}: 缺少编译目标 {units - build.units.keys()}")
+    rows = [row for unit in units for row in build.units[unit]]
+    sources = set()
+    for row in rows:
+        path = Path(row["file"]).resolve()
+        require(path.is_file() and path not in sources, f"MRS 源文件缺失或重复: {path}")
+        sources.add(path)
+        for key, value in zip(("march", "mabi"), build.abi):
+            require(re.findall(rf"(?:^|\s)-{key}=(\S+)", row["command"]) == [value],
+                    f"MRS 目标 ABI 不一致: {path.name} 应使用 -{key}={value}")
+    require(ROOT / "boards" / board.series / "boot.c" in sources, f"{name}: 缺少板级引导")
+    if kernel:
+        for path in (board.arch_dir / "context.S", board.port_dir / "dispatch.c",
+                     ROOT / "soc" / board.series / "tick.c"):
+            require(path in sources, f"MRS 缺少端口源码 {path.name}，请重新配置并构建")
+    return sources, rows
+
+
+def write_project(build, output, proj, *, sources, groups, generated, includes, defines):
+    """@brief 按编译清单链接源目录，复制生成文件并统一设置汇编、C、链接及调试工具链。"""
+    board = build.board
+    basic = proj["basic"]
+    config, = proj["buildConfig"]["configurations"]
+    linked, excluded = [], []
+    selected = sources.intersection(generated)
+    dirs = {p.parent for p in sources - selected}
+    if groups is None:
+        groups = {f"{p.name}_{i}": p for i, p in enumerate(sorted(dirs))}
+    for label, src in groups.items():
+        if src not in dirs:
+            continue
+        linked.append({"name": label, "location": relative(src, output)})
+        for item in sorted(src.iterdir()):
+            if item in sources:
+                selected.add(item)
+            elif item.is_dir() or item.suffix.lower() in {".c", ".s", ".cpp", ".cc"}:
+                excluded.append(PROJECT + label + "/" + item.name)
+    require(selected == sources, f"MRS 未归组的源码 {sources - selected}")
+    basic["linkedFolders"] = linked
+    config["excludeResources"] = excluded
+    chain = "${WCH:Toolchain:GCC" + str(board.gcc) + "}"
+    config["component_toolchain"] = chain
+    proj["debugConfigurations"]["gdbCfg"]["executable"] = chain
+    config["ccompiler"]["optimization"]["language_standard"] = "gnu11"
+    config["optimization"]["level"] = "size"
+    fp = "none" if build.integer else "single"
+    config["riscvTargetProcessor"].update(floating_point=fp, floating_point_ABI=fp,
+                                         extra_compressed_extension=False, bit_extension=False,
+                                         small_data_limit=0, save_restore=False)
+    includes = [PROJECT + relative(path, output) for path in includes]
+    for kind in ("assembler", "ccompiler"):
+        config[kind]["includes"]["include_paths"] = includes
+        config[kind]["preprocessor"]["defined_symbols"] = defines
+    linker, = [name for name in generated.values() if name.endswith(".ld")]
+    for kind in ("clinker", "cpplinker"):
+        config[kind]["general"]["scriptFiles"] = [PROJECT + "Generated/" + linker]
+    folder = output / "Generated"
+    folder.mkdir(parents=True, exist_ok=True)
+    generated[build.directory / "firmware_versions.h"] = "firmware_versions.h"
+    for src, name in generated.items():
+        shutil.copyfile(src, folder / name)
+    project = output / (basic["projectName"] + ".wvproj")
+    project.write_text(json.dumps(proj, indent=2, ensure_ascii=False) + "\n", encoding="utf8")
+    return project
+
+
+def project_template():
+    """@brief 只借用原厂公开的单核工程格式。部分 EVT 的 wvproj 不是 JSON，不能直接改写。"""
+    lock = sdk_lock("V006")
+    with package_zip("WCH", lock) as z:
+        data = z.read(lock["WCH_ROOT"] + "/GPIO/GPIO_Toggle/GPIO_Toggle.wvproj")
+    return json.loads(data.decode("utf-8-sig"))
+
+
+def chip(board):
+    """@brief 读取本机 MRS3 已安装的烧录和 SVD 描述。只取元数据，不执行下载命令。"""
+    series = SERIES.get(board.sdk, board.soc.upper())
+    base = MRS_ROOT / "SDK/default/RISC-V"
+    info = base / series / "NoneOS"
+    # CCT6 和早期 V203 同名，但硬件和烧录类型属于 V205。
+    key = "CH32V205" if board.sdk == "V205" else series
+    directory = base / key / "NoneOS"
+    metadata = directory / (key + "-flash.json")
+    require(metadata.is_file(), f"请将 WCH_MRS_ROOT 指向 MRS3 的 components/WCH，缺少 {metadata}")
+    flash = json.loads(metadata.read_bytes())
+    svd, = directory.glob("*.svd")
+    part = board.name.upper()
+    if part.startswith("CH32") and part[-1].isdigit() and not (info / (part + ".zip")).exists():
+        part = part[:-1]
+    if not (info / (part + ".zip")).is_file():
+        print(f"{board.name} 本机 MRS3 暂无该封装的模板，保留真实型号，导出后需核对 IDE 识别")
+    return series, part, flash, SDK + svd.relative_to(base).as_posix()
+
+
+def compile_options(commands, board):
+    """@brief 所有编译单元的目标选项必须一致，避免导出时混用不同宏和头文件。"""
+    options = set()
+    for item in commands:
+        cmd = item["command"]
+        flags = tuple(re.findall(r" -D([\w=]+)", cmd))
+        includes = tuple(Path(a or b).resolve() for a, b in
+                         re.findall(r'(?: -I ?| -isystem )(?:"([^"]+)"|(\S+))', cmd))
+        options.add((flags, includes))
+    require(len(options) == 1, "MRS 工程要求所有编译单元使用相同的宏和头文件路径")
+    symbols, includes = options.pop()
+    require("WCH_BOARD_ID=" + board.name in symbols and "TX_INCLUDE_USER_DEFINE_FILE" in symbols,
+            "MRS 缺少目标或 ThreadX 宏")
+    port_paths = {p for p in includes if p.is_relative_to(board.port_dir)}
+    require(port_paths == {board.port_dir, board.arch_dir}, "青稞端口头文件路径不匹配，请重新配置并构建后再导出")
+    require(all(p.is_dir() for p in includes), "MRS 头文件目录缺失")
+    return list(symbols), includes
+
+
+def export_single(build):
+    """@brief 每个构建目录只生成一个单核项目。导出后只用 MRS 打开 .wvproj 即可。"""
+    directory, board = build.directory, build.board
+    sources, commands = project_sources(build, "single")
+    require(len(commands) == sum(map(len, build.units.values())), "单核工程包含未识别的编译目标")
+    symbols, paths = compile_options(commands, board)
+    series, part, flash, svd = chip(board)
+    name = "ThreadX_" + board.name.upper()
+    output = directory / "mrs3" / name
+    proj = project_template()
+    basic = proj["basic"]
+    basic["projectName"] = name
+    basic["chipInfo"].update(series=series, mcu=part, peripheral_version="1.0",
+                             description=f"@file {name}.wvproj @brief {board.name} {board.core} "
+                                         f"{board.lock['WCH_LABEL']} 单核移植。")
+    config, = proj["buildConfig"]["configurations"]
+    device = directory / "device"
+    copied = {p for p in sources if p.parent == device}
+    require(device / "startup.S" in copied, "缺少启动汇编")
+    generated = {p: p.name for p in (*copied, device / "Link.ld", device / "wch_device.h")}
+    includes = list(dict.fromkeys(output / "Generated" if p in (directory, device) else p for p in paths))
+    march, _ = build.abi
+    base = march.split("_")[0]
+    config["riscvTargetProcessor"].update(
+        architecture=base[:5], multiply_extension="m" in base, atomic_extension="a" in base,
+        multiplication_subset_of_the_M_extension="zmmul" in march, compressed_extension=True,
+        integer_ABI="ilp32e" if base.startswith("rv32e") else "ilp32", other_target_flags="")
+    for kind in ("clinker", "cpplinker"):
+        misc = config[kind]["miscellaneous"]
+        flags = "-Wl,--wrap=_sbrk,--undefined=wch_firmware,--undefined=wch_tick_config"
+        misc.update(use_wch_printf=False, other_linker_flags=flags)
+        if board.sdk == "CH564":
+            misc["other_objects"] = [PROJECT + relative(board.evt / "Flashlib/libISP564.a", output)]
+    proj["flashConfig"].update(mcutype=flash["type"], address=flash["flash_address"],
+                               target_path=f"obj\\{name}.hex", erase=False,
+                               debug_interface_mode="1-wire serial" if board.sdk in ONE_WIRE
+                               else "2-wires serial")
+    debug = proj["debugConfigurations"]
+    debug["gdbCfg"]["commands"] = ["set mem inaccessible-by-default off", "set architecture riscv:rv32",
+                                   "set remotetimeout unlimited"]
+    debug["svdpath"] = svd
+    debug["reserve"].update(PROGRAM_NAME=f"obj/{name}.elf", PROJECT_ATTR=name)
+    project = write_project(build, output, proj, sources=sources, groups=None, generated=generated,
+                            includes=includes, defines=symbols)
+    print(board.name, len(sources), "个源文件", relative(project, ROOT))
+    return project
+
+
+def export_core(build, folder, target, core, mode):
+    """@brief 继承 EVT 芯片和调试设置，仅纳入此目标实际使用的源文件。"""
+    directory, board = build.directory, build.board
+    evt = board.evt
+    example = evt / "GPIO/GPIO_Toggle"
+    tx = ROOT / "third_party" / ("threadx-" + board.lock["TX_TAG"].lstrip("v"))
+    output = folder / core
+    name = f"ThreadX_{folder.name}_{core}"
+    template = "GPIO_Toggle_" + core
+    raw = (example / core / (template + ".wvproj")).read_text("utf-8-sig")
+    proj = json.loads(raw.replace(template, name))
+    basic = proj["basic"]
+    basic["chipInfo"]["mcu"] = board.name[:-1].upper()
+    basic["chipInfo"]["description"] = f"@file {name}.wvproj @brief {board.lock['WCH_LABEL']} 双核系列适配工程。"
+    basic["projectName"] = name
+    if mode == 0:
+        basic["kernel"]["mate"] = ""
+        basic["kernel"]["debugOptions"]["dualCoreDebug"] = False
+        basic["kernel"]["mergedOptions"]["mergedList"]["files"] = []
+    kernel = None
+    if target != "v5f_boot":
+        use_v5_kernel = core == "V5F" and all(cmake_enabled(build.options[k])
+                                             for k in ("WCH_INLINE_IRQ", "WCH_V5F_SINGLE_CSR_RESTORE"))
+        kernel = "threadx_v5f" if use_v5_kernel else "threadx"
+    sources, entries = project_sources(build, target, kernel=kernel)
+    defines = sorted({d for c in entries for d in re.findall(r" -D([\w=]+)", c["command"])})
+    keys = {d.split("=")[0] for d in defines}
+    required = {"TX_INCLUDE_USER_DEFINE_FILE", "WCH_V3F_TIM", "WCH_V5F_TIM", f"Core_{core}"}
+    require(required <= keys and f"Run_Core={mode}" in defines, f"{target}: {defines}")
+    groups = {"Core": evt / "SRC/Core", "Debug": evt / "SRC/Debug",
+              "Startup": evt / "SRC/Startup", "Driver": evt / "SRC/Peripheral/src",
+              "System": example / core / "User", "Board": ROOT / "boards" / board.series,
+              "SoC": ROOT / "soc" / board.series, "Kernel": tx / "common/src",
+              "RV32": tx / "ports/risc-v32/gnu/src", "Port": board.port_dir, "Context": board.arch_dir,
+              "Example": ROOT / "examples" / board.series}
+    require((groups["SoC"] / "fault.S" in sources) == ("WCH_USER_MODE" not in keys),
+            f"{target}: fault.S 与运行模式不符，请重新配置并构建后再导出")
+    startup = directory / (target + "_startup.S")
+    require(startup in sources, f"{target}: 缺少启动汇编")
+    generated = {startup: startup.name, directory / (target + ".ld"): "layout.ld"}
+    includes = [output / "Generated", ROOT / "configs" / board.series, groups["Context"], groups["Port"],
+                tx / "common/inc", tx / "ports/risc-v32/common",
+                groups["SoC"], groups["System"], groups["Core"], groups["Debug"], evt / "SRC/Peripheral/inc"]
+    project = write_project(build, output, proj, sources=sources, groups=groups, generated=generated,
+                            includes=includes, defines=defines)
+    print(target, len(sources), "sources", relative(project, ROOT))
+
+
+def export_dual(build):
+    """@brief 分开生成三个模式的工程，避免一个核误用另外一种模式的宏或链接脚本。"""
+    template = (build.board.evt / "GPIO/GPIO_Toggle/GPIO_Toggle.wvsln").read_text(encoding="utf-8-sig")
+    for mode, (name, targets) in enumerate(H4.items()):
+        folder = build.directory / "mrs3" / name
+        for target, core in zip(targets, ("V3F", "V5F")):
+            export_core(build, folder, target, core, mode)
+        lines = [line for line in template.splitlines() if mode or not line.endswith("V5F")]
+        (folder / ("ThreadX_" + name + ".wvsln")).write_text("\n".join(lines) + "\n", encoding="utf8")
 
 
 def generate(directory, expected=None):
     """@brief 校验目标身份，模板和编译单元的选择交给对应系列。"""
-    target = from_build(directory, expected)
-    target.tool("mrs").generate(directory, target)
+    build = Build(directory.resolve(), expected)
+    return export_single(build) if build.board.series == "single" else export_dual(build)
 
 
 if __name__ == "__main__":
@@ -19,4 +345,4 @@ if __name__ == "__main__":
     parser.add_argument("directory", type=Path)
     add_target(parser, default=None)
     args = parser.parse_args()
-    generate(args.directory.resolve(), args.target)
+    generate(args.directory, args.target)
