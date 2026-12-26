@@ -1,0 +1,18 @@
+<!-- SPDX-License-Identifier: Apache-2.0
+     @file README.md
+     @brief NetX Duo 网络驱动按以太网控制器 IP 选择。 -->
+
+# NetX Duo 网络端口
+
+按 MAC 寄存器和 DMA 描述符格式选择端口。CH32V307 和 CH32V317 使用同一套 [ETH MAC](eth/README.md)，分别连接片内 10M 和 10/100M PHY。两种速率共用一份 `wch_netx_driver()`。
+
+| 改动对象 | 入口 |
+| --- | --- |
+| NetX 驱动命令、收发队列和包所有权 | [eth/netx_driver.c](eth/netx_driver.c)、[eth/netx_driver.h](eth/netx_driver.h) |
+| 原厂寄存器、芯片修订版、MAC 初始化和中断绑定 | [CH32V30x 芯片层](../../soc/single/ch32v30x/README.md) |
+| 引脚、时钟、PHY 复位和链路协商 | [V307](../../boards/single/ch32v307/README.md)、[V317](../../boards/single/ch32v317/README.md) |
+| IP 地址、包池和回显服务 | [单核示例](../../examples/single/README.md#netx-duo-直连回显) |
+
+[构建入口](../../cmake/single/netx.cmake) 分别选择网络端口、芯片实现和板级文件。NetX Duo 的处理器适配头 `nx_port.h` 仍按[构建说明](../../cmake/single/README.md)生成到构建目录。
+
+接入新芯片时，先核对 MAC 寄存器、描述符、DMA 所有权和中断清除方式。兼容的控制器可以复用现有端口。不同控制器使用独立目录，每个镜像只选择一套驱动。

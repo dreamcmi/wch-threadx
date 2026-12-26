@@ -12,6 +12,7 @@
 | 查某个单核芯片用哪套 EVT、如何选 TIM 或发现时钟问题 | [单核青稞移植](single.md) |
 | 移植内核、接入外设中断、改节拍或调试 AMP | [H417 基础移植](porting.md) |
 | 用 TraceX 查看线程、队列和中断事件 | [启用追踪与导出 .trx 文件](tracex.md) |
+| 用 NetX Duo 直连测试 V307 和 V317 | [接线和回显](../examples/single/README.md#netx-duo-直连回显)、[驱动和包所有权](../ports/netxduo/eth/README.md) |
 | 把一个 M 线程改到 U 态，单步跟踪换栈、阻塞和恢复 | [M/U 移植教程](user-mode-porting.md) |
 | 查创建参数、系统调用、栈大小和 PMP 权限 | [M/U 接口速查](user-mode.md) |
 

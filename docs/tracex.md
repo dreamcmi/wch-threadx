@@ -60,7 +60,7 @@ dump binary memory threadx.trx &wch_trace_buffer[0] (&wch_trace_buffer+1)
 | `WCH_TRACE_OBJECTS` | `16` | 对象表项数，给线程、队列、定时器等留足位置，包含启用的系统定时器线程 |
 | `WCH_TRACE_CLOCK` | `timer` | 复用节拍计数器。改为 `sequence` 时按事件递增，只反映先后顺序 |
 
-对象表按每个运行核单独计算。`basic` 和 `amp` 默认各需 2 项，`timer`、`queue` 和 M/U 示例各需 4 项。使用 `TX_TIMER_PROCESS_IN_ISR` 时没有系统定时器线程，分别减 1 项。低于内置示例的估算值时 CMake 会给出警告，仍可构建。表满后事件继续写入，新增对象的名字可能缺失。自定义应用请按同时存在的对象峰值预留。
+对象表按每个运行核单独计算。`basic` 和 `amp` 默认各需 2 项，`timer`、`queue` 和 M/U 示例各需 4 项。使用 `TX_TIMER_PROCESS_IN_ISR` 时没有系统定时器线程，分别减 1 项。[V307 和 V317 的 NetX Duo 示例](../cmake/single/README.md)需 13 项，建议将 `WCH_TRACE_BYTES` 调为 1536 以适配 32 KiB RAM。低于内置示例的估算值时 CMake 会给出警告，仍可构建。表满后事件继续写入，新增对象的名字可能缺失。自定义应用请按同时存在的对象峰值预留。
 
 当前 RV32 布局的头部占 48 字节，每个对象占 48 字节，每条事件占 32 字节。8 KiB、16 个对象能容纳 230 条事件。1 kHz 节拍每秒至少写入 2000 条中断进出事件，最多约保留 115 ms，其他事件会缩短时间窗口。缓冲区写满会覆盖最旧的记录。扩容前查看链接报告，给线程栈和应用数据留出余量。
 

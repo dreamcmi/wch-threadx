@@ -81,6 +81,10 @@ cmake --build $out
 
 默认构建最简的 `basic` 示例，可传 `-DWCH_EXAMPLE=timer` 或 `queue` 切换示例；单核默认关闭 M/U 与 PMP，支持 U 态的型号可改用 `single-user` 预设（无硬件 PMP 的 V4B/V3B 追加 `-DWCH_PMP=OFF`），详见[单核示例](examples/single/README.md)、[单核说明](docs/single.md)与 [M/U 与 PMP 指南](docs/user-mode.md)。
 
+### 用 NetX Duo 测试 V307 和 V317 以太网
+
+CH32V307VCT6 的 `single-netx` 使用片内 10M PHY，CH32V317WCU6 的 `single-netx-v317` 使用片内 10/100M PHY。两块板都已直连电脑验证 IPv4、ARP、Ping 和 UDP/TCP 回显，V317 实测协商到 100 Mbps 全双工。按板型运行 `python tools/fetch.py --target <料号> --netx` 准备依赖。接线、构建、烧录和访问地址见[直连回显示例](examples/single/README.md#netx-duo-直连回显)。其他示例无需下载 NetX Duo。
+
 ### 双核示例
 
 ```powershell
@@ -104,7 +108,7 @@ cmake --build --preset dual-release
 
 | 目录 | 说明 |
 | --- | --- |
-| [ports](ports/README.md) | ThreadX 青稞内核端口（`i/` 与 `e/`） |
+| [ports](ports/README.md) | ThreadX 青稞内核端口（`i/` 与 `e/`）和按控制器 IP 组织的 [NetX Duo 端口](ports/netxduo/README.md) |
 | [soc](soc/README.md) | 芯片级节拍驱动、中断向量绑定、芯片清单与双核 IPC/HSEM |
 | [boards](boards/README.md) | 板级启动、时钟核对、串口、有界 `_sbrk` 与故障现场 |
 | [configs](configs/README.md) | `tx_user.h` 内核裁剪与默认节拍定时器配置 |
@@ -115,4 +119,4 @@ cmake --build --preset dual-release
 
 ## 开源协议
 
-仓库自研代码采用 [Apache-2.0](LICENSE) 协议，文件头标注 SPDX 信息。`third_party/` 中由脚本拉取的 Eclipse ThreadX、沁恒原厂 EVT 与 MRS3 模板沿用各自原始许可协议。
+仓库自研代码采用 [Apache-2.0](LICENSE) 协议，文件头标注 SPDX 信息。`third_party/` 中由脚本拉取的 Eclipse ThreadX、NetX Duo、沁恒原厂 EVT 与 MRS3 模板沿用各自原始许可协议。

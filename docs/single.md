@@ -17,7 +17,7 @@
 | CH32V103 | 4 | V3A | [CH32V103EVT-2.9](https://www.wch.cn/downloads/CH32V103EVT_ZIP.html) | HSI 8 | SysTick（HCLK/8） | 2、3、4 |
 | CH32V203CCT6、CH32V205 | 4 | V3B | [CH32V205EVT-1.52](https://www.wch.cn/downloads/CH32V205EVT_ZIP.html) | HSI 8 | SysTick | 2、3、4 |
 | CH32V203（除 CCT6）、CH32V208 | 16 | V4B、V4C | [CH32V20xEVT-2.52](https://www.wch.cn/downloads/CH32V20xEVT_ZIP.html) | HSI 8 | SysTick | 2、3、4 |
-| CH32V303、CH32V305、CH32V307、CH32V317 | 15 | V4F | [CH32V307EVT-3.22](https://www.wch.cn/downloads/CH32V307EVT_ZIP.html) | HSI 8 | SysTick | 2、3、4、5、6、7 |
+| CH32V303、CH32V305、CH32V307、CH32V317 | 15 | V4F | [CH32V307EVT-3.22](https://www.wch.cn/downloads/CH32V307EVT_ZIP.html) | HSI 8，仅 [V307 和 V317 的 NetX Duo 示例](../examples/single/README.md#netx-duo-直连回显) 使用 HSE 经 PLL 到 96 | SysTick | 2、3、4、5、6、7 |
 | CH32V407、CH32V467 | 7 | V3V | [CH32V407EVT-1.52](https://www.wch.cn/downloads/CH32V407EVT_ZIP.html) | HSI 20 | SysTick | 2、3、4、5、6、7 |
 | CH32X033、CH32X035 | 8 | V4C | [CH32X035EVT-2.32](https://www.wch.cn/downloads/CH32X035EVT_ZIP.html) | HSI 48 | SysTick | 2、3 |
 | CH32X305、CH32X315 | 4 | V3F | [CH32X315EVT-1.22](https://www.wch.cn/downloads/CH32X315EVT_ZIP.html) | 复位 HSI 20 | SysTick | 2、3、4 |

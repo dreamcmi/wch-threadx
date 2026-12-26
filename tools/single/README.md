@@ -8,4 +8,6 @@
 
 切换时基、ABI、堆或 PMP 用户区尺寸后，重新配置并构建。用[原厂工具](../README.md#用原厂工具烧录)写入 `single.bin`。移植验收时还要核对实际链接的向量、节拍入口和各区边界。
 
+[单核 NetX Duo 示例](../../cmake/single/README.md)通过 `--netx` 选择 CH32V307EVT-3.22 的 8 MHz 外部晶振和 96 MHz 系统时钟配置，并校验 ETH 和 RCC 源码。CH32V307VCT6 使用 DBGMCU 读取芯片版本，CH32V317WCU6 使用 GPIO 配置 RMII。MRS3 导出时核对[ETH 端口](../../ports/netxduo/eth/README.md)与芯片层的头文件目录、板型宏、驱动及 PHY 源码，再复制本次生成的 `nx_port.h`，保留与 CMake 相同的节拍和协议栈配置。
+
 [导出 MRS3 工程](../README.md#导出-mounriver-studio-3mrs3工程)时，单核模板固定用 `-Os`，便于兼顾小容量芯片。CMake 的 Release 在 RAM 大于 8 KiB 时默认用 `-O3`。两者的二进制和栈用量可能不同，比较时要用各自的 ELF 和 BIN。

@@ -6,5 +6,7 @@
 
 - [boot.c](boot.c) 包含固件版本串、`main`、`wch_panic()` / `wch_panic_detail()`、可选弱符号钩子 `wch_panic_hook()` 和 C 库堆边界检查。原厂复位代码完成后核对系统频率，再进入 ThreadX。发生故障时保留 `wch_fault`、`wch_fault_caller`（调用点 PC）、`wch_fault_detail`（附加状态值）及硬件异常 `mepc`/`mcause` 并关中断停机。[C 库堆](../../docs/single.md#需要使用-malloc-时)默认预留 0 字节。
 - [platform.h](platform.h) 引入统一故障码表 [wch_fault.h](../../ports/threadx/qingke/wch_fault.h)，并声明板级启动函数与供调试器查看的状态量。
+- [ch32v307/](ch32v307/README.md) 仅为 CH32V307VCT6 的 NetX Duo 示例启用 10BASE-T 内置 PHY 和 MAC。
+- [ch32v317/](ch32v317/README.md) 为 CH32V317WCU6 的 NetX Duo 示例配置片内 RMII 和 10/100M PHY。
 
 示例不初始化 LED 和串口。要加板子自己的外设，请先核对晶振和引脚，再从这里扩展。时钟来源、节拍选择和故障码见[单核移植说明](../../docs/single.md)。

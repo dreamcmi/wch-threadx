@@ -5,7 +5,7 @@
 # 依赖清单（`manifests/`）
 
 - [targets.json](targets.json) 按完整目标名登记，`default` 指定默认板。条目可以是配置对象或 `profiles` 中的键。`series` 按芯片核数选择 `single` 或 `dual` 目录，`soc` 是具体芯片系列，`sdk`、`port` 和 `gcc` 分别选择依赖、端口和编译器主版本。`flash`、`ram` 以 KiB 为单位，`core` 选内核，`define` 指定原厂型号宏。
-- [versions.cmake](versions.cmake) 锁定每个 EVT 的版本、官网文件地址、SHA-256、目录和解压范围。ThreadX 共用一组 `TX_*`，同时记录标签和完整提交号。
+- [versions.cmake](versions.cmake) 锁定每个 EVT 的版本、官网文件地址、SHA-256、目录和解压范围。ThreadX 使用 `TX_*`，可选的 [NetX Duo](https://github.com/eclipse-threadx/netxduo/releases/tag/v6.5.2.202603b_rel) 使用 `NX_*`，两者都记录标签和完整提交号。
 
 青稞的 `port` 统一填 `qingke`。V2A、V2C 用 `ilp32e`，其他已登记内核用 `ilp32` 或 `ilp32f`。[端口构建](../cmake/ports/README.md)根据 ABI 决定用 `e/` 还是 `i/`。
 
@@ -13,10 +13,10 @@
 
 [CMake](../cmake/dependencies.cmake) 和 [Python](../tools/target.py) 读取相同清单。运行 `python tools/fetch.py --list-targets` 可以查看板型与实际版本，不会下载。
 
-## 升级 EVT 或 ThreadX 版本
+## 升级 EVT 或 Eclipse ThreadX 组件版本
 
 单核系列对照见[使用说明](../docs/single.md)。CH564 和 CH581M 走本机原厂 MRS3 模板，`mrs://` 只定位到安装目录，查找路径见[工具说明](../tools/README.md)。修改这些包时也要更新摘要，并核实版本号来源。
 
-1. 核实新版本包的官方来源，算好压缩包 SHA-256（ThreadX 同时核对 zip 注释里的 Git 提交号），更新 `versions.cmake`。
+1. 核实新版本包的官方来源，算好压缩包 SHA-256（ThreadX 和 NetX Duo 同时核对 zip 注释里的 Git 提交号），更新 `versions.cmake`。NetX Duo 升级时还须检查 [GNU 端口头](../cmake/single/netx.cmake)的实现和摘要。
 2. 运行 `python tools/fetch.py --target ch32h417qeu6` 校验缓存并按需解压到 `third_party/`。其他板换成相应的目录名。发现本地改过的原厂文件时会停止。
 3. 换空目录构建，核对启动汇编、链接脚本和向量表，再用仓库外的移植验收工具校验新生成的 ELF 和 BIN。保留旧版的固件摘要以便比对。

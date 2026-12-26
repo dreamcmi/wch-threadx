@@ -4,7 +4,7 @@
 
 # 单核示例（`examples/single/`）
 
-单核示例按功能拆分为 4 个独立文件，全部只做最简演示，可直接复制改写为自己的业务入口。所有示例均维护全局 `volatile ULONG example_count`（每 100 ms 加 1，即每秒加 10），不依赖串口或 LED。
+每个示例有独立入口。前四个内核示例的 `example_count` 每 100 ms 加 1。[NetX Duo 示例](#netx-duo-直连回显)按收到的业务数据计数。所有示例均可在没有串口和 LED 的情况下运行。
 
 | `-DWCH_EXAMPLE=` | 源文件 | 说明 | 适用型号 |
 | --- | --- | --- | --- |
@@ -12,6 +12,7 @@
 | `timer` | [timer.c](timer.c) | 周期软件定时器（100 ms）释放信号量唤醒工作线程 | 全部 159 个单核型号（含 2 KiB RAM） |
 | `queue` | [queue.c](queue.c) | 发送线程每 100 ms 入队，高优先级接收线程取出更新计数 | RAM > 2 KiB 的单核型号 |
 | `user_mode`（M/U 默认） | [user_mode.c](user_mode.c) | U 态发送线程经 `wch_u_sleep` + `wch_u_queue_send` 上报，M 态线程接收 | 支持 U 态的单核型号（需 `-DWCH_USER_MODE=ON`） |
+| `netx` | [netx.c](netx.c) | 内置 PHY、IPv4 Ping、UDP 和 TCP 回显 | CH32V307VCT6、CH32V317WCU6，纯 M 态 |
 
 `WCH_EXAMPLE` 默认为 `auto`：纯 M 构建自动选 `basic.c`，开启 `-DWCH_USER_MODE=ON`（或使用 `single-user` 预设）时自动选 `user_mode.c`。各内核对 M/U 与 PMP 的硬件支持见 [M/U 与 PMP 速查](../../docs/user-mode.md)。
 
@@ -51,6 +52,62 @@ cmake --build build/examples/$chip-user
 使用调试器时只需接好对应板子的调试口、供电和地线，先确认丝印、工作电压和[时钟要求](../../docs/single.md)。
 
 - `wch_fault` 正常为 0，`wch_timer_hz` 为启动时核对过的时钟频率。
-- 放开运行 1 秒再暂停，`wch_ticks` 应约增加 1000，`example_count` 应约增加 10（调试器暂停时间不计入）。
+- 放开运行 1 秒再暂停，`wch_ticks` 应约增加 1000，前四个示例的 `example_count` 应约增加 10（调试器暂停时间不计入）。
 - 默认使用内核 SysTick 作为时基（`WCH_TIM=auto` / `systick`）；启用 SysTick 时禁止在内核启动后调用原厂 SDK 的 SysTick 延时函数（`Delay_Init` / `Delay_Us` / `Delay_Ms`，CH569 含 `mDelayuS` / `mDelaymS`），任务延时请用 `tx_thread_sleep()`，或传 `-DWCH_TIM=<硬件定时器编号>` 切回硬件 TIM/TMR。
 - 计数停了，先查 [启动和节拍排错](../../docs/single.md#运行不起来时先看哪儿)。
+
+## NetX Duo 直连回显
+
+使用带 8 MHz 晶振的开发板，从**内置 PHY** 对应的 RJ45 口直连电脑有线网卡，网卡保持自动协商。用 WCH-Link 连接调试口。示例用于隔离直连链路，未配置网关或 DHCP。
+
+| 开发板 | PHY | 构建预设 | 固定 IP | 出厂地址无效时的本地 MAC |
+| --- | --- | --- | --- | --- |
+| [CH32V307VCT6](../../boards/single/ch32v307/README.md) | 10M | `single-netx` | `169.254.30.7/16` | `02:57:43:48:03:07` |
+| [CH32V317WCU6](../../boards/single/ch32v317/README.md) | 10/100M | `single-netx-v317` | `169.254.31.7/16` | `02:57:43:48:03:17` |
+
+按板型选一组命令，在仓库根目录的同一个 PowerShell 窗口执行。
+
+```powershell
+# CH32V307VCT6
+python tools/fetch.py --target ch32v307vct6 --netx
+$preset = 'single-netx'
+$board = '169.254.30.7'
+```
+
+```powershell
+# CH32V317WCU6
+python tools/fetch.py --target ch32v317wcu6 --netx
+$preset = 'single-netx-v317'
+$board = '169.254.31.7'
+```
+
+然后构建对应的固件。
+
+```powershell
+cmake --preset $preset
+cmake --build --preset $preset
+```
+
+用[原厂工具](../../tools/README.md#用原厂工具烧录)把 `build/examples/<预设>/single.bin` 写入对应板的程序区起点并复位。需要 IDE 工程时执行 `python tools/mrs.py "build/examples/$preset"`。两种预设均采用 96 MHz HCLK，固定启用 `TX_NO_WFI`，让空闲时的 MAC DMA 继续工作。空闲功耗会增加。使用 SysTick 时，内核启动后禁止调用 SDK 的 SysTick 延时函数。
+
+Windows 有线网卡未获取 DHCP 地址时，等待其自动分配另一个 `169.254.x.x/16` 地址。用 `ipconfig` 核对有线网卡后执行 `ping -4 $board`，用 `Get-NetAdapter` 核对协商速率。已有其他子网配置时，可在 [netx.c](netx.c) 中调整 `WCH_NETX_ADDRESS` 和 `WCH_NETX_MASK` 后重新构建。同时接入多块板前应分别设置不重复的 MAC 和 IP。
+
+向开发板的 **UDP 5007** 或 **TCP 5007** 发送字节串，应原样收回。UDP 单报文载荷不超过 1472 字节。TCP 每次服务一个连接，空闲约 30 秒后关闭。下面的 PowerShell 命令可检查 UDP 回显。
+
+```powershell
+$udp = [System.Net.Sockets.UdpClient]::new()
+try {
+    $udp.Client.ReceiveTimeout = 2000
+    $udp.Connect($board, 5007)
+    $data = [Text.Encoding]::ASCII.GetBytes('NetX Duo')
+    [void]$udp.Send($data, $data.Length)
+    $peer = [Net.IPEndPoint]::new([Net.IPAddress]::Any, 0)
+    [Text.Encoding]::ASCII.GetString($udp.Receive([ref]$peer))
+} finally {
+    $udp.Dispose()
+}
+```
+
+上面的命令适合检查连通性。测 V317 百兆吞吐时，先确认网卡协商为 100 Mbps 全双工。TCP 在同一连接上并行发送和读取连续数据，UDP 用带序号的 1472 字节报文，保持多包在途。逐包等回显会把往返延迟计入每次发送。单向有效吞吐按核对成功的回显字节数乘 8 再除以用时计算，收发字节只计一次。
+
+调试器中的 `example_count` 为成功提交的 UDP 回显包数，`tcp_echo_bytes` 为成功提交的 TCP 回显字节数。实际收发以电脑核对的数据为准。连续发送短段时请同时读取回显，包池紧张时 TCP 会通告零窗口，发送端可能暂停并重传。示例为直连保留 3 个 ARP 表项，接入多台设备时需重新核算容量。另见[驱动与包所有权](../../ports/netxduo/eth/README.md)和[构建及 TraceX 容量要求](../../cmake/single/README.md)。
