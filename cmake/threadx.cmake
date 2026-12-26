@@ -38,6 +38,7 @@ function(wch_register_image name kernel example)
     target_compile_options(${name} PRIVATE -Wall -Wextra -Werror)
     target_link_options(${name} PRIVATE "-Wl,-Map,${name}.map")
     add_custom_command(TARGET ${name} POST_BUILD
+        BYPRODUCTS "${name}.bin"
         COMMAND "${CMAKE_OBJCOPY}" -O binary "$<TARGET_FILE:${name}>" "${name}.bin"
         COMMAND "${WCH_SIZE}" "$<TARGET_FILE:${name}>" VERBATIM)
 endfunction()

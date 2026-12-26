@@ -127,5 +127,17 @@ dual_image(v5f_boot V3F 1)
 dual_image(v5f V5F 1)
 dual_image(amp_v3f V3F 2)
 dual_image(amp_v5f V5F 2)
-add_custom_target(single_v5f DEPENDS v5f_boot v5f)
-add_custom_target(amp DEPENDS amp_v3f amp_v5f)
+
+# @brief 按模式配对。依赖实际 BIN，清理或更新任一输入后，Ninja 都能重新生成对应整包。
+function(dual_pair target output v3 v5 mode role3 role5)
+    set(merge "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/merge.cmake")
+    add_custom_command(OUTPUT "${output}"
+        COMMAND "${CMAKE_COMMAND}" "-DOBJCOPY=${CMAKE_OBJCOPY}" "-DOUTPUT=${output}"
+            "-DV3=${v3}.bin" "-DID3=wch1/${WCH_TARGET}/v3f/${mode}/${role3}"
+            "-DV5=${v5}.bin" "-DID5=wch1/${WCH_TARGET}/v5f/${mode}/${role5}"
+            -P "${merge}"
+        DEPENDS "${v3}.bin" "${v5}.bin" "${merge}" VERBATIM)
+    add_custom_target(${target} ALL DEPENDS "${output}")
+endfunction()
+dual_pair(single_v5f v5f_pair.bin v5f_boot v5f 1 boot ${standalone_example})
+dual_pair(amp amp_pair.bin amp_v3f amp_v5f 2 ${amp_example} ${amp_example})
