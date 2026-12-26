@@ -78,10 +78,11 @@ python tools/check.py build/examples/v307-tim7
 
 `WCH_TIM` 支持 `auto`（默认 SysTick）、`systick`（或 `255`）及各芯片允许的硬件定时器编号。配置阶段把它写进生成的 `device/wch_device.h`，C 和预处理汇编共用这一份。外部工程要用宏覆盖时，驱动和向量汇编都要定义同一个 `WCH_TIM`。切换后重新配置、编译、导出工程。
 
-- **SysTick 硬件差异**已由 [soc/single/tick.c](../soc/single/tick.c) 自动适配：
-  - 绝大多数型号（V2A/V2C/V3B/V3C/V3F/V3V/V4A/V4B/V4C/V4F/V4J，共 21 份 SDK）使用 `CTLR = 0x0F`（自动重装 + HCLK + 开中断 + 使能）和 `SR` bit 0 标志（写 0 清零）。
-  - CH569、CH573（V3A）使用 `CTLR = 0x107`（`RELOAD | CLKSOURCE | TICKINT | ENABLE`）和 `CNTFG` bit 1（`CNTIF`，写 0 清零，保留 bit 0 `SWIE`）。
-  - CH32V103（V3A）的 SysTick 固定使用 `HCLK / 8`、无硬件自动重装和 `SR` 标志，ISR 中按原厂约定停表清零字节计数寄存器再重启；对零抖动有严格要求的场景建议传 `-DWCH_TIM=2` 使用 TIM2。
+- [soc/single/tick.c](../soc/single/tick.c) 按硬件选择 SysTick 的计数和中断确认方式。
+  - 除 V3A 外的单核型号使用 `CTLR = 0x0F`（自动重装 + HCLK + 开中断 + 使能）和 `SR` bit 0 标志（写 0 清零）。
+  - CH565、CH569、CH571、CH573（V3A）使用 `CTLR = 0x107`（`RELOAD | CLKSOURCE | TICKINT | ENABLE`）和 `CNTFG` bit 1（`CNTIF`，写 0 清零，保留 bit 0 `SWIE`）。
+  - CH32V103（V3A）的 SysTick 以 `HCLK / 8` 连续计数，无自动重装和 `SR` 标志。默认 HCLK 为 8 MHz，首次比较值为 999，此后每拍在上次比较值上加 1000，避免把中断响应延迟累加到周期中。读取 64 位 `CNT` 时先后两次核对高字，更新 `CMP` 时先将最高字节置为 `0xFF`，逐字节写入其余部分，最后提交最高字节。
+  - CH32V103 每次中断只向 ThreadX 交付一拍。若写完 `CMP` 时下一拍也已到期，驱动通过 PFIC 再挂起 SysTick。提前或重复到达的中断不会推进节拍。仿真已覆盖迟到补拍和低 32 位进位，实际时基精度及补挂行为仍需上板核对，也可用 `-DWCH_TIM=2` 切换到 TIM2 做对照。
   - CH564 的 `SystemInit()` 在复位阶段会短暂用 `Delay_Us` 等待时钟稳定，进入 `tx_kernel_enter()` 后 `wch_tick_init()` 会重置并接管 SysTick；内核启动后应用仍禁止调用 `Delay_*`。
 - CH32V303CBT6、CH32V303RBT6 没有 TIM6、TIM7，按 [CH32V307DS0 表 1-1-1](https://www.wch.cn/downloads/CH32V307DS0_PDF.html) 仅开放 TIM2～4。共用启动文件里能找到向量名，不能据此认定芯片上有这个定时器。
 - [CH32V103DS0](https://www.wch.cn/downloads/CH32V103DS0_PDF.html) 第 2 页列出 C6T6 只有两个通用定时器。该型号只开放 TIM2、TIM3，C8 和 R8 另可选 TIM4。

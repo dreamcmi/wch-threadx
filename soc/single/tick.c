@@ -2,8 +2,8 @@
  * SPDX-License-Identifier: Apache-2.0
  * @file tick.c
  * @brief 单核节拍驱动。默认使用内核 SysTick，也支持切换至硬件 TIM/TMR。
- * @details TIM 写零清更新位，TMR 写一清周期标志；SysTick 区分 V103（字节寄存器、HCLK/8、无自动重装）、
- *          CH569/CH573（CNTFG bit1 标志、CTLR 0x107）与其余青稞型号（SR bit0 标志、CTLR 0x0F）。
+ * @details TIM 写零清更新位，TMR 写一清周期标志。V103 的 SysTick 使用 HCLK/8 连续计数。
+ *          CH569/CH573 用 CNTFG bit1 确认中断，其余型号用 SR bit0。
  * @warning 使用 SysTick（WCH_SYSTICK）作为 RTOS 时基时，严禁在内核启动后调用原厂 SDK 的 SysTick
  *          延时函数（Delay_Init / Delay_Us / Delay_Ms，CH569 含 mDelayuS / mDelaymS），
  *          否则会破坏 SysTick 寄存器配置导致 RTOS 节拍停振或异常；请改用 tx_thread_sleep()。
@@ -48,6 +48,44 @@ void wch_clock_init(void)
 const uint32_t wch_tick_config[] __attribute__((section(".rodata.wch_tick_config"))) = {
     WCH_TIM, WCH_IRQ_NAME, WCH_TIMER_HZ, TX_TIMER_TICKS_PER_SECOND};
 
+#if defined(WCH_SYSTICK_V103)
+_Static_assert(WCH_TIMER_HZ % (8u * TX_TIMER_TICKS_PER_SECOND) == 0, "inexact V103 SysTick");
+#define V103_PERIOD (WCH_TIMER_HZ / (8u * TX_TIMER_TICKS_PER_SECOND))
+/* 只在关中断的初始化和 SysTick 回调中访问，记录下一拍的绝对比较值。 */
+static uint64_t v103_deadline;
+
+/** @brief 参照 CH32V103EVT-2.9 的 Interrupt_VTF 例程按字读取 CNT，低字进位时重读。 */
+static uint64_t v103_count(void)
+{
+    const volatile uint32_t *high = (const volatile uint32_t *)(uintptr_t)&SysTick->CNTH0;
+    const volatile uint32_t *low = (const volatile uint32_t *)(uintptr_t)&SysTick->CNTL0;
+    uint32_t upper, lower;
+    do
+    {
+        upper = *high;
+        lower = *low;
+    } while (upper != *high);
+    return ((uint64_t)upper << 32) | lower;
+}
+
+/** @brief 保持 CNT 连续运行，先抬高比较值的最高字节，最后写回它，避免进位时短暂误触发。
+ *  @param deadline 以 HCLK/8 为单位的绝对到期值。
+ */
+static void v103_compare(uint64_t deadline)
+{
+    v103_deadline = deadline;
+    SysTick->CMPHR3 = UINT8_MAX;
+    SysTick->CMPLR0 = (uint8_t)deadline;
+    SysTick->CMPLR1 = (uint8_t)(deadline >> 8);
+    SysTick->CMPLR2 = (uint8_t)(deadline >> 16);
+    SysTick->CMPLR3 = (uint8_t)(deadline >> 24);
+    SysTick->CMPHR0 = (uint8_t)(deadline >> 32);
+    SysTick->CMPHR1 = (uint8_t)(deadline >> 40);
+    SysTick->CMPHR2 = (uint8_t)(deadline >> 48);
+    SysTick->CMPHR3 = (uint8_t)(deadline >> 56);
+}
+#endif
+
 /** @brief 在全局中断关闭时准备计数器，先清外设状态，再开启 PFIC 通道。 */
 void wch_tick_init(void)
 {
@@ -57,8 +95,6 @@ void wch_tick_init(void)
     PFIC->IPRIOR[WCH_IRQ_NUMBER] = 0xE0;
 #if defined(WCH_SYSTICK)
 #if defined(WCH_SYSTICK_V103)
-    _Static_assert(WCH_TIMER_HZ % (8u * TX_TIMER_TICKS_PER_SECOND) == 0, "inexact V103 SysTick");
-    const uint32_t reload = WCH_TIMER_HZ / (8u * TX_TIMER_TICKS_PER_SECOND) - 1u;
     SysTick->CTLR = 0;
     SysTick->CNTL0 = 0;
     SysTick->CNTL1 = 0;
@@ -68,14 +104,7 @@ void wch_tick_init(void)
     SysTick->CNTH1 = 0;
     SysTick->CNTH2 = 0;
     SysTick->CNTH3 = 0;
-    SysTick->CMPLR0 = (uint8_t)(reload & 0xFFu);
-    SysTick->CMPLR1 = (uint8_t)((reload >> 8) & 0xFFu);
-    SysTick->CMPLR2 = (uint8_t)((reload >> 16) & 0xFFu);
-    SysTick->CMPLR3 = (uint8_t)((reload >> 24) & 0xFFu);
-    SysTick->CMPHR0 = 0;
-    SysTick->CMPHR1 = 0;
-    SysTick->CMPHR2 = 0;
-    SysTick->CMPHR3 = 0;
+    v103_compare(V103_PERIOD - 1u);
     PFIC->IPRR[bank] = mask;
     PFIC->IENR[bank] = mask;
     /* CH32V103 SysTick 固定使用 HCLK/8，无自动重装和 SR 标志，仅 bit0 使能计数。 */
@@ -137,23 +166,13 @@ void wch_tick_isr(void)
 {
 #if defined(WCH_SYSTICK)
 #if defined(WCH_SYSTICK_V103)
-    const uint32_t cmp = WCH_TIMER_HZ / (8u * TX_TIMER_TICKS_PER_SECOND) - 1u;
-    const uint32_t cntl = (uint32_t)SysTick->CNTL0 | ((uint32_t)SysTick->CNTL1 << 8) |
-                          ((uint32_t)SysTick->CNTL2 << 16) | ((uint32_t)SysTick->CNTL3 << 24);
-    const uint32_t cnth = (uint32_t)SysTick->CNTH0 | ((uint32_t)SysTick->CNTH1 << 8) |
-                          ((uint32_t)SysTick->CNTH2 << 16) | ((uint32_t)SysTick->CNTH3 << 24);
-    if (!cnth && cntl < cmp)
+    if (v103_count() < v103_deadline)
         return;
-    SysTick->CTLR = 0;
-    SysTick->CNTL0 = 0;
-    SysTick->CNTL1 = 0;
-    SysTick->CNTL2 = 0;
-    SysTick->CNTL3 = 0;
-    SysTick->CNTH0 = 0;
-    SysTick->CNTH1 = 0;
-    SysTick->CNTH2 = 0;
-    SysTick->CNTH3 = 0;
-    SysTick->CTLR = 1u;
+    /* 按原比较点推进，避免累计响应延迟。更新 CMP 期间若已错过下一拍，主动补挂中断。
+       每次中断只交付一拍，让 ThreadX 正常执行中断退出和调度。 */
+    v103_compare(v103_deadline + V103_PERIOD);
+    if (v103_count() >= v103_deadline)
+        NVIC_SetPendingIRQ(WCH_IRQ_NAME);
 #elif defined(WCH_SYSTICK_CNTFG)
     if (!(SysTick->CNTFG & (1u << 1)))
         return;
