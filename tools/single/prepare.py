@@ -1,20 +1,162 @@
 # SPDX-License-Identifier: Apache-2.0
 """@file prepare.py
-@brief 从锁定的原厂启动文件、链接脚本、时钟例程派生单核构建输入。只写构建目录。
+@brief 按单核料号选择 ABI、内存与时基，从锁定的原厂文件生成构建输入。只写构建目录。
 """
 import argparse
-import hashlib
+from bisect import bisect_left
+import json
 from pathlib import Path
 import re
 import sys
 import tempfile
-import zipfile
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from target import ROOT, select, require
-from single.device import (DEVICES, RAM_VECTOR, SYSTICK_ID, WIRELESS, abi, memory,
-                           parse_timer, routes, startup, user_caps, validate_user_options,
-                           vector, handler)
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from fetch import verified_zip
+from target import ROOT, abi, require, select
+
+DEVICES = json.loads((ROOT / "soc/single/devices.json").read_bytes())["devices"]
+# 青稞 RV32I 支持 U 态的内核；V2A/V2C（RV32E）与 V3A 仅支持 M 态；V4J（CH564）暂标记 TBD。
+V3_USER = {"V3B", "V3C", "V3F", "V3V"}
+V4_USER = {"V4A", "V4B", "V4C", "V4F"}
+# 硬件实现 4 区域 PMP 的内核；V4B 与 V3B 按原厂手册均为 0 区域，不支持硬件 PMP。
+PMP_CORES = {"V3C", "V3F", "V3V", "V4A", "V4C", "V4F"}
+# 0xBC0 (CORECFGR) bit5 关闭 U 态 0x800 (gintenr) 映射的极性：
+# - 青稞 V3 新代（同 H417 V3F）：bit5=0 关闭映射（清零）
+# - 青稞 V4（经 CH32V307VCT6 V4F 实板实测确认）：bit5=1 关闭映射（置位）
+GINTENR_GATE = dict.fromkeys(V3_USER, 1) | dict.fromkeys(V4_USER, 2)
+WIRELESS = {"CH572", "CH573", "CH581", "CH583", "CH585", "CH587", "CH592", "CH595"}
+RAM_VECTOR = WIRELESS - {"CH595"}
+# SysTick 时基统一使用 255，避免与 CH5xx 的 TMR0（编号 0）冲突。
+SYSTICK_ID = 255
+
+
+def parse_region_size(value, default, minimum, maximum, label):
+    """@brief 解析用户区大小（auto 或二次幂字节数），用于 Flash 代码区与 SRAM 数据区。"""
+    text = str(value).strip().lower()
+    if text == "auto":
+        return default
+    try:
+        size = int(text, 0)
+    except ValueError:
+        size = -1
+    require(minimum <= size <= maximum and not (size & (size - 1)),
+            f"{label} 必须是 auto 或 [{minimum}, {maximum}] 内的 2 的幂次字节数，收到 {value!r}")
+    return size
+
+
+def user_caps(board):
+    """@brief 返回单核芯片的 M/U 权限、PMP 区域数、CSR 锁位及默认用户区尺寸。"""
+    vec_bytes = 256 if board.sdk in RAM_VECTOR else 1024
+    # RAM 容量以 KiB 计，按包含上界的区间选择用户数据区字节数。
+    data_bytes = (1024, 2048, 4096, 8192)[bisect_left((12, 20, 32), board.ram)]
+    return {
+        "tbd": board.core == "V4J",
+        "user_mode": board.core in V3_USER or board.core in V4_USER,
+        "pmp_regions": 4 if board.core in PMP_CORES else 0,
+        # INTSYSCR 的 bit31 仅 V3 新代内核可锁定，V4 保留只读 0。
+        "intsyscr_lock": board.core in V3_USER,
+        "gintenr_gate": GINTENR_GATE.get(board.core, 0),
+        # V3F 响应 U 态中断时需要 PMP 取指区，V4F 经 V307 实测无需开放。
+        "vector_pmp_bytes": vec_bytes if board.core == "V3F" else 0,
+        "code_default": 2048 if board.flash <= 32 else 4096,
+        "data_default": data_bytes,
+    }
+
+
+def memory(board):
+    """@brief 返回可用 Flash 上界、普通 RAM 首尾和启动栈大小。区间均为左闭右开。"""
+    origin = 0x20003800 if board.sdk == "CH573" else 0x20000000
+    start = origin + (1024 if board.sdk == "V407" else 0)
+    # 首次调度后中断使用独立栈。32 KiB 及以下保留 1 KiB 启动栈，余下空间留给线程。
+    boot = 320 if board.ram == 2 else 512 if board.ram <= 8 else 1024 if board.ram <= 32 else 2048
+    return board.flash * 1024, start, origin + board.ram * 1024, boot
+
+
+def validate_user_options(board, user_mode, pmp, code_size, data_size):
+    """@brief 为链接脚本核对 M/U 能力、用户区默认值和容量上限。"""
+    caps = user_caps(board)
+    require(not pmp or user_mode, "WCH_PMP requires WCH_USER_MODE")
+    if not user_mode:
+        return caps, 0, 0
+    require(not caps["tbd"],
+            f"{board.name} ({board.core}) 的 M/U 与 PMP 适配当前标记为 TBD（启动文件占用并锁定 PMP0/1 且异常符号非标），暂未开放")
+    require(caps["user_mode"],
+            f"{board.name} ({board.core}) 硬件仅支持 M 态，无法启用 WCH_USER_MODE")
+    if pmp:
+        require(caps["pmp_regions"] >= 4,
+                f"{board.name} ({board.core}) 硬件不含可用 PMP 区域，仅支持 WCH_USER_MODE=ON 且 WCH_PMP=OFF")
+    flash, begin, end, boot = memory(board)
+    code_bytes = parse_region_size(code_size, caps["code_default"], 256, flash // 2, "WCH_USER_CODE_SIZE")
+    data_bytes = parse_region_size(data_size, caps["data_default"], 256, (end - begin - boot) // 2,
+                                   "WCH_USER_DATA_SIZE")
+    return caps, code_bytes, data_bytes
+
+
+def routes(board):
+    """@brief 返回时基编号到 (IRQ、处理函数前缀) 的映射。全系列开放 SysTick，并保留已核对的硬件定时器。"""
+    hw = DEVICES[board.sdk]
+    mapping = {SYSTICK_ID: (12, "SysTick")}
+    if board.name == "ch571k":
+        return mapping
+    for key, irq in hw["timers"].items():
+        number = int(key)
+        # CH32V307DS0 表 1-1-1。V303 的 128 KiB 版只有 TIM1 和 TIM2～4。
+        if board.name in {"ch32v303cbt6", "ch32v303rbt6"} and number > 4:
+            continue
+        # CH32V103DS0 第 2 页。C6T6 只有两个通用定时器，不能照搬 C8/R8 的 TIM4。
+        if board.name == "ch32v103c6t6" and number == 4:
+            continue
+        if board.name in {"ch592d", "ch595d"} and number > 1:
+            continue
+        if board.name in {"ch571d", "ch591d", "ch596d"} and number > 2:
+            continue
+        if board.sdk == "CH572":
+            stem = "TMR"
+        elif hw["bus"] == "TMR":
+            stem = ("TIM" if board.sdk == "CH564" else "TMR") + key
+        else:
+            update = number == 1 or (number == 2 and board.sdk in {"X035", "CH643"})
+            stem = "TIM" + key + ("_UP" if update else "")
+        mapping[number] = (irq, stem)
+    return mapping
+
+
+def parse_timer(board, value, *, modes=None):
+    """@brief 解析 WCH_TIM（auto、systick、255 或硬件定时器编号）并校验该型号是否支持。"""
+    modes = modes if modes is not None else routes(board)
+    text = str(value).strip().lower()
+    if text in ("auto", "systick"):
+        return SYSTICK_ID
+    for number in modes:
+        if str(number) == text:
+            return number
+    hw_timers = sorted(k for k in modes if k != SYSTICK_ID)
+    hint = f"systick 或 {hw_timers}" if hw_timers else "systick"
+    raise ValueError(f"{board.name} 只支持 WCH_TIM={hint}")
+
+
+def handler(stem):
+    """@brief SysTick 属于异常表，其余为外设向量。"""
+    return stem + ("_Handler" if stem == "SysTick" else "_IRQHandler")
+
+
+def vector(board):
+    """@brief V3A 用跳转表，部分新核从零地址直接查表，其余用独立向量段。"""
+    base = "_start" if board.sdk in {"M030", "V003", "V006", "V205", "V407", "X315", "CH641"} else "_vector_base"
+    return base, 1 if board.core == "V3A" else 3
+
+
+def startup(board):
+    """@brief 选择 EVT 文件名，保留大小写以支持区分大小写的文件系统。"""
+    if board.sdk == "CH564":
+        return "startup_ch564_ram_64k.S"
+    if board.sdk in {"V307", "V20X"}:
+        return "startup_" + board.define[:5].lower() + board.define[5:] + ".S"
+    if board.sdk == "CH569":
+        return "startup_CH56x.S"
+    stem = board.sdk if board.sdk in WIRELESS else DEVICES[board.sdk]["header"]
+    return f"startup_{stem}.S"
 
 
 def one(text, pattern, replacement):
@@ -30,8 +172,7 @@ def one_uncommented(text, pattern, replacement):
     matches = list(re.finditer(pattern, masked, flags=re.M))
     require(len(matches) == 1, f"原厂有效区域中 {pattern!r} 命中 {len(matches)} 处，请重新核对")
     hit = matches[0]
-    replaced = hit.expand(replacement) if callable(replacement) is False else replacement(hit)
-    return text[:hit.start()] + replaced + text[hit.end():]
+    return text[:hit.start()] + replacement(hit) + text[hit.end():]
 
 
 def reset_source(board, text, integer, user_mode=False):
@@ -42,69 +183,50 @@ def reset_source(board, text, integer, user_mode=False):
             f"{board.name} 的 mtvec 约定已变化")
     text = one(text, r"^handle_reset:[ \t]*$", "handle_reset:\n    csrci mstatus, 8")
     status = "0x1800" if integer else "0x7800"
-    text = one(text, r"li\s+t0,\s*0x(?:88|1880|1888|6088|688)\s+csrw?s?\s+mstatus,\s*t0",
-               f"li t0, {status}\n    csrw mstatus, t0")
-    # V3A 没有 INTSYSCR (0x804)，硬件压栈与中断嵌套由 PFIC->CFGR (0xE000E048) 写 KEY1|3 关闭。
+    setup = f"li t0, {status}\n    csrw mstatus, t0"
     if board.core == "V3A":
+        # V3A 没有 INTSYSCR，改用 PFIC->CFGR 写 KEY1|3 关闭硬件压栈和嵌套。
         require("0x804" not in text, "V3A 不应访问 INTSYSCR")
-        text = one(text, rf"(li\s+t0,\s*{status}\n\s+csrw\s+mstatus,\s*t0)",
-                   r"\1\n    li t0, 0xe000e048\n    li t1, 0xfa050003\n    sw t1, 0(t0)")
+        setup += "\n    li t0, 0xe000e048\n    li t1, 0xfa050003\n    sw t1, 0(t0)"
     else:
-        # 启用混合态时在复位路径即清零 mscratch，确立 M 态 mscratch == 0 约定，无需污染 boot.c。
-        clear = "csrw 0x804, zero\n    csrw mscratch, zero" if user_mode else "csrw 0x804, zero"
+        # 混合态复位时确立 M 态 mscratch == 0 约定。
+        clear = "csrw 0x804, zero" + ("\n    csrw mscratch, zero" if user_mode else "")
         text = one(text, r"li\s+t0,\s*0x0?[37bB]\s+csrw\s+0x804,\s*t0", clear)
-    for _, stem in routes(board).values():
-        require(re.search(rf"\.weak\s+{handler(stem)}\b", text), f"缺少弱向量 {stem}")
+    weak = set(re.findall(r"\.weak\s+(\w+)", instructions))
+    required = {handler(stem) for _, stem in routes(board).values()}
     if user_mode:
-        for sym in ("NMI_Handler", "HardFault_Handler", "Ecall_M_Mode_Handler",
-                    "Ecall_U_Mode_Handler", "Break_Point_Handler"):
-            require(re.search(rf"\.weak\s+{sym}\b", text), f"{board.name} 缺少混合态弱向量 {sym}")
-    return text
+        required.update(("NMI_Handler", "HardFault_Handler", "Ecall_M_Mode_Handler",
+                         "Ecall_U_Mode_Handler", "Break_Point_Handler"))
+    require(required <= weak, f"{board.name} 缺少弱向量 {sorted(required - weak)}")
+    return one(text, r"li\s+t0,\s*0x(?:88|1880|1888|6088|688)\s+csrw?s?\s+mstatus,\s*t0", setup)
 
 
 def apply_user_sections(board, text, caps, pmp, code_bytes, data_bytes):
     """@brief 在 Flash 划出 U 代码区、在 SRAM .bss (NOLOAD) 划出 U 数据区；有 PMP 时按 NAPOT 对齐。"""
     # GCC 为自定义栈段标注 PROGBITS。显式声明 NOLOAD，避免把整块零值用户栈写入 Flash BIN。
     text = one_uncommented(text, r"^[ \t]*\.bss[ \t]*:", lambda m: m.group(0)[:-1] + " (NOLOAD) :")
-    if pmp:
-        code_section = (
-            f"\n    .wch_user_code : ALIGN({code_bytes})\n"
-            f"    {{\n"
-            f"        __wch_user_code_start = .;\n"
-            f"        KEEP(*(.wch_user.text .wch_user.text.* .wch_user.rodata .wch_user.rodata.*))\n"
-            f"        __wch_user_code_used = .;\n"
-            f"        . = __wch_user_code_start + {code_bytes};\n"
-            f"        __wch_user_code_end = .;\n"
-            f"    }} >FLASH AT>FLASH\n"
-        )
-        data_section = (
-            f"        . = ALIGN({data_bytes});\n"
-            f"        __wch_user_data_start = .;\n"
-            f"        KEEP(*(.wch_user.bss .wch_user.bss.*))\n"
-            f"        __wch_user_data_used = .;\n"
-            f"        . = __wch_user_data_start + {data_bytes};\n"
-            f"        __wch_user_data_end = .;\n"
-        )
-    else:
-        code_section = (
-            "\n    .wch_user_code :\n"
-            "    {\n"
-            "        . = ALIGN(4);\n"
-            "        __wch_user_code_start = .;\n"
-            "        KEEP(*(.wch_user.text .wch_user.text.* .wch_user.rodata .wch_user.rodata.*))\n"
-            "        __wch_user_code_used = .;\n"
-            "        . = ALIGN(4);\n"
-            "        __wch_user_code_end = .;\n"
-            "    } >FLASH AT>FLASH\n"
-        )
-        data_section = (
-            "        . = ALIGN(16);\n"
-            "        __wch_user_data_start = .;\n"
-            "        KEEP(*(.wch_user.bss .wch_user.bss.*))\n"
-            "        __wch_user_data_used = .;\n"
-            "        . = ALIGN(16);\n"
-            "        __wch_user_data_end = .;\n"
-        )
+    # PMP 的段起点由链接器按 NAPOT 大小对齐。关闭 PMP 时仅对齐段内的位置计数器。
+    code_align = f" ALIGN({code_bytes})" if pmp else ""
+    code_start = "" if pmp else "        . = ALIGN(4);\n"
+    code_end = f"__wch_user_code_start + {code_bytes}" if pmp else "ALIGN(4)"
+    data_end = f"__wch_user_data_start + {data_bytes}" if pmp else "ALIGN(16)"
+    code_section = f"""
+    .wch_user_code :{code_align}
+    {{
+{code_start}        __wch_user_code_start = .;
+        KEEP(*(.wch_user.text .wch_user.text.* .wch_user.rodata .wch_user.rodata.*))
+        __wch_user_code_used = .;
+        . = {code_end};
+        __wch_user_code_end = .;
+    }} >FLASH AT>FLASH
+"""
+    data_section = f"""        . = ALIGN({data_bytes if pmp else 16});
+        __wch_user_data_start = .;
+        KEEP(*(.wch_user.bss .wch_user.bss.*))
+        __wch_user_data_used = .;
+        . = {data_end};
+        __wch_user_data_end = .;
+"""
     text = one_uncommented(text, r"PROVIDE\s*\(\s*_etext\s*=\s*\.\s*\)\s*;",
                            lambda m: code_section + "    " + m.group(0))
     text = one_uncommented(text, r"PROVIDE\s*\(\s*_ebss\s*=\s*\.\s*\)\s*;",
@@ -121,36 +243,18 @@ def apply_user_sections(board, text, caps, pmp, code_bytes, data_bytes):
         ])
         vec_bytes = caps["vector_pmp_bytes"]
         if vec_bytes:
+            # 向量可能嵌在 .init，或由启动代码搬到 RAM。仅锚点和起点不同。
+            anchor = r"\*\(\.vector\);"
+            start = "_sinit"
             if board.sdk in {"X315", "V407"}:
-                text = one_uncommented(
-                    text, r"KEEP\s*\(\s*\*\s*\(\s*SORT_NONE\s*\(\s*\.init\s*\)\s*\)\s*\)",
-                    lambda m: (
-                        f"__wch_vectors_start = _sinit;\n"
-                        f"        {m.group(0)}\n"
-                        f"        __wch_vectors_used = .;\n"
-                        f"        . = __wch_vectors_start + {vec_bytes};\n"
-                        f"        __wch_vectors_end = .;"
-                    ))
+                anchor = r"KEEP\s*\(\s*\*\s*\(\s*SORT_NONE\s*\(\s*\.init\s*\)\s*\)\s*\)"
             elif board.sdk in RAM_VECTOR or board.sdk == "CH595":
-                text = one_uncommented(
-                    text, r"\*\(\.vector\);",
-                    lambda m: (
-                        f"__wch_vectors_start = .;\n"
-                        f"        {m.group(0)}\n"
-                        f"        __wch_vectors_used = .;\n"
-                        f"        . = __wch_vectors_start + {vec_bytes};\n"
-                        f"        __wch_vectors_end = .;"
-                    ))
-            else:
-                text = one_uncommented(
-                    text, r"\*\(\.vector\);",
-                    lambda m: (
-                        f"__wch_vectors_start = _sinit;\n"
-                        f"        {m.group(0)}\n"
-                        f"        __wch_vectors_used = .;\n"
-                        f"        . = __wch_vectors_start + {vec_bytes};\n"
-                        f"        __wch_vectors_end = .;"
-                    ))
+                start = "."
+            text = one_uncommented(text, anchor, lambda m: f"""__wch_vectors_start = {start};
+        {m.group(0)}
+        __wch_vectors_used = .;
+        . = __wch_vectors_start + {vec_bytes};
+        __wch_vectors_end = .;""")
             asserts.append(
                 f'ASSERT(__wch_vectors_used <= __wch_vectors_end && '
                 f'(__wch_vectors_start % {vec_bytes}) == 0 && '
@@ -164,23 +268,18 @@ def apply_user_sections(board, text, caps, pmp, code_bytes, data_bytes):
     return text, "\n".join(asserts) + "\n"
 
 
-def link_source(board, text, heap=0, *, user_mode=False, pmp=False, code_bytes=0, data_bytes=0):
+def link_source(board, text, heap=0, *, user_mode=False, pmp=False, code_bytes=0, data_bytes=0, caps=None):
     """@brief 只调整已启用的分区和启动栈。CH573 的 JAL 指令必须能跳到 RAM 中的处理函数。"""
     flash, begin, end, boot = memory(board)
     reserve = (heap + 15) & ~15
     require(0 <= heap and reserve < end - begin - boot, f"{board.name}: Invalid WCH_LIBC_HEAP_SIZE")
     # 保留原厂注释（其中常有多组备用 MEMORY），用等长遮罩定位生效的声明。
     masked = re.sub(r"/\*.*?\*/", lambda m: " " * len(m[0]), text, flags=re.S)
-    replacements = []
     for name, start, size in [("FLASH", 0, flash), ("RAM", begin, end - begin)]:
-        matches = list(re.finditer(rf"\b{name}\s*\(\w+\)\s*:\s*ORIGIN\s*=\s*0x[\da-fA-F]+(?:\s*\+\s*\d+)?\s*,"
-                                   r"\s*LENGTH\s*=\s*\d+K(?:\s*-\s*\d+K)?", masked))
-        require(len(matches) == 1, f"{board.name} 缺少唯一的 {name} 段")
-        pos = matches[0]
-        replacements.append((pos.start(), pos.end(), text[pos.start():pos.end()].split(":", 1)[0] +
-                             f": ORIGIN = 0x{start:08x}, LENGTH = {size // 1024}K"))
-    for a, b, item in sorted(replacements, reverse=True):
-        text = text[:a] + item + text[b:]
+        pattern = (rf"\b{name}\s*\(\w+\)\s*:\s*ORIGIN\s*=\s*0x[\da-fA-F]+(?:\s*\+\s*\d+)?\s*,"
+                   r"\s*LENGTH\s*=\s*\d+K(?:\s*-\s*\d+K)?")
+        text = one_uncommented(text, pattern, lambda m: text[m.start():m.end()].split(":", 1)[0] +
+                               f": ORIGIN = 0x{start:08x}, LENGTH = {size // 1024}K")
     if "__stack_size" in masked:
         text = one(text, r"\b__stack_size\s*=\s*\d+\s*;", f"__stack_size = {boot};")
     else:
@@ -192,7 +291,7 @@ def link_source(board, text, heap=0, *, user_mode=False, pmp=False, code_bytes=0
                    "*(.vector);\n        *(.text.*Handler .text.wch_context)")
     user_asserts = ""
     if user_mode:
-        text, user_asserts = apply_user_sections(board, text, user_caps(board), pmp, code_bytes, data_bytes)
+        text, user_asserts = apply_user_sections(board, text, caps or user_caps(board), pmp, code_bytes, data_bytes)
     # 有些原厂脚本把整个剩余区交给 _sbrk，有些只定义起点。单核统一在 BSS 后划独立区间。
     text = one(text, r"PROVIDE\s*\(\s*_end\s*=\s*_ebss\s*\)\s*;", "")
     text = one(text, r"PROVIDE\s*\(\s*end\s*=\s*\.\s*\)\s*;", "")
@@ -227,11 +326,11 @@ def system_source(text, hw):
     return one(text, r"^[ \t]*#define[ \t]+SYSCLK_\w+[ \t]+[^\n]+", value)
 
 
-def timer_header(board, hw, number):
+def timer_header(board, hw, number, *, caps=None):
     """@brief C 和汇编共用定时器、IRQ、核级权限能力与实例名。编译器直接覆盖宏时也检查合法性。"""
     modes = routes(board)
-    choose = parse_timer(board, number)
-    caps = user_caps(board)
+    choose = parse_timer(board, number, modes=modes)
+    caps = caps or user_caps(board)
     config = [
         "/** SPDX-License-Identifier: Apache-2.0",
         " * @file wch_device.h",
@@ -281,29 +380,24 @@ def timer_header(board, hw, number):
     config.extend(["#else", '#error "Unsupported WCH_TIM"', "#endif", ""])
     return "\n".join(config)
 
+
 def generate(board, out, timer, integer, heap=0, *, user_mode=False, pmp=False,
              code_size="auto", data_size="auto"):
     """@brief 核对原厂输入，并为 CMake、MRS3 产出相同的汇编、链接脚本和配置头。"""
     require(board.series == "single", "此工具只准备单核镜像")
-    _, code_bytes, data_bytes = validate_user_options(board, user_mode, pmp, code_size, data_size)
+    regions = validate_user_options(board, user_mode, pmp, code_size, data_size)
     out = out.resolve()
     require(not any(out.is_relative_to((ROOT / folder).resolve()) for folder in ("third_party", ".cache")),
             "生成目录不能覆盖原厂源码或下载缓存")
     lock = board.lock
     package = ROOT / ".cache" / (lock["WCH_LABEL"] + ".zip")
-    digest = hashlib.sha256()
-    with package.open("rb") as source:
-        for block in iter(lambda: source.read(1024 * 1024), b""):
-            digest.update(block)
-        require(digest.hexdigest() == lock["WCH_SHA"], f"原厂包摘要不符 {package}")
-        with zipfile.ZipFile(source) as archive:
-            prepare_inputs(board, out, timer, integer, package, archive, heap,
-                           user_mode=user_mode, pmp=pmp, code_bytes=code_bytes, data_bytes=data_bytes)
+    with verified_zip(package, lock["WCH_SHA"]) as archive:
+        prepare_inputs(board, out, timer, integer, package, archive, heap, user_mode, pmp, regions)
 
 
-def prepare_inputs(board, out, timer, integer, package, archive, heap, *,
-                   user_mode=False, pmp=False, code_bytes=0, data_bytes=0):
+def prepare_inputs(board, out, timer, integer, package, archive, heap, user_mode, pmp, regions):
     """@brief 使用已校验摘要的同一文件句柄核对启动、驱动和头文件，再登记增量构建依赖。"""
+    caps, code_bytes, data_bytes = regions
     hw = DEVICES[board.sdk]
     march, mabi = abi(board, integer)
     evt = board.evt
@@ -331,18 +425,18 @@ def prepare_inputs(board, out, timer, integer, package, archive, heap, *,
         require(raw == archive.read(path.relative_to(vendor).as_posix()), f"原厂文件已改动 {path}")
         return raw.decode("latin1").replace("\r\n", "\n").replace("\r", "\n")
 
-    write("wch_device.h", timer_header(board, hw, timer).encode("utf8"))
+    write("wch_device.h", timer_header(board, hw, timer, caps=caps).encode("utf8"))
     write("startup.S", reset_source(board, checked(src / "Startup" / startup(board)), integer,
                                     user_mode=user_mode).encode("latin1"))
     # 原厂注释保留原字节，新增链接断言只使用 ASCII。
     script = link_source(board, checked(src / "Ld/Link.ld"), heap,
-                         user_mode=user_mode, pmp=pmp, code_bytes=code_bytes, data_bytes=data_bytes)
+                         user_mode=user_mode, pmp=pmp, code_bytes=code_bytes, data_bytes=data_bytes, caps=caps)
     write("Link.ld", script.encode("latin1"))
     support = []
+    clock_body = None
     if board.sdk in WIRELESS:
         inc = [src / "RVMSIS", src / "StdPeriphDriver/inc"]
-        clock = src / "StdPeriphDriver" / (hw["header"].replace("common", "sys") + ".c")
-        original = checked(clock)
+        original = checked(src / "StdPeriphDriver" / (hw["header"].replace("common", "sys") + ".c"))
         if board.sdk == "CH572":
             support.append(src / "StdPeriphDriver/CH57x_clk.c")
             checked(support[0])
@@ -360,8 +454,6 @@ def prepare_inputs(board, out, timer, integer, package, archive, heap, *,
             clock_body = re.sub(r"^__HIGH_CODE[ \t]*$",
                                 lambda m: match[1].replace(".highcode", f".highcode.wch{m.start()}"),
                                 original, flags=re.M)
-        write("clock.c", clock_body.encode("latin1"))
-        clock = out / "clock.c"
     elif board.sdk == "CH569":
         inc = [src / "RVMSIS", src / "Peripheral/inc"]
         clock = src / "Peripheral/src/CH56x_clk.c"
@@ -376,12 +468,13 @@ def prepare_inputs(board, out, timer, integer, package, archive, heap, *,
             checked(src / "Flashlib/libISP564.a")
         system = user / ("system_" + hw["header"] + ".c")
         clock_body = system_source(checked(system), hw)
-        write("clock.c", clock_body.encode("latin1"))
         for tag, marker in [("gpio", "GPIO_IPD_Unused"), ("rcc", "RCC_"), ("pwr", "ISINK_ADJ")]:
             if marker in clock_body:
                 driver = src / "Peripheral/src" / f"{hw['header']}_{tag}.c"
                 checked(driver)
                 support.append(driver)
+    if clock_body is not None:
+        write("clock.c", clock_body.encode("latin1"))
         clock = out / "clock.c"
     # 时钟代码还会间接包含 SFR、conf 和调试头。按压缩包枚举，漏解压或混入别的版本都要报错。
     names = archive.namelist()

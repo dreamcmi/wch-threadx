@@ -36,8 +36,8 @@ execute_process(
     COMMAND_ERROR_IS_FATAL ANY)
 include("${generated}/device.cmake")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${WCH_SOC_DIR}/devices.json" "${single_tools}/prepare.py" "${single_tools}/device.py"
-    "${PROJECT_SOURCE_DIR}/tools/target.py" ${WCH_VENDOR_FILES})
+    "${WCH_SOC_DIR}/devices.json" "${single_tools}/prepare.py"
+    "${PROJECT_SOURCE_DIR}/tools/target.py" "${PROJECT_SOURCE_DIR}/tools/fetch.py" ${WCH_VENDOR_FILES})
 message(STATUS "${WCH_MARCH} / ${WCH_MABI}, ${WCH_RAM_KB} KiB, WCH_TIM=${WCH_TIM}, M/U=${WCH_USER_MODE}, PMP=${WCH_PMP}")
 if(WCH_TIM MATCHES "^(auto|systick|SYSTICK|255)$")
     message(STATUS "提示：单核当前使用 SysTick 作为 RTOS 时基，内核启动后禁止调用原厂 SDK 的 SysTick 延时函数（Delay_Init / Delay_Us / Delay_Ms，CH569 含 mDelayuS / mDelaymS），任务内延时请改用 tx_thread_sleep()")
