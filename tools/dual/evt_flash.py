@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """@file evt_flash.py
-@brief H417 测试板的备用下载通路。仅显式 --flash 时写入已通过 ELF 校验的测试镜像。
+@brief H417 官方板的备用下载通路。仅显式 --flash 时写入已通过 ELF 校验的镜像。
 @details 通过 OpenOCD 将官方 EVT 编程函数和镜像送入 SRAM。V3F 校验后写入程序区，
-         逐字对比，再由独立调试会话校验原始 BIN。无需改写保护配置或探针固件。
+         逐字对比，再由独立调试会话校验原始 BIN。无需改写保护配置或 WCH-Link 固件。
 """
 import hashlib
 from pathlib import Path

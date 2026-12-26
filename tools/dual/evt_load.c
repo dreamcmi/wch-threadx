@@ -1,7 +1,7 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
  * @file evt_load.c
- * @brief H417 实验板的 RAM 下载程序。仅经 CH32H417EVT-1.81 驱动写入测试固件。
+ * @brief H417 官方板的 RAM 下载程序，使用 CH32H417EVT-1.81 驱动写入固件。
  * @details 仅 V3F 执行，不处理引导区、保护配置或选项字。写入前核验芯片、容量及整包校验值。
  */
 #include "ch32h417.h"

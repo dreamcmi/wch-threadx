@@ -64,8 +64,8 @@ class Board:
             if self.key.mask <= 0xffff:
                 print("仅能确认系列，下载前须核对芯片完整型号。")
 
-    def run(self, folder, cmd, *, timeout=90, allow_diagnostic=False, reset_run=True):
-        """@brief 先检查 ID。板测采样后默认复位，写入和回读阶段须保持停核。"""
+    def run(self, folder, cmd, *, reset_run, timeout=90, allow_diagnostic=False):
+        """@brief 先检查 ID。写入和回读阶段保持停核，逐字节比对通过后独立复位。"""
         require(self.key, "未确认芯片 ID")
         before = "tcl_port disabled; telnet_port disabled; gdb_port disabled; init; halt; "
         operation = f"reset halt; {cmd}; " if cmd else ""
@@ -103,5 +103,5 @@ class Board:
             self.run(folder, f"dump_image readback.bin 0 {len(raw)}", reset_run=False)
             require((folder / "readback.bin").read_bytes() == raw, "读回数据与镜像不一致")
             # 完整比对通过后另起连接，重新核对芯片身份才允许固件启动。
-            self.run(folder, "")
+            self.run(folder, "", reset_run=True)
         print(now(), self.target.name, "校验通过", self.sha)
