@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 ## @file versions.cmake
-# @brief 锁定官方 EVT 和 ThreadX 来源，供构建和依赖核对共用。
+# @brief 锁定官方 EVT、ThreadX 和 NetX Duo 来源，供构建和依赖核对共用。
 # @see https://www.wch.cn/downloads/CH32H417EVT_ZIP.html
 set(WCH_H417_LABEL "CH32H417EVT-1.81")
 set(WCH_H417_DATE "2026-11-17")
@@ -199,3 +199,11 @@ set(TX_REV "b2868c3d2849aab95d04cedcf8885d3f81798c86")
 set(TX_SHA "7399b8b778c0befb2301664cc4ef9335cbb41696411764a358f144b45453bfbe")
 set(TX_URL "https://codeload.github.com/eclipse-threadx/threadx/zip/v6.5.2.202603b_rel")
 set(TX_INCLUDE "common/;ports/risc-v32/;LICENSE;README")
+
+# @brief 可选的 NetX Duo，与 ThreadX 使用同一期 Eclipse 正式发布。
+set(NX_TAG "v6.5.2.202603b_rel")
+set(NX_REV "c690f59f9a5195c465153e90ef56b865337a8a62")
+set(NX_SHA "934e1114df7034f56e4d7069b826448871fe0e6dacedec51ed3b1764d05169a9")
+set(NX_URL "https://codeload.github.com/eclipse-threadx/netxduo/zip/v6.5.2.202603b_rel")
+set(NX_INCLUDE "common/;ports/cortex_m3/gnu/inc/;LICENSE;README")
+set(NX_PORT_SHA "cda05d5ee8ebdfb045c4b06ddfed83036a0c72eb9772dec01f1c20918d14f41d")

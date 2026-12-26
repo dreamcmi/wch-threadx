@@ -12,10 +12,11 @@ import urllib.request
 import zipfile
 from urllib.parse import urlsplit
 
-from target import ROOT, TARGETS, add_target, select, require
+from target import ROOT, TARGETS, VERSIONS, add_target, select, require
 
 MRS_ROOT = Path(os.environ.get("WCH_MRS_ROOT",
                 "C:/MounRiver/MounRiver_Studio3/resources/app/resources/win32/components/WCH"))
+ECLIPSE_PACKAGES = {"TX": "threadx", "NX": "netxduo"}
 
 
 @contextmanager
@@ -33,7 +34,7 @@ def verified_zip(path, expected_sha):
 @contextmanager
 def package_zip(key, lock, root=ROOT):
     """@brief 按锁定来源补齐缓存，校验后交给解包或 MRS3 模板读取流程。"""
-    label = lock["WCH_LABEL"] if key == "WCH" else "threadx"
+    label = lock["WCH_LABEL"] if key == "WCH" else ECLIPSE_PACKAGES[key]
     url = lock[key + "_URL"]
     source = urlsplit(url)
     local = key == "WCH" and source.scheme == "mrs"
@@ -45,6 +46,9 @@ def package_zip(key, lock, root=ROOT):
                 "只允许使用清单锁定的 WCH 原厂模板")
     elif key == "WCH":
         require(source.scheme == "https" and source.netloc == "file.wch.cn", "请使用沁恒官网文件地址")
+    else:
+        require(url == f"https://codeload.github.com/eclipse-threadx/{label}/zip/" + lock[key + "_TAG"],
+                f"{label} 地址与发布标签不一致")
     cache = root / ".cache"
     cache.mkdir(exist_ok=True)
     archive = cache / (label + ".zip")
@@ -61,7 +65,7 @@ def package_zip(key, lock, root=ROOT):
                 with path.open("wb") as out:
                     shutil.copyfileobj(src, out)
     with verified_zip(path, lock[key + "_SHA"]) as z:
-        if key == "TX" and z.comment.decode() != lock["TX_REV"]:
+        if key != "WCH" and z.comment.decode() != lock[key + "_REV"]:
             raise SystemExit("Unexpected Git commit")
         yield z
     # Windows 需要先关闭句柄。新包从校验到读取只打开一次，成功后再发布缓存。
@@ -71,7 +75,7 @@ def package_zip(key, lock, root=ROOT):
 
 def prepare(key, lock, root=ROOT):
     """@brief 按清单前缀解包，缺少任何一组都要报错。"""
-    label = lock["WCH_LABEL"] if key == "WCH" else "threadx"
+    label = lock["WCH_LABEL"] if key == "WCH" else ECLIPSE_PACKAGES[key]
     include = tuple(lock[key + "_INCLUDE"].split(";"))
     require(all(include), f"{label}: 空的解压前缀")
     with package_zip(key, lock, root) as z:
@@ -99,12 +103,13 @@ def prepare(key, lock, root=ROOT):
 
 
 def main():
-    """@brief 只取指定板型需要的 EVT 和 ThreadX。列出目标时不下载文件。"""
+    """@brief 准备指定板型的 EVT、ThreadX 和可选的 NetX Duo。列出目标时不下载文件。"""
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
     add_target(group)
     group.add_argument("--all", action="store_true", help="按 SDK 去重，准备全部目标的依赖")
     group.add_argument("--list-targets", action="store_true", help="列出已登记板型及对应的 SDK")
+    parser.add_argument("--netx", action="store_true", help="同时准备 NetX Duo 协议栈")
     args = parser.parse_args()
     if args.list_targets:
         for name in sorted(TARGETS):
@@ -119,6 +124,8 @@ def main():
     for item in sorted(packages.values(), key=lambda item: item.lock["WCH_URL"]):
         prepare("WCH", item.lock)
     prepare("TX", board.lock)
+    if args.netx:
+        prepare("NX", VERSIONS)
 
 
 if __name__ == "__main__":
