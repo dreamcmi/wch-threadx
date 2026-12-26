@@ -5,7 +5,6 @@ wch_build_port()
 file(GLOB kernel_sources CONFIGURE_DEPENDS "${TX}/common/src/*.c")
 add_library(threadx STATIC ${kernel_sources} ${WCH_KERNEL_EXTRA})
 target_link_libraries(threadx PUBLIC abi)
-target_compile_definitions(abi INTERFACE WCH_EXAMPLE)
 
 # @brief 登记镜像，设置固件身份并为运行 ThreadX 的目标链接端口及内核。
 # @param name CMake 可执行目标名

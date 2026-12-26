@@ -122,7 +122,7 @@ class Image(ElfImage):
             else:
                 tick_irq = IRQS[self.tim]
                 tick_handler = f"TIM{self.tim}_IRQHandler"
-            vectors.update({14: "SW_Handler", tick_irq: tick_handler})
+            vectors[tick_irq] = tick_handler
             require(("_tx_timer_interrupt" in self.sym) != self.compact_tick, "tick implementation")
             for symbol in ("_tx_thread_system_return", "_tx_thread_stack_build", "wch_tick_isr",
                            "_tx_timer_expiration_process", "_tx_thread_time_slice",

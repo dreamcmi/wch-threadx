@@ -16,10 +16,6 @@
 #if Run_Core == 2 && WCH_V3F_TIM != WCH_TIM_SYSTICK && WCH_V3F_TIM == WCH_V5F_TIM
 #error "AMP timer conflict"
 #endif
-#if (defined(WCH_PROFILE) || defined(WCH_ECALL_TIMING)) &&                                         \
-    (WCH_V3F_TIM == WCH_TIM_SYSTICK || WCH_V5F_TIM == WCH_TIM_SYSTICK)
-#error "WCH_PROFILE / WCH_ECALL_TIMING uses SysTick as cycle counter; select TIM2..TIM7"
-#endif
 #if defined(Core_V3F) == defined(Core_V5F)
 #error "Select exactly one H417 CPU"
 #endif
@@ -55,20 +51,5 @@
 #define WCH_TIM_HANDLER WCH_TIM_SYM(TIM, WCH_TICK_TIM, _IRQHandler)
 #define WCH_TIM_DEVICE WCH_TIM_SYM(TIM, WCH_TICK_TIM, )
 #define WCH_TICK_HANDLER WCH_TIM_HANDLER
-#endif
-#ifdef WCH_API_TESTS
-#if WCH_TEST_V3F_TIM < 2 || WCH_TEST_V3F_TIM > 7 || WCH_TEST_V5F_TIM < 2 || WCH_TEST_V5F_TIM > 7
-#error "Invalid peripheral IRQ test timer"
-#endif
-#if WCH_TEST_V3F_TIM == WCH_TEST_V5F_TIM || WCH_TEST_V3F_TIM == WCH_V3F_TIM ||                     \
-    WCH_TEST_V3F_TIM == WCH_V5F_TIM || WCH_TEST_V5F_TIM == WCH_V3F_TIM ||                          \
-    WCH_TEST_V5F_TIM == WCH_V5F_TIM
-#error "Peripheral IRQ test timer conflict"
-#endif
-#ifdef Core_V3F
-#define WCH_TEST_TIM WCH_TEST_V3F_TIM
-#else
-#define WCH_TEST_TIM WCH_TEST_V5F_TIM
-#endif
 #endif
 #endif

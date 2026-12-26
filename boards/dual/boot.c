@@ -9,9 +9,6 @@
 #include "timer_select.h"
 #include "platform.h"
 #include "tx_api.h"
-#ifdef WCH_PROFILE
-#include "profile.h"
-#endif
 
 volatile struct
 {
@@ -80,8 +77,8 @@ void wch_log(const char *event, uint32_t value)
 }
 #else
 /* 示例用板上的 PA2 发日志。双核同时运行时，只有 V3F 能写这个串口。 */
-#if defined(WCH_EXAMPLE) && ((defined(Core_V3F) && Run_Core != Run_Core_V5F) ||                    \
-                             (defined(Core_V5F) && Run_Core == Run_Core_V5F))
+#if (defined(Core_V3F) && Run_Core != Run_Core_V5F) ||                                             \
+    (defined(Core_V5F) && Run_Core == Run_Core_V5F)
 #define WCH_CONSOLE_OWNER
 /** @brief 使用 CH32H417EVT-1.81 的 USART2 发送功能，保留 PA3 给应用。 */
 static void console_init(void)
@@ -103,19 +100,11 @@ static void console_init(void)
     USART_Init(USART2, &serial);
     USART_Cmd(USART2, ENABLE);
 }
-#endif
 
-#if !defined(WCH_PROFILE) && (!defined(WCH_EXAMPLE) || defined(WCH_CONSOLE_OWNER))
 /** @brief 发送一字节，设定有限轮询次数以避免串口故障造成永久等待。 */
 static void put_byte(char c)
 {
-#ifdef WCH_CONSOLE_OWNER
     USART_TypeDef *uart = USART2;
-#elif defined(Core_V3F)
-    USART_TypeDef *uart = USART1;
-#else
-    USART_TypeDef *uart = USART8;
-#endif
     for (unsigned i = 0; i < 1000000; ++i)
     {
         if (USART_GetFlagStatus(uart, USART_FLAG_TXE) == SET)
@@ -145,7 +134,7 @@ void wch_log(const char *event, uint32_t value)
     put_byte('\n');
 }
 #else
-/** @brief 计时期间或串口由另一核使用时跳过输出，仍保留版本字符串供校验。 */
+/** @brief 串口由另一核使用时跳过输出，仍保留版本字符串供校验。 */
 void wch_log(const char *event, uint32_t value)
 {
     __asm__ volatile("" : : "r"(event), "r"(value));
@@ -157,25 +146,13 @@ void wch_log(const char *event, uint32_t value)
 #ifdef Core_V3F
 static void route_timers(void)
 {
-#if Run_Core != Run_Core_V5F
-#if WCH_V3F_TIM != WCH_TIM_SYSTICK
+#if Run_Core != Run_Core_V5F && WCH_V3F_TIM != WCH_TIM_SYSTICK
     RCC_HB1PeriphClockCmd(WCH_TIM_CLOCK(WCH_V3F_TIM), ENABLE);
     NVIC_SetAllocateIRQ(WCH_TIM_IRQ(WCH_V3F_TIM), Core_ID_V3F);
 #endif
-#ifdef WCH_API_TESTS
-    RCC_HB1PeriphClockCmd(WCH_TIM_CLOCK(WCH_TEST_V3F_TIM), ENABLE);
-    NVIC_SetAllocateIRQ(WCH_TIM_IRQ(WCH_TEST_V3F_TIM), Core_ID_V3F);
-#endif
-#endif
-#if Run_Core != Run_Core_V3F
-#if WCH_V5F_TIM != WCH_TIM_SYSTICK
+#if Run_Core != Run_Core_V3F && WCH_V5F_TIM != WCH_TIM_SYSTICK
     RCC_HB1PeriphClockCmd(WCH_TIM_CLOCK(WCH_V5F_TIM), ENABLE);
     NVIC_SetAllocateIRQ(WCH_TIM_IRQ(WCH_V5F_TIM), Core_ID_V5F);
-#endif
-#ifdef WCH_API_TESTS
-    RCC_HB1PeriphClockCmd(WCH_TIM_CLOCK(WCH_TEST_V5F_TIM), ENABLE);
-    NVIC_SetAllocateIRQ(WCH_TIM_IRQ(WCH_TEST_V5F_TIM), Core_ID_V5F);
-#endif
 #endif
 }
 #endif
@@ -192,23 +169,14 @@ int main(void)
 #ifdef Core_V3F
     SystemInit();
     route_timers();
-#if !defined(WCH_H4_NO_UART) && (defined(WCH_PROFILE) || defined(WCH_EXAMPLE))
+#ifndef WCH_H4_NO_UART
     RCC_HB2PeriphClockCmd(RCC_HB2Periph_AFIO | RCC_HB2Periph_GPIOA, ENABLE);
     RCC_HB1PeriphClockCmd(RCC_HB1Periph_USART2, ENABLE);
-#ifdef WCH_PROFILE
-#if Run_Core == Run_Core_V5F
-    NVIC_SetAllocateIRQ(USART2_IRQn, Core_ID_V5F);
-#else
-    NVIC_SetAllocateIRQ(USART2_IRQn, Core_ID_V3F);
-#endif
-#endif
 #endif
 #endif
     SystemAndCoreClockUpdate();
 #ifdef WCH_CONSOLE_OWNER
     console_init();
-#elif !defined(WCH_PROFILE) && !defined(WCH_EXAMPLE) && !defined(WCH_H4_NO_UART)
-    USART_Printf_Init(115200);
 #endif
 #ifdef WCH_H4_NO_UART
     wch_log(WCH_EVT_VERSION " ThreadX-" TX_RELEASE " " WCH_NAME(WCH_BOARD_ID), HCLKClock);
@@ -226,9 +194,6 @@ int main(void)
     for (;;)
         __asm__ volatile("wfi");
 #else
-#ifdef WCH_PROFILE
-    profile_init();
-#endif
 #if defined(WCH_TICK_SYSTICK)
     wch_log("tick SysTick", WCH_SYSTICK_ID);
 #else
