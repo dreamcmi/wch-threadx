@@ -30,8 +30,11 @@ if(WCH_TRACE)
     if(WCH_TRACE_BYTES LESS trace_minimum OR trace_remainder)
         message(FATAL_ERROR "WCH_TRACE_BYTES 须为 4 的倍数且至少为 ${trace_minimum} 字节")
     endif()
-    # 每核包括系统定时器线程。basic 和 amp 各建一个应用对象，其他内置示例各建三个。
-    if(WCH_USER_MODE OR WCH_EXAMPLE MATCHES "^(timer|queue)$")
+    # 每核包括系统定时器线程。netx 另含 2 个应用线程、IP 的 4 个内核对象、
+    # TCP 快速定时器、2 个包池、IP 和 2 个套接字。
+    if(WCH_EXAMPLE STREQUAL "netx")
+        set(trace_needed 13)
+    elseif(WCH_USER_MODE OR WCH_EXAMPLE MATCHES "^(timer|queue)$")
         set(trace_needed 4)
     else()
         set(trace_needed 2)

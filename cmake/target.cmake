@@ -43,6 +43,10 @@ function(wch_write_build_info)
     endforeach()
     list(JOIN WCH_IMAGES "\", \"" images)
     list(JOIN WCH_KERNEL_IMAGES "\", \"" kernels)
+    set(netx_info "")
+    if(TARGET netxduo)
+        set(netx_info "\n  \"netxduo\": \"${NX_TAG}\",\n  \"netxduo_commit\": \"${NX_REV}\",")
+    endif()
     file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/wch-target.json" CONTENT [=[
 {
   "SPDX-License-Identifier": "Apache-2.0",
@@ -55,7 +59,7 @@ function(wch_write_build_info)
   "port": "@WCH_PORT@",
   "evt": "@WCH_LABEL@",
   "threadx": "@TX_TAG@",
-  "commit": "@TX_REV@",
+  "commit": "@TX_REV@",@netx_info@
   "compiler": "@CMAKE_C_COMPILER_VERSION@",
   "images": ["@images@"],
   "kernels": ["@kernels@"]

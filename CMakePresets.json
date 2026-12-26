@@ -37,6 +37,16 @@
       "cacheVariables": { "WCH_TARGET": "ch32v307vct6", "WCH_EXAMPLE": "queue", "WCH_TRACE": "ON" }
     },
     {
+      "name": "single-netx",
+      "inherits": "single-release",
+      "cacheVariables": { "WCH_TARGET": "ch32v307vct6", "WCH_EXAMPLE": "netx" }
+    },
+    {
+      "name": "single-netx-v317",
+      "inherits": "single-netx",
+      "cacheVariables": { "WCH_TARGET": "ch32v317wcu6" }
+    },
+    {
       "name": "dual-debug",
       "inherits": "wch-base",
       "cacheVariables": { "WCH_TARGET": "ch32h417qeu6", "CMAKE_BUILD_TYPE": "Debug" }
@@ -65,6 +75,8 @@
     { "name": "single-release", "configurePreset": "single-release" },
     { "name": "single-user", "configurePreset": "single-user" },
     { "name": "single-trace", "configurePreset": "single-trace" },
+    { "name": "single-netx", "configurePreset": "single-netx" },
+    { "name": "single-netx-v317", "configurePreset": "single-netx-v317" },
     { "name": "dual-debug", "configurePreset": "dual-debug" },
     { "name": "dual-release", "configurePreset": "dual-release" },
     { "name": "dual-user", "configurePreset": "dual-user" },
