@@ -43,7 +43,15 @@ static void print_count(ULONG input)
     ULONG count;
     for (;;)
     {
-        example_check(tx_queue_receive(&messages, &count, TX_WAIT_FOREVER));
+        /* 用户线程退出或发生异常时，M 线程仍需推进握手，避免对端误报超时。 */
+        UINT status = tx_queue_receive(&messages, &count, TX_TIMER_TICKS_PER_SECOND);
+        if (status == TX_QUEUE_EMPTY)
+        {
+            (void)amp_poll();
+            wch_log("counter stopped", wch_user_fault.cause);
+            continue;
+        }
+        example_check(status);
         ULONG peer = amp_poll();
         if (count % 100u == 0)
         {

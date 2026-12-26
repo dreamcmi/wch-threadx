@@ -340,7 +340,9 @@ AMP 模式下，V3F 和 V5F 各自链接一份完整的 ThreadX 静态库，拥�
 
 协议采用单在途（in-flight = 1）问答：唤醒 V5F 前由 V3F 调 `amp_init()` 清零共享区、初始化 IPC 并写 `SHARED->magic = AMP_MAGIC`。运行后两端定期调 `amp_poll()`：V3F 在 `sent == received` 时发下一个递增序号 `sent`，把 `sent ^ AMP_MAGIC` 写入 `payload[0]`、递增 `counts[0]` 和 `total` 后写 `IPC_MSG[0]`；V5F 读到 `IPC_MSG[0]` 变化后校验 `magic`、`total == counts[0] + counts[1]`、序号正好加 1 及 `payload[0] == message ^ AMP_MAGIC`，全部通过后把相同序号回写到 `IPC_MSG[1]`。
 
-`amp_poll()` 用硬件单调计数 `wch_ticks` 计算距离上次收到对端进展的时间，超过 5 秒无应答报 `wch_panic(0xA1)`，共享区校验错误报 `0xA2`，序号乱跳或载荷不符报 `0xA3`。因为通道靠轮询推进，两核都要高频调 `amp_poll()`；示例里每 10 ms 调一次、满 1 秒才打印日志，如果改成每秒只轮询一次，叠加串口发送耗时很容易触发 5 秒超时。
+`amp_poll()` 用本核的单调计数 `wch_ticks` 计算距上次收到对端新序号的时间。超过 5 秒无进展时以 `0xA1` 停机，并在 `wch_fault_detail` 中保留最近收到的序号。共享区校验错误报 `0xA2`，序号跳变或载荷不符报 `0xA3`。
+
+两核都要定期调用 `amp_poll()`。纯 M 态的 [amp.c](../examples/dual/amp.c) 每 10 ms 轮询一次。混合态的 [user_amp.c](../examples/dual/user_amp.c) 在收到消息和队列等待超时时都会轮询，避免用户线程停止后对核也超时。改写应用时，保留[有时限的队列等待](../examples/dual/README.md#计数停止时的-amp-握手)，或用独立 M 线程维护握手。
 
 ## 八、纯整数模式与常用构建开关
 

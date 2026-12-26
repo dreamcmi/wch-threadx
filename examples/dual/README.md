@@ -51,8 +51,14 @@ python tools/flash.py build/examples/dual-user amp --flash
 该预设同时开启 `WCH_USER_MODE` 与 `WCH_PMP`（`dual-release` 默认关闭）：
 
 - 单核镜像（`v3f` / `v5f`）编译 [user_mode.c](user_mode.c)：U 态线程 `count_samples` 每秒调用 `wch_u_sleep` 和 `wch_u_queue_send` 向队列发送计数，M 态线程 `print_count` 取出并从串口打印。
-- 双核 AMP 镜像（`amp_v3f` / `amp_v5f`）编译 [user_amp.c](user_amp.c)：U 态线程每 10 ms 上报序号，M 态线程每次收消息推进一次 `amp_poll()`，每满 1 秒输出 `count` 和 `peer`。
-- U 态线程只持有 `SEND_COUNT` 句柄，无法直接访问串口、AMP 或内核对象；其业务代码与栈分别使用 `WCH_USER_CODE`、`WCH_USER_DATA`（各 2 KiB），内核侧仍由 `producer_stack`（2 KiB）承接系统调用与上下文切换，其余规则见[混合态速查](../../docs/user-mode.md)。
+- 双核 AMP 镜像（`amp_v3f` / `amp_v5f`）编译 [user_amp.c](user_amp.c)。U 态线程每 10 ms 上报序号，M 态线程每次收消息推进一次 `amp_poll()`，每满 100 条输出 `count` 和 `peer`。
+- 两种示例的 U 态线程都只持有 `SEND_COUNT`（下标 0）一个句柄。用户函数标记为 `WCH_USER_CODE`，`user_stack` 和 `producer_stack` 分别为 2 KiB 的 U 栈和内核栈。开启 PMP 后，U 态不能直接访问串口、AMP 或内核对象。同核 U 线程共享的代码区和数据区大小见[混合态速查](../../docs/user-mode.md#pmp-的实际范围)。
+
+### 计数停止时的 AMP 握手
+
+`user_amp.c` 的 M 线程每次最多等队列 1 秒。若返回 `TX_QUEUE_EMPTY`，它仍调用 `amp_poll()`，再记录 `counter stopped` 和本核最近的 `wch_user_fault.cause`。因此单侧 U 线程退出或异常终止后，M 线程仍可回应对核。若对核确实停止应答，超过 5 秒仍会报 `0xA1`。
+
+官方板 AMP 模式只有 V3F 发送串口日志。V5F 计数停止时，用调试器查看 V5F 的 `producer` 和 `wch_user_fault`。单核运行的 `user_mode.c` 一直等待队列，计数停止时也需用调试器检查。具体见[按线程状态排查](../../docs/user-mode-porting.md#2-线程停住时按三类情况排查)。
 
 ## 改成自己的应用
 
