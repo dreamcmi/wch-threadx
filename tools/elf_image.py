@@ -11,9 +11,9 @@ from target import ImageConfig, require
 class ElfImage:
     """@brief 从最终 ELF 文件读取段、符号和 ISA，不依赖固定的链接顺序。"""
 
-    def read_image(self, directory, board, entry, core, *, boot=False, amp=False):
+    def read_image(self, directory, board, entry, core, *, boot=False, amp=False, build=None):
         """@brief 先确认构建用途，再核对 ELF 加载段中的实际身份。"""
-        build = ImageConfig(directory)
+        build = build or ImageConfig(directory)
         role = build.role(board, self.name, boot=boot, amp=amp)
         self.config = build.options
         self.example_name = None if boot else role
@@ -22,12 +22,15 @@ class ElfImage:
             require("wch_image_id" not in self.sym, f"{self.name}: 缺少镜像身份版本")
             return build.commands
         expected = f"wch1/{board.name}/{core}/{role}".encode("ascii") + b"\0"
-        key = "wch_image_id"
+        self.check_loaded_symbol("wch_image_id", expected, f"固件身份与 {core}/{role} 不符")
+        return build.commands
+
+    def check_loaded_symbol(self, key, expected, detail):
+        """@brief 核对强符号的大小和加载段内的实际字节，避免只凭符号名判定配置。"""
         require(key in self.strong and self.sizes[key] == len(expected) and
                 any(0 <= (offset := self.sym[key] - start) and raw[offset:offset + len(expected)] == expected
                     for start, _, _, raw in self.segments),
-                f"{self.name}: 固件身份与 {core}/{role} 不符，请重新构建")
-        return build.commands
+                f"{self.name}: {detail}，请重新构建")
 
     def read_elf(self, directory, entry):
         """@brief 读取 ELF 和配套 BIN，保留符号大小与强弱绑定信息。"""

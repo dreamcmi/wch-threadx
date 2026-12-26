@@ -8,8 +8,8 @@ import re
 import shutil
 from pathlib import Path
 
-from target import ROOT, ImageConfig
-from .layout import IMAGES, KERNELS, LOCK, MODES
+from target import ROOT, ImageConfig, require
+from .layout import IMAGES, KERNELS, LOCK, MODES, tick_sources
 
 EVT = ROOT / "third_party" / LOCK["WCH_LABEL"] / LOCK["WCH_ROOT"]
 EXAMPLE = EVT / "GPIO/GPIO_Toggle"
@@ -67,6 +67,7 @@ def export(directory, folder, commands, target, mode, board):
               "SoC": ROOT / "soc" / board.series, "Kernel": TX / "common/src",
               "RV32": TX / "ports/risc-v32/gnu/src", "Port": board.port_dir, "Context": board.arch_dir,
               "Example": ROOT / "examples" / board.series}
+    require(groups["Board"] / "boot.c" in sources, f"{target}: 缺少板级引导和时基记录")
     startup = directory / (target + "_startup.S")
     linked, excluded, selected = [], [], {startup}
     for label, src in groups.items():
@@ -104,6 +105,8 @@ def export(directory, folder, commands, target, mode, board):
 def generate(directory, board):
     """@brief 分开生成三个模式的工程，避免一个核误用另外一种模式的宏或链接脚本。"""
     config = ImageConfig(directory)
+    require("WCH_H4_TIMERS" in config.options, "旧 H4 工程缺少双核时基标识，请重新配置并构建后再导出")
+    tick_sources(config)
     for name in IMAGES:
         config.role(board, name, boot=name not in KERNELS, amp=name in MODES["amp"])
     commands = config.rows

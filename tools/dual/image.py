@@ -5,8 +5,9 @@
 import re
 
 from elf_image import ElfImage
-from target import from_build, require
-from .layout import IMAGES, IRQS, KERNELS, LOCK, MODES, SYSTICK_HANDLERS, SYSTICK_ID, SYSTICK_IRQS
+from target import ImageConfig, from_build, require
+from .layout import (IMAGES, IRQS, KERNELS, LOCK, MODES, SYSTICK_HANDLERS, SYSTICK_ID,
+                     SYSTICK_IRQS, tick_sources)
 
 
 class Image(ElfImage):
@@ -25,18 +26,21 @@ class Image(ElfImage):
         self.flash = self.layout.flash
         mode = 2 if self.amp else 1 if self.boot or self.core else 0
         core = "v5f" if self.core else "v3f"
-        cache = self.read_image(directory, board, self.flash, f"{core}/{mode}", boot=self.boot, amp=self.amp)
+        build = ImageConfig(directory)
+        self.timers = tick_sources(build)
+        cache = self.read_image(directory, board, self.flash, f"{core}/{mode}", boot=self.boot,
+                                amp=self.amp, build=build)
+        # 引导不含节拍 ISR，但它负责 V5F 的 TIM 时钟和中断路由，也必须验证两核编号。
+        self.has_timers = "WCH_H4_TIMERS" in self.config
+        require(self.has_timers == ("wch_h4_timers" in self.sym),
+                f"{name}: 双核时基记录缺失，请重新配置并完整构建")
+        if self.has_timers:
+            self.check_loaded_symbol("wch_h4_timers", bytes(self.timers), "双核时基与编译配置不符")
         self.user_mode = bool(re.search(r"-DWCH_USER_MODE\b", cache)) and not self.boot
         self.fast_ecall = "-DWCH_FAST_ECALL" in cache and not self.boot
         self.pmp = bool(re.search(r"-DWCH_PMP\b", cache)) and not self.boot
-        pairs = set(re.findall(r"-DWCH_(V[35]F)_TIM=(\d+)", cache))
-        require(len(pairs) == 2, "inconsistent timer definitions")
-        timers = dict(pairs)
-        self.timers = (int(timers["V3F"]), int(timers["V5F"]))
         self.tim = self.timers[self.core]
         self.systick = self.tim == SYSTICK_ID
-        require(self.systick or self.tim in IRQS, timers)
-        require(self.timers[0] == SYSTICK_ID or self.timers[0] != self.timers[1], timers)
         has_int = bool(re.search(r"-mabi=ilp32\b", cache))
         has_fp = bool(re.search(r"-mabi=ilp32f\b", cache))
         require(has_int != has_fp, "inconsistent ABI flags in compile_commands.json")

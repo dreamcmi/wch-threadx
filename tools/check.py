@@ -30,6 +30,8 @@ def check(directory, expected=None, *, write=True, allow_missing=False):
     images = {name: image_type(directory, name, target=board) for name in layout.IMAGES}
     for image in images.values():
         image.verify()
+    if layout.COMBINED:
+        layout.check_combination(images, archive=not write and not allow_missing)
     outputs = {path: combine(images, names) for path, names in layout.COMBINED.items()}
     for name, data in outputs.items():
         path = directory / name

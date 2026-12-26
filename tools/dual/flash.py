@@ -9,7 +9,7 @@ import subprocess
 from check import check, combine
 from probe import OPENOCD, Identity, now, parse_words
 from target import DEFAULT, from_build, require
-from .layout import BINS, CHIP, COMBINED, ID_ADDRESS, PACKAGES
+from .layout import BINS, CHIP, COMBINED, ID_ADDRESS, PACKAGES, check_combination
 
 
 class Board:
@@ -24,6 +24,9 @@ class Board:
         self.bin = directory / BINS[mode]
         if checked is None:
             checked = check(directory, self.target.name, write=False, allow_missing=True)
+        else:
+            # 调用方也可能传入只读复核的旧归档，不能用于下载或复位。
+            check_combination(checked)
         parts = COMBINED.get(self.bin.name)
         data = combine(checked, parts) if parts else checked[mode].binary
         self.size = len(data)

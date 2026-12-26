@@ -5,10 +5,14 @@
  */
 #include "debug.h"
 #include "firmware_versions.h"
-#include "../image_id.h"
 #include "timer_select.h"
+#include "../image_id.h"
 #include "platform.h"
 #include "tx_api.h"
+
+/** @brief V3F 配置两核的 TIM 时钟和路由，引导与应用都保留两核实际时基供组包前核对。 */
+const uint8_t wch_h4_timers[2]
+    __attribute__((used, retain, section(".rodata.wch_h4_timers"))) = {WCH_V3F_TIM, WCH_V5F_TIM};
 
 volatile struct
 {

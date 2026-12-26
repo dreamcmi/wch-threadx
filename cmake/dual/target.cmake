@@ -32,6 +32,8 @@ endif()
 if(NOT WCH_V3F_TIM STREQUAL "255" AND WCH_V3F_TIM STREQUAL WCH_V5F_TIM)
     message(FATAL_ERROR "AMP timer conflict: 两核不能共用同一个 TIM")
 endif()
+set(WCH_H4_TIMERS "${WCH_V3F_TIM},${WCH_V5F_TIM}" CACHE INTERNAL
+    "解析 auto 和 systick 后的 V3F、V5F 时基编号，供工具核对编译宏和镜像")
 if(WCH_V3F_TIM STREQUAL "255")
     set(v3f_tick_label "SysTick0")
 else()
