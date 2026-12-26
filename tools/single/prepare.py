@@ -315,7 +315,7 @@ ASSERT((_data_lma % 4) == 0 && (_data_vma % 4) == 0 && (_edata % 4) == 0, "unali
 
 
 def system_source(text, hw):
-    """@brief 选用例程中已有的内部时钟设置，避免假定用户板安装了与评估板相同的晶振。"""
+    """@brief 选用例程中已有的时钟配置，默认使用内部时钟。"""
     clock = hw["clock"]
     if clock == "reset":
         value = "/* HSI */"
@@ -384,7 +384,7 @@ def timer_header(board, hw, number, *, caps=None):
 
 
 def generate(board, out, timer, integer, heap=0, *, user_mode=False, pmp=False,
-             code_size="auto", data_size="auto"):
+             code_size="auto", data_size="auto", netx=False):
     """@brief 核对原厂输入，并为 CMake、MRS3 产出相同的汇编、链接脚本和配置头。"""
     require(board.series == "single", "此工具只准备单核镜像")
     regions = validate_user_options(board, user_mode, pmp, code_size, data_size)
@@ -394,13 +394,18 @@ def generate(board, out, timer, integer, heap=0, *, user_mode=False, pmp=False,
     lock = board.lock
     package = ROOT / ".cache" / (lock["WCH_LABEL"] + ".zip")
     with verified_zip(package, lock["WCH_SHA"]) as archive:
-        prepare_inputs(board, out, timer, integer, package, archive, heap, user_mode, pmp, regions)
+        prepare_inputs(board, out, timer, integer, package, archive, heap, user_mode, pmp, regions, netx)
 
 
-def prepare_inputs(board, out, timer, integer, package, archive, heap, user_mode, pmp, regions):
+def prepare_inputs(board, out, timer, integer, package, archive, heap, user_mode, pmp, regions, netx=False):
     """@brief 使用已校验摘要的同一文件句柄核对启动、驱动和头文件，再登记增量构建依赖。"""
     caps, code_bytes, data_bytes = regions
     hw = DEVICES[board.sdk]
+    if netx:
+        require(board.name in ("ch32v307vct6", "ch32v317wcu6") and not user_mode,
+                "NetX Duo 示例仅支持 CH32V307VCT6 和 CH32V317WCU6 纯 M 态")
+        # 与 CH32V307EVT 的 MAC_RAW 示例一致，8 MHz 外部晶振同时供系统 PLL 和 PHY 的 PLL3 使用。
+        hw = dict(hw, clock="SYSCLK_FREQ_96MHz_HSE", mhz=96)
     march, mabi = abi(board, integer)
     evt = board.evt
     src = evt if board.sdk in {"CH564", "CH581"} else evt / "SRC"
@@ -470,11 +475,14 @@ def prepare_inputs(board, out, timer, integer, package, archive, heap, user_mode
             checked(src / "Flashlib/libISP564.a")
         system = user / ("system_" + hw["header"] + ".c")
         clock_body = system_source(checked(system), hw)
-        for tag, marker in [("gpio", "GPIO_IPD_Unused"), ("rcc", "RCC_"), ("pwr", "ISINK_ADJ")]:
-            if marker in clock_body:
-                driver = src / "Peripheral/src" / f"{hw['header']}_{tag}.c"
-                checked(driver)
-                support.append(driver)
+        markers = {"gpio": "GPIO_IPD_Unused", "rcc": "RCC_", "pwr": "ISINK_ADJ"}
+        drivers = [tag for tag, marker in markers.items() if marker in clock_body]
+        if netx:
+            drivers.extend(["rcc", "eth", "gpio" if board.soc == "ch32v317" else "dbgmcu"])
+        for tag in dict.fromkeys(drivers):
+            driver = src / "Peripheral/src" / f"{hw['header']}_{tag}.c"
+            checked(driver)
+            support.append(driver)
     if clock_body is not None:
         write("clock.c", clock_body.encode("latin1"))
         clock = out / "clock.c"
@@ -506,10 +514,11 @@ if __name__ == "__main__":
     parser.add_argument("integer", choices=["0", "1"])
     parser.add_argument("--heap", type=int, default=0)
     parser.add_argument("--user-mode", action="store_true")
+    parser.add_argument("--netx", action="store_true")
     parser.add_argument("--pmp", action="store_true")
     parser.add_argument("--user-code-size", default="auto")
     parser.add_argument("--user-data-size", default="auto")
     args = parser.parse_args()
     generate(select(args.target), args.output.resolve(), args.timer, args.integer == "1", args.heap,
              user_mode=args.user_mode, pmp=args.pmp,
-             code_size=args.user_code_size, data_size=args.user_data_size)
+             code_size=args.user_code_size, data_size=args.user_data_size, netx=args.netx)
