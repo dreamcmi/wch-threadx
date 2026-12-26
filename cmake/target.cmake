@@ -31,7 +31,7 @@ if(NOT WCH_GCC_MAJOR MATCHES "^[1-9][0-9]*$")
 endif()
 list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES WCH_GCC_MAJOR)
 
-# @brief 登记全部镜像和其中带内核的镜像，供校验、烧录和导出工具核对。
+# @brief 登记全部镜像和其中带内核的镜像，供工程导出和仓库外的镜像验收使用。
 function(wch_write_build_info)
     if(NOT WCH_IMAGES OR NOT WCH_KERNEL_IMAGES)
         message(FATAL_ERROR "目标板没有登记可用的 ThreadX 镜像")

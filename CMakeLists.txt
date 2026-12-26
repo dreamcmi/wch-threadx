@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 ## @file CMakeLists.txt
 # @brief 按板型装配工具链、ThreadX 端口和芯片镜像，保持每个构建目录只服务一块板。
-# 镜像校验与 MRS3 导出依赖 compile_commands.json 从 3.26 起提供的 output 字段。
+# MRS3 导出依赖 compile_commands.json 从 3.26 起提供的 output 字段。
 cmake_minimum_required(VERSION 3.26)
 include(cmake/target.cmake)
 project(wch_threadx LANGUAGES C ASM)

@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: Apache-2.0
 ## @file requirements.txt
-# @brief 固件构建和 ELF 镜像校验所需的工具版本。
+# @brief 固件构建使用的 Ninja 版本。仓库内的 Python 工具只用标准库。
 ninja==1.11.1.4
-pyelftools==0.32
