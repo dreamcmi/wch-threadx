@@ -51,7 +51,7 @@ def export(directory, folder, commands, target, mode, board):
                                               for c in commands)
         units.update(("threadx_v5f" if use_v5_kernel else "threadx", board.port))
     entries = [c for c in commands if any("/CMakeFiles/" + unit + ".dir/" in
-               c["output"].replace("\\", "/") for unit in units)]
+               ("/" + c["output"].replace("\\", "/")) for unit in units)]
     sources = {Path(c["file"]).resolve() for c in entries}
     defines = sorted({d for c in entries for d in re.findall(r" -D([\w=]+)", c["command"])})
     keys = {d.split("=")[0] for d in defines}

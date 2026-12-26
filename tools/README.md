@@ -4,7 +4,7 @@
 
 # 构建与烧录工具（`tools/`）
 
-这一组脚本都在仓库根目录运行。基础环境需要 Windows、Python 3.10+、CMake 3.25+、Ninja 和 MounRiver Studio 3 自带的 WCH GCC 12 / OpenOCD。Python 依赖和 Ninja 可以一条命令装好：
+这一组脚本都在仓库根目录运行。基础环境需要 Windows、Python 3.10+、CMake 3.26+、Ninja 和 MounRiver Studio 3 自带的 WCH GCC 12 / OpenOCD。镜像校验和 MRS3 导出使用 CMake 3.26 起提供的 `compile_commands.json` 的 `output` 字段区分编译目标。用下面的命令安装 Python 依赖和 Ninja。
 
 ```powershell
 python -m pip install -r tools/requirements.txt

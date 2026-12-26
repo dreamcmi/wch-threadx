@@ -140,6 +140,10 @@ class ImageConfig:
     def role(self, board, image, *, boot=False, amp=False):
         """@brief 仅接受本板型的示例或引导，返回 ELF 中应有的用途标记。"""
         user = self.options.get("WCH_USER_MODE", "").upper() in {"1", "ON", "TRUE", "YES", "Y"}
+        if self.version is not None:
+            require(type(self.version) is int and self.version == 1, f"{image}: 未知镜像身份版本")
+            require(all(row.get("output") for row in self.rows),
+                    "编译清单缺少 output，请使用 CMake 3.26 或更高版本重新配置并构建")
         units = [row for row in self.rows
                  if f"/CMakeFiles/{image}.dir/" in ("/" + row.get("output", "").replace("\\", "/"))]
         examples = [match.groups() for row in units
@@ -170,7 +174,6 @@ class ImageConfig:
         if self.version is None:
             require("-DWCH_IMAGE_ROLE=" not in self.commands, f"{image}: 缺少镜像身份版本")
         else:
-            require(type(self.version) is int and self.version == 1, f"{image}: 未知镜像身份版本")
             require(units and all(re.findall(r"(?:^|\s)-DWCH_IMAGE_ROLE=(\S+)", row["command"]) == [role]
                                   for row in units), f"{image}: 编译用途不符")
         return role

@@ -58,7 +58,7 @@
 
 ## 先跑起来
 
-环境要求：Windows x64、CMake 3.25+（Ninja）、Python 3.10+、MounRiver Studio 3 自带的 WCH GCC 12（自定义工具路径见[工具说明](tools/README.md)）。以下命令均在仓库根目录的 PowerShell 中执行：
+使用 Windows x64、CMake 3.26+（Ninja）、Python 3.10+ 和 MounRiver Studio 3 自带的 WCH GCC 12。自定义工具路径见[工具说明](tools/README.md)。以下命令均在仓库根目录的 PowerShell 中执行。
 
 ```powershell
 python -m pip install -r tools/requirements.txt
