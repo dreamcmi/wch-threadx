@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 ## @file target.cmake
 # @brief 单核青稞目标配置。默认纯 M 态，可按芯片硬件能力开启 M/U 模式切换与 PMP。
-if(WCH_PROFILE OR WCH_USER_BENCH OR WCH_ECALL_TIMING OR
-   WCH_VECTOR OR DEFINED WCH_V3F_TIM OR DEFINED WCH_V5F_TIM)
-    message(FATAL_ERROR "单核目标不支持 H417 双核计时、向量或双定时器选项，请通过 WCH_TIM 选择时基")
+if(DEFINED WCH_V3F_TIM OR DEFINED WCH_V5F_TIM)
+    message(FATAL_ERROR "单核目标不支持双核定时器选项，请通过 WCH_TIM 选择时基")
 endif()
 include("${CMAKE_CURRENT_LIST_DIR}/user-mode.cmake")
 option(WCH_INTEGER_ONLY "单核默认使用纯整数 ABI，带单精度 FPU 的型号可关闭" ON)

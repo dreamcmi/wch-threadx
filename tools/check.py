@@ -4,11 +4,8 @@
 """
 import argparse
 from pathlib import Path
-import sys
 
-from target import ROOT, add_target, from_build, require
-
-sys.path.append(str(ROOT / ".cache/test-pkg"))
+from target import add_target, from_build, require
 
 
 def combine(images, names):

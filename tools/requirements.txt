@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
 ## @file requirements.txt
-# @brief H417 离线验证、指令仿真和板载串口测量的工具版本。
+# @brief 固件构建和 ELF 镜像校验所需的工具版本。
 ninja==1.11.1.4
 pyelftools==0.32
-unicorn==2.1.4
-pyserial==3.5

@@ -39,15 +39,3 @@ function(single_user_attach target)
         target_sources(${target} PRIVATE "${WCH_SOC_DIR}/fault.S")
     endif()
 endfunction()
-
-# @brief 装配单核混合态回归测试源码与链接包装选项。
-function(single_user_attach_tests target)
-    target_sources(${target} PRIVATE "${WCH_TEST_DIR}/user_mode.c"
-                                     "${PROJECT_SOURCE_DIR}/tests/common/ecall_regs.S")
-    if(WCH_PMP)
-        target_sources(${target} PRIVATE "${WCH_TEST_DIR}/user_pmp.c")
-    else()
-        target_sources(${target} PRIVATE "${WCH_TEST_DIR}/user_pmp_stub.c")
-    endif()
-    target_link_options(${target} PRIVATE -Wl,--wrap=wch_irq_dispatch,--wrap=wch_user_dispatch)
-endfunction()

@@ -8,7 +8,7 @@ function(dual_user_sections output cpu)
     # GCC 为自定义栈段标注 PROGBITS。显式声明 NOLOAD，避免把整块零值 BSS 写进 Flash。
     string(REPLACE ".bss :" ".bss (NOLOAD) :" layout "${layout}")
     # V3F 取中断向量会经过 PMP。给地址表独留 1 KiB，防止连带放开后面的内核函数。
-    if((WCH_PMP OR WCH_USER_BENCH) AND cpu STREQUAL "V3F")
+    if(WCH_PMP AND cpu STREQUAL "V3F")
         string(REPLACE "*(.vector);" "
         __wch_vectors_start = .;
         *(.vector);
@@ -16,19 +16,6 @@ function(dual_user_sections output cpu)
         __wch_vectors_end = .;" layout "${layout}")
         string(APPEND layout "
 ASSERT(__wch_vectors_start % 1024 == 0, \"PMP vector alignment\")
-")
-    endif()
-    if(WCH_USER_BENCH)
-        # @brief 让两种 M/U 计时版只有启动配置区不同，避免 PMP 初始化代码挪动热路径。
-        string(REPLACE "*(.text.*)" "
-        . = ALIGN(4);
-        __bench_setup_start = .;
-        *(.text.wch_user_setup)
-        . = __bench_setup_start + 512;
-        __bench_setup_end = .;
-        *(.text.*)" layout "${layout}")
-        string(APPEND layout "
-ASSERT(wch_user_setup == __bench_setup_start, \"Benchmark PMP setup placement\")
 ")
     endif()
     foreach(symbol _highcode_vma_end _ebss)
