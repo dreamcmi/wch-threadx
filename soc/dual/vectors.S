@@ -6,3 +6,6 @@
 #include "timer_select.h"
 #include "wch_irq.h"
     WCH_THREADX_IRQ WCH_TICK_HANDLER, wch_tick_isr
+#ifdef WCH_NETX
+    WCH_THREADX_IRQ ETH_IRQHandler, wch_eth_isr
+#endif

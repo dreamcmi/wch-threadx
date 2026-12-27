@@ -172,6 +172,25 @@ static void route_timers(void)
     NVIC_SetAllocateIRQ(WCH_TIM_IRQ(WCH_V5F_TIM), Core_ID_V5F);
 #endif
 }
+
+#ifdef WCH_H4_ETH
+/** @brief 在唤醒 V5F 前一次性启动 ETH PLL、时钟与 PF0/PF2 端口时钟，并固定 ETH 中断归属核。 */
+static void route_eth(void)
+{
+    RCC_ETH_PLLCmd(ENABLE);
+    uint32_t limit = 1000000u;
+    while (RCC_GetFlagStatus(RCC_FLAG_ETHPLLRDY) == RESET)
+        if (!--limit)
+            wch_panic_detail(WCH_FAULT_CLOCK, RCC->CTLR);
+    RCC_HBPeriphClockCmd(RCC_HBPeriph_ETH, ENABLE);
+    RCC_HB2PeriphClockCmd(RCC_HB2Periph_AFIO | RCC_HB2Periph_GPIOF, ENABLE);
+#if Run_Core == Run_Core_V3F
+    NVIC_SetAllocateIRQ(ETH_IRQn, Core_ID_V3F);
+#else
+    NVIC_SetAllocateIRQ(ETH_IRQn, Core_ID_V5F);
+#endif
+}
+#endif
 #endif
 
 /** @brief 复位后的板级入口，V5F 模式仍依赖 V3F 引导。 */
@@ -186,6 +205,9 @@ int main(void)
 #ifdef Core_V3F
     SystemInit();
     route_timers();
+#ifdef WCH_H4_ETH
+    route_eth();
+#endif
 #ifndef WCH_H4_NO_UART
     RCC_HB2PeriphClockCmd(RCC_HB2Periph_AFIO | RCC_HB2Periph_GPIOA, ENABLE);
     RCC_HB1PeriphClockCmd(RCC_HB1Periph_USART2, ENABLE);

@@ -12,6 +12,18 @@
     (NX_INTERFACE_CAPABILITY_TCP_RX_CHECKSUM | NX_INTERFACE_CAPABILITY_UDP_RX_CHECKSUM)
 #endif
 
+#ifndef WCH_ETH_RX_BYTES
+#define WCH_ETH_RX_BYTES ETH_MAX_PACKET_SIZE
+#endif
+
+#ifndef WCH_ETH_RX_TAIL_PAD
+#define WCH_ETH_RX_TAIL_PAD 0u
+#endif
+
+#ifndef WCH_ETH_TX_ALIGN_4
+#define WCH_ETH_TX_ALIGN_4 0
+#endif
+
 enum
 {
     RX_COUNT = 4,
@@ -20,20 +32,25 @@ enum
     HEADER = 14,
     FCS = 4,
     OFFSET = 2,
-    RX_BYTES = ETH_MAX_PACKET_SIZE,
+    RX_BYTES = WCH_ETH_RX_BYTES,
+    TX_STRIDE = (MTU + HEADER + 31u) & ~31u,
     IPV4 = 0x0800,
     ARP = 0x0806,
     RARP = 0x8035,
     DMA_IRQ = ETH_DMA_IT_NIS | ETH_DMA_IT_AIS | ETH_DMA_IT_R | ETH_DMA_IT_T | ETH_DMA_IT_RBU |
-        ETH_DMA_IT_FBE | ETH_DMA_IT_TU,
+              ETH_DMA_IT_FBE | ETH_DMA_IT_TU,
     IRQ_MASK = DMA_IRQ | WCH_ETH_PHY_IRQ
 };
 
 _Static_assert(sizeof(ETH_DMADESCTypeDef) == 16, "ETH DMA descriptor layout");
-_Static_assert(NX_PHYSICAL_HEADER >= HEADER + OFFSET && WCH_NETX_PAYLOAD >= OFFSET + RX_BYTES,
+_Static_assert(NX_PHYSICAL_HEADER >= HEADER + OFFSET &&
+                   WCH_NETX_PAYLOAD >= OFFSET + RX_BYTES + WCH_ETH_RX_TAIL_PAD,
                "NetX Ethernet packet layout");
 
-static _Alignas(16) ETH_DMADESCTypeDef rx[RX_COUNT], tx[TX_COUNT];
+static _Alignas(32) ETH_DMADESCTypeDef rx[RX_COUNT], tx[TX_COUNT];
+#if WCH_ETH_TX_ALIGN_4
+static _Alignas(32) UCHAR tx_bounce[TX_COUNT][TX_STRIDE];
+#endif
 static NX_PACKET *rx_packet[RX_COUNT], *tx_packet[TX_COUNT];
 static NX_IP *owner;
 static NX_INTERFACE *interface;
@@ -201,25 +218,73 @@ static void reclaim_tx(void)
             ++stats.errors;
         else
             ++stats.sent;
-        nx_packet_transmit_release(tx_packet[tx_tail]);
-        tx_packet[tx_tail] = NX_NULL;
+        if (tx_packet[tx_tail])
+        {
+            nx_packet_transmit_release(tx_packet[tx_tail]);
+            tx_packet[tx_tail] = NX_NULL;
+        }
         tx_tail = (tx_tail + 1) % TX_COUNT;
         --tx_used;
     }
 }
 
-/** @brief 使用现有头部预留区，不移动 NetX 的 IP 指针。仅在跨包链时合并载荷。 */
+/** @brief 写入 14 字节以太网帧头（目的 MAC、本机 MAC 和帧类型）。 */
+static void write_eth_header(UCHAR *header, const NX_IP_DRIVER *request, UINT type)
+{
+    ULONG high = request->nx_ip_driver_physical_address_msw;
+    ULONG low = request->nx_ip_driver_physical_address_lsw;
+    header[0] = high >> 8;
+    header[1] = high;
+    header[2] = low >> 24;
+    header[3] = low >> 16;
+    header[4] = low >> 8;
+    header[5] = low;
+    memcpy(header + 6, mac, sizeof(mac));
+    header[12] = type >> 8;
+    header[13] = type;
+}
+
+/** @brief 使用现有头部预留区或对齐发送槽发送单帧，不移动 NetX 的 IP 指针。 */
 static UINT send_frame(NX_IP_DRIVER *request, UINT type)
 {
     NX_PACKET *packet = request->nx_ip_driver_packet;
     reclaim_tx();
     if (!interface->nx_interface_link_up || tx_used == TX_COUNT || packet->nx_packet_length > MTU ||
-        packet->nx_packet_prepend_ptr - packet->nx_packet_data_start < HEADER)
+        (!WCH_ETH_TX_ALIGN_4 &&
+         packet->nx_packet_prepend_ptr - packet->nx_packet_data_start < HEADER))
     {
         ++stats.errors;
         nx_packet_transmit_release(packet);
         return NX_NOT_SUCCESSFUL;
     }
+#if WCH_ETH_TX_ALIGN_4
+    /* 部分芯片（如 CH32H417）的 ETH TX DMA 忽略 Buffer1Addr 低 2 位，要求 4 字节对齐。
+       以太头 14 字节使 NetX 原地帧头位于 2 mod 4，因此复制到对齐发送槽并立即归还包。 */
+    UCHAR *frame = tx_bounce[tx_head];
+    write_eth_header(frame, request, type);
+    ULONG copied = packet->nx_packet_length;
+    if (packet->nx_packet_next)
+    {
+        UINT status = nx_packet_data_extract_offset(packet, 0, frame + HEADER,
+                                                    packet->nx_packet_length, &copied);
+        ULONG expected = packet->nx_packet_length;
+        nx_packet_transmit_release(packet);
+        if (status || copied != expected)
+        {
+            ++stats.errors;
+            return NX_INVALID_PACKET;
+        }
+        ++stats.copied_chains;
+    }
+    else
+    {
+        memcpy(frame + HEADER, packet->nx_packet_prepend_ptr, copied);
+        nx_packet_transmit_release(packet);
+    }
+    tx_packet[tx_head] = NX_NULL;
+    tx[tx_head].Buffer1Addr = (uintptr_t)frame;
+    tx[tx_head].ControlBufferSize = copied + HEADER;
+#else
     /* CH32FV2x_V3xRM 27.1.6.4.1 要求一帧只用一个描述符和一个缓冲区。 */
     if (packet->nx_packet_next)
     {
@@ -247,21 +312,12 @@ static UINT send_frame(NX_IP_DRIVER *request, UINT type)
         ++stats.copied_chains;
     }
     UCHAR *header = packet->nx_packet_prepend_ptr - HEADER;
-    ULONG high = request->nx_ip_driver_physical_address_msw;
-    ULONG low = request->nx_ip_driver_physical_address_lsw;
-    header[0] = high >> 8;
-    header[1] = high;
-    header[2] = low >> 24;
-    header[3] = low >> 16;
-    header[4] = low >> 8;
-    header[5] = low;
-    memcpy(header + 6, mac, sizeof(mac));
-    header[12] = type >> 8;
-    header[13] = type;
+    write_eth_header(header, request, type);
 
     tx_packet[tx_head] = packet;
     tx[tx_head].Buffer1Addr = (uintptr_t)header;
     tx[tx_head].ControlBufferSize = packet->nx_packet_length + HEADER;
+#endif
     dma_fence();
     tx[tx_head].Status = ETH_DMATxDesc_TCH | ETH_DMATxDesc_FS | ETH_DMATxDesc_LS |
                          ETH_DMATxDesc_IC | ETH_DMATxDesc_OWN;

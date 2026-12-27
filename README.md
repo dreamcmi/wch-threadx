@@ -17,7 +17,7 @@
 | ThreadX 内核 | [docs/threadx.md](docs/threadx.md) | 164 个料号通过历史离线构建和仿真，13 块实板（含双核 H417、2 KiB RAM V003）主回归通过；另见 [M/U 与 PMP 指南](docs/user-mode.md) |
 | TraceX | [docs/tracex.md](docs/tracex.md) | 已接入单核、双核及中间件，支持节拍计数器与序号两种时间戳，离线 TML 解析和 V317 实板抓取通过 |
 | FileX | [docs/filex.md](docs/filex.md) | V317 的 8 KiB FAT12 RAM 盘已上板验证读写和重挂载，V203 的 4 KiB 盘已通过离线仿真 |
-| NetX Duo | [docs/netxduo.md](docs/netxduo.md) | CH32V307（10M）与 CH32V317（100M）片内 PHY 零拷贝驱动，V317 实测 TCP 92.9 Mbps / UDP 94.8 Mbps |
+| NetX Duo | [docs/netxduo.md](docs/netxduo.md) | CH32V307（10M）、CH32V317（100M）与双核 CH32H417（100M，V3F/V5F/AMP）共用驱动，V317 实测 TCP 92.9 Mbps / UDP 94.8 Mbps，H417 V5F 实测 TCP 61.7 Mbps |
 | USBX | [docs/usbx.md](docs/usbx.md) | CH32V317 P4 高速口 + P6 全速口（CDC ACM / WinUSB / 双口并发），P4 写 39.1 MB/s、三管读 325.7 Mbps |
 
 ## 内核支持进度
@@ -72,7 +72,7 @@ cmake --preset dual-release
 cmake --build --preset dual-release
 ```
 
-烧录时都从 Flash 0 地址写入：双核 AMP 用 `amp_pair.bin`，V5F 单核用 `v5f_pair.bin`，V3F 单核用 `v3f.bin`。执行 `python tools/mrs.py build/examples/dual-release` 可导出三套 MRS3 工程。传 `-DWCH_EXAMPLE=basic|timer|queue|amp` 切换示例，试 M/U 用 `dual-user`，细节见[双核示例](examples/dual/README.md)。
+烧录时都从 Flash 0 地址写入：双核 AMP 用 `amp_pair.bin`，V5F 单核用 `v5f_pair.bin`，V3F 单核用 `v3f.bin`。执行 `python tools/mrs.py build/examples/dual-release` 可导出三套 MRS3 工程。传 `-DWCH_EXAMPLE=basic|timer|queue|amp|netx` 切换示例，试 M/U 用 `dual-user`，试以太网用 `dual-netx`，细节见[双核示例](examples/dual/README.md)。
 
 > [!WARNING]
 > 单核和双核默认都用内核 SysTick 作为 1 kHz 时基。**进入内核后严禁再调用原厂 SDK 的 SysTick 延时函数（`Delay_Init` / `Delay_Us` / `Delay_Ms`，CH569 含 `mDelayuS` / `mDelaymS`）**，否则会破坏 SysTick 配置导致节拍停振。任务内延时用 `tx_thread_sleep()`；必须保留原厂延时时，通过 `-DWCH_TIM` 或 `-DWCH_V3F_TIM` / `-DWCH_V5F_TIM` 切回硬件定时器。
@@ -81,7 +81,7 @@ cmake --build --preset dual-release
 
 FileX RAM 盘先运行 `python tools/fetch.py --target ch32v317wcu6 --filex`，再编 `single-filex-v317`。用调试器看 `example_count`，详见 [docs/filex.md](docs/filex.md)。
 
-NetX Duo 以太网先运行 `python tools/fetch.py --target ch32v317wcu6 --netx`，再编 `single-netx`（V307 10M）或 `single-netx-v317`（V317 100M），详见 [docs/netxduo.md](docs/netxduo.md) 和[直连回显示例](examples/single/README.md#netx-duo-直连回显)。
+NetX Duo 以太网先运行 `python tools/fetch.py --target <料号> --netx`，再编 `single-netx`（V307 10M）、`single-netx-v317`（V317 100M）或 `dual-netx`（H417 100M，生成 `v3f.bin` / `v5f_pair.bin` / `amp_pair.bin`），详见 [docs/netxduo.md](docs/netxduo.md)、[单核直连回显](examples/single/README.md#netx-duo-直连回显)与[双核直连回显](examples/dual/README.md#netx-duo-直连回显)。
 
 USBX 设备栈先运行 `python tools/fetch.py --target ch32v317wcu6 --usbx`，可选 `single-usbx-v317`（P4 CDC）、`single-usbx-v317-winusb`、`single-usbx-v317-fs`（P6 CDC）、`single-usbx-v317-fs-winusb` 和 `single-usbx-v317-dual`（双口并发，插两根线前先确认 VBUS 隔离），详见 [docs/usbx.md](docs/usbx.md)。
 

@@ -32,7 +32,7 @@ CH564、CH581M 目前使用 MRS3 自带的 NoneOS 模板，官网放出 EVT 后�
 
 - [TraceX](docs/tracex.md)：补纯内核队列示例的实板中断号、时间戳精度和记录开销测试，并在 PC 端 TraceX GUI 直接打开实板导出的 `.trx` 文件。
 - [FileX](docs/filex.md) 的 RAM 盘已在 V317 上验证读写和重挂载。V203 的 4 KiB 盘还需实板验证。
-- [NetX Duo](docs/netxduo.md)：补 V307 连续短段压测、交换机多机、物理拔插网线和长时间老化，按板型扩展外置 PHY。
+- [NetX Duo](docs/netxduo.md)：V307、V317 与双核 H417（V3F/V5F/AMP）已通过直连实板验证；待补 V307 连续短段压测、交换机多机、物理拔插网线和长时间老化，按板型扩展外置 PHY。
 - [USBX](docs/usbx.md)：补 P4 经全速集线器自动降速、挂起恢复和物理拔插，后续扩展 MSC、HID 和 Host 模式。
 
 计划新接入的组件（每个配独立示例和回归）：

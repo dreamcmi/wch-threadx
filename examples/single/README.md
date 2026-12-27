@@ -13,7 +13,7 @@
 | `queue` | [queue.c](queue.c) | 发送线程每 100 ms 入队，高优先级线程取出计数 | RAM > 2 KiB 的单核 |
 | `user_mode`（M/U 默认） | [user_mode.c](user_mode.c) | U 态线程经 `wch_u_sleep` + `wch_u_queue_send` 发计数，M 态接收 | 支持 U 态的单核（`-DWCH_USER_MODE=ON`） |
 | `filex` | [filex.c](filex.c) | [在 RAM 盘上写文件，重新挂载后读回](../../docs/filex.md) | 纯 M 态，至少 20 KiB RAM |
-| `netx` | [netx.c](netx.c) | 片内 PHY 的 IPv4 Ping、UDP 和 TCP 回显 | CH32V307VCT6、CH32V317WCU6（纯 M 态） |
+| `netx` | [netx.c](netx.c)（复用 [netx_echo.h](../netx_echo.h)） | 片内 PHY 的 IPv4 Ping、UDP 和 TCP 回显 | CH32V307VCT6、CH32V317WCU6（纯 M 态） |
 | `usbx` | [usbx.c](usbx.c) | P4 高速 / P6 全速 / 双口 CDC ACM 与 WinUSB 回显 | CH32V317WCU6（纯 M 态） |
 
 ## 构建内核示例与看结果
@@ -64,7 +64,7 @@ try {
 } finally { $udp.Dispose() }
 ```
 
-调试器里的 `example_count` 是 UDP 回显包数，`tcp_echo_bytes` 是 TCP 回显字节数。改 IP 或子网掩码直接修改 [netx.c](netx.c) 中的 `WCH_NETX_ADDRESS` 和 `WCH_NETX_MASK`。
+调试器里的 `example_count` 是 UDP 回显包数，`tcp_echo_bytes` 是 TCP 回显字节数。改 IP 或子网掩码直接修改 [netx.c](netx.c) 中的 `WCH_NETX_ADDRESS` 和 `WCH_NETX_MASK`。双核 H417 示例见[双核直连回显](../dual/README.md#netx-duo-直连回显)。
 
 ## USBX 高速虚拟串口
 

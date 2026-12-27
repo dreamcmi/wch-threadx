@@ -98,6 +98,11 @@
       "inherits": "dual-release",
       "cacheVariables": { "WCH_EXAMPLE": "queue", "WCH_TRACE": "ON", "WCH_TRACE_BYTES": "98304" }
     },
+    {
+      "name": "dual-netx",
+      "inherits": "dual-release",
+      "cacheVariables": { "WCH_EXAMPLE": "netx" }
+    },
     { "name": "h417-debug", "inherits": "dual-debug", "displayName": "兼容旧命令 h417-debug" },
     { "name": "h417-release", "inherits": "dual-release", "displayName": "兼容旧命令 h417-release" },
     { "name": "h417-user", "inherits": "dual-user", "displayName": "兼容旧命令 h417-user" }
@@ -119,6 +124,7 @@
     { "name": "dual-release", "configurePreset": "dual-release" },
     { "name": "dual-user", "configurePreset": "dual-user" },
     { "name": "dual-trace", "configurePreset": "dual-trace" },
+    { "name": "dual-netx", "configurePreset": "dual-netx" },
     {
       "name": "h417-debug",
       "configurePreset": "h417-debug"

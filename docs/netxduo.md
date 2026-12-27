@@ -1,28 +1,32 @@
 <!-- SPDX-License-Identifier: Apache-2.0
      @file netxduo.md
-     @brief NetX Duo 在 WCH CH32V307 / CH32V317 上的适配情况、实测效果与移植方法。 -->
+     @brief NetX Duo 在 WCH CH32V307 / CH32V317 / CH32H417 上的适配情况、实测效果与移植方法。 -->
 
 # NetX Duo 以太网协议栈
 
 ## 适配情况
 
-当前适配 Eclipse ThreadX NetX Duo `v6.5.2.202603b_rel`，运行在纯 M 态单核上，支持两块带片内 PHY 的开发板（外部晶振 8 MHz，HCLK 96 MHz）：CH32V307VCT6 走片内 10M PHY（10BASE-T，PLL3 60 MHz），CH32V317WCU6 走片内 RMII 10/100M PHY（PLL3 100 MHz）。当前只启用单接口 IPv4（ARP、ICMP Ping、UDP、TCP），没开 IPv6、VLAN、组播和 DHCP。
+当前适配 Eclipse ThreadX NetX Duo `v6.5.2.202603b_rel`，运行在纯 M 态，支持三块带片内 PHY 的开发板：单核 `CH32V307VCT6`（片内 10M PHY，8 MHz HSE / 96 MHz HCLK / 60 MHz PLL3）、单核 `CH32V317WCU6`（片内 RMII 10/100M PHY，8 MHz HSE / 96 MHz HCLK / 100 MHz PLL3）以及双核 `CH32H417QEU6`（片内 10/100M PHY，25 MHz HSE / 100 MHz HCLK / V3F 100 MHz / V5F 400 MHz，覆盖 V3F 单核、V5F 单核与双核 AMP 三种模式）。当前只启用单接口 IPv4（ARP、ICMP Ping、UDP、TCP），没开 IPv6、VLAN、组播和 DHCP。
 
 代码拆成三层，换芯片或换外置 PHY 不用动整套驱动：
 
 | 层级 | 文件 | 职责 |
 | --- | --- | --- |
-| NetX 驱动层 | [ports/netxduo/eth/netx_driver.c](../ports/netxduo/eth/netx_driver.c)、[netx_driver.h](../ports/netxduo/eth/netx_driver.h) | 处理 NetX 驱动命令、16 字节链式 DMA 描述符和 `NX_PACKET` 包所有权，V307 和 V317 共用 |
-| 芯片公共层 | [soc/single/ch32v30x/ethernet.h](../soc/single/ch32v30x/ethernet.h)、[ethernet_common.c](../soc/single/ch32v30x/ethernet_common.c) | 读出厂 MAC、封装带超时判断的 MDIO 读事务、MAC 复位和帧格式，处理 V307 0x10 硅片 RBU 恢复 |
-| 板级 PHY 层 | [boards/single/ch32v307/ethernet.c](../boards/single/ch32v307/ethernet.c) / [boards/single/ch32v317/ethernet.c](../boards/single/ch32v317/ethernet.c) | 引脚、PLL3 时钟、PHY 复位和 10 ms 周期的链路协商与掉线重连 |
+| NetX 驱动层 | [ports/netxduo/eth/netx_driver.c](../ports/netxduo/eth/netx_driver.c)、[netx_driver.h](../ports/netxduo/eth/netx_driver.h) | 处理 NetX 驱动命令、16 字节链式 DMA 描述符和 `NX_PACKET` 包所有权，V307、V317 与 H417 共用 |
+| 芯片公共层 | [soc/single/ch32v30x/ethernet.h](../soc/single/ch32v30x/ethernet.h)、[ethernet_common.c](../soc/single/ch32v30x/ethernet_common.c)；[soc/dual/ethernet.h](../soc/dual/ethernet.h)、[ethernet.c](../soc/dual/ethernet.c) | 读出厂 MAC、封装带超时判断的 MDIO 读事务、MAC 复位、帧过滤与收发选项，处理 V307 0x10 RBU 恢复与 H417 DMA 对齐/尾余量参数 |
+| 板级 PHY 层 | [boards/single/ch32v307/ethernet.c](../boards/single/ch32v307/ethernet.c)、[ch32v317/ethernet.c](../boards/single/ch32v317/ethernet.c)；[boards/dual/ethernet.c](../boards/dual/ethernet.c)、[boot.c](../boards/dual/boot.c) | 引脚、时钟/ETH PLL 与 IRQ 核分配、PHY 复位和 10 ms 周期的链路协商与掉线重连 |
 
-这版 NetX Duo 没有单独的 RV32 端口。仓库核对 SHA-256 后复用了官方 `ports/cortex_m3/gnu/inc/nx_port.h`，里面全是标准 32 位小端 C 类型和 GCC 字节序内建函数，不涉及 Cortex-M 汇编，在青稞上可以直接编过。
+这版 NetX Duo 没有单独的 RV32 端口。仓库通过 [cmake/netx.cmake](../cmake/netx.cmake) 核对 SHA-256 后复用了官方 `ports/cortex_m3/gnu/inc/nx_port.h`，里面全是标准 32 位小端 C 类型和 GCC 字节序内建函数，不涉及 Cortex-M 汇编，在青稞上可以直接编过。单双核的回显应用共用 [examples/netx_echo.h](../examples/netx_echo.h)。
 
-收发都走链式 DMA 零拷贝。收包时 DMA 直接写到 `NX_PACKET` 数据区偏移 +2 字节处，越过 14 字节以太头刚好让 IP / ARP 首地址 4 字节对齐；发单个连续包直接在预留区填以太头交 DMA，遇到多段包链才另取一包合并。ETH 中断（IRQ77）经 `WCH_THREADX_IRQ` 进 `wch_eth_isr()`，只清中断并通知 IP 线程延后处理。
+收包走链式 DMA 零拷贝：DMA 直接写到 `NX_PACKET` 数据区偏移 +2 字节处，越过 14 字节以太头刚好让 IP / ARP 首地址 4 字节对齐。ETH 中断（V307/V317 为 IRQ77，H417 为 IRQ110）经 `WCH_THREADX_IRQ` 进 `wch_eth_isr()`，只清中断并通知 IP 线程延后处理。
 
-两块板都按 32 KiB RAM 布局，包池容量很紧：主池每包 1536 B，V307 配 9 个包和 4 个 TX 槽，V317 配 11 个包和 8 个 TX 槽，各常驻 4 个 RX 槽。TCP 窗口按字节计，连续短包可能在窗口用完前吃干包池，导致对端 ACK 进不来。示例把主池低水位设成了 `2`，紧张时 TCP 会通告零窗口，另挂 4 个 80 B 辅助控制包专门给 TCP 控制报文和 ARP 用。
+V307 与 V317 都按 32 KiB RAM 布局，包池容量很紧：主池每包 1536 B，V307 配 9 个包和 4 个 TX 槽，V317 配 11 个包和 8 个 TX 槽，各常驻 4 个 RX 槽，发送单个连续包直接在预留区填以太头零拷贝提交，遇到多段包链才另取一包合并。TCP 窗口按字节计，连续短包可能在窗口用完前吃干包池，导致对端 ACK 进不来；示例把主池低水位设成了 `2`，紧张时 TCP 会通告零窗口，另挂 4 个 80 B 辅助控制包专门给 TCP 控制报文和 ARP 用。
 
-V317 百兆模式额外开了三处优化：IP 线程里收到 IPv4 直接调 `_nx_ip_packet_receive()` 省掉一次排队；启用片内 MAC 的 TCP / UDP 硬件接收校验（按 RFC 768 兼容零校验和的未分片 UDP）；发送校验和交给 NetX 算，并关掉发送存储转发，DMA 填到 FIFO 阈值就直接开始发。另外，实板测到 V307 片内 PHY 在 CPU 空闲执行 `wfi` 时会丢收包进度，所以两个网络示例都固定定义了 `TX_NO_WFI`，空闲开中断轮询，功耗会相应高一些。
+V317 与 H417 的百兆模式均开启 IPv4 延后线程直递（`_nx_ip_packet_receive()`）与 TCP/UDP 硬件接收校验（按 RFC 768 兼容零校验和的未分片 UDP），发送校验和交给 NetX 计算。此外两类芯片存在三处硬件差异：
+
+- **发送对齐与缓冲**：V307/V317 支持 2 字节对齐的发送缓冲区；实板确认 H417 ETH TX DMA 会忽略 `Buffer1Addr` 低 2 位，因此 H417 启用 `WCH_ETH_TX_ALIGN_4=1`，使用 12 个 32 字节对齐的发送缓冲槽，拷贝或提取载荷提交后立即调用 `nx_packet_transmit_release()` 归还包（多段包链不再占用包池），并按原厂例程启用 `ETH_TransmitStoreForward_Enable`。
+- **接收尾余量**：实板确认 H417 RX DMA 结束时可写至下一个 32 字节边界，因此设置 `WCH_ETH_RX_BYTES=1524u`、`WCH_ETH_RX_TAIL_PAD=32u` 与 `WCH_NETX_PAYLOAD=1568u`（编译期静态断言保护，防止覆写相邻 `NX_PACKET` 头）；受益于 H417 每核超过 256 KiB SRAM，主池扩至 16 包、TCP 窗口 8 段、ARP 表 8 项。
+- **空闲 `wfi` 行为**：实板测到 V307 片内 PHY 在 CPU 空闲执行 `wfi` 时会丢收包进度，因此单核网络示例固定定义 `TX_NO_WFI`；H417 在默认 SysTick0/SysTick1 与 `wfi` 空闲下 DMA 和中断唤醒均稳定工作，无需 `TX_NO_WFI`。
 
 ## 适配效果
 
@@ -42,13 +46,23 @@ CH32V317WCU6（片内 RMII，协商 100 Mbps 全双工）的实测结果如下�
 | MDIO 超时与 PHY 掉电恢复 | 全部自动恢复 | 模拟 MDIO 持续忙超时后 500 ms 重配、约 2.5 s 恢复百兆全双工；模拟 PHY 掉电同样自动重连 |
 | 其他配置 | 已上板通过 | Debug 版、以及 TIM6 + 硬浮点 + TraceX（1536 B / 13 项，RAM 余 48 B）均通过回显 |
 
-短包突发虽然不再提前断连，仍会触发零窗口和重传，8 KiB 分块写入在 10.5～13.3 Mbps 之间波动，不能拿 92.8 Mbps 的大流速率代表小块收发。此外，目前只测了单根网线直连电脑，还没测接交换机多机、人工物理拔插网线和长时间老化；V307 的连续短段压测也没补，多段包链合并分支在常规回显中未触发。
+短包突发虽然不再提前断连，仍会触发零窗口和重传，8 KiB 分块写入在 10.5～13.3 Mbps 之间波动，不能拿 92.8 Mbps 的大流速率代表小块收发。
+
+CH32H417QEU6（片内 10/100M PHY，协商 100 Mbps 全双工，Release `-O3`，`rv32imafc/ilp32f`，100 MHz HCLK，默认 SysTick 与 `wfi` 空闲）三种模式均已烧录回读校验并完成直连回归，覆盖 ICMP（64 B / 1472 B）、UDP 5007（1～1472 B、200×64 B 突发与 RFC 768 零校验和）及 TCP 5007（多连接、100×32 B 流水线短段与 512 KiB 全双工逐字节核对）：
+
+| 运行模式（镜像） | 实测轮次 | TCP 512 KiB 全双工峰值（单向 / 双向） | 状态与栈水位 |
+| --- | --- | --- | --- |
+| V3F 单核（`v3f.bin`，100 MHz） | 20/20 通过 | **41.66 / 83.32 Mbps** | `wch_fault=0`、`err=0`、`exh=0`、`bus_err=0` |
+| V5F 单核（`v5f_pair.bin`，400 MHz） | 20/20（8 槽）+ 10/10（12 槽）通过 | **61.70 / 123.39 Mbps** | `wch_fault=0`、`bus_err=0`；栈 `app 800/2048`、`ip 1232/3072`、`tcp 864/2048`、`irq 64/4096` |
+| 双核 AMP（`amp_pair.bin`，V3F 心跳 + V5F NetX） | 10/10 + 3/3 复测通过 | **60.90 / 121.80 Mbps** | 两核 `wch_fault=0`，127.5 s 内双核共享区握手同步推进；V5F 驱动统计 0 错 0 耗尽；栈 `app 832/2048`、`ip 1232/3072`、`tcp 864/2048`、`irq 64/4096` |
+
+目前三块板都只测了单根网线直连电脑，还没测接交换机多机、人工物理拔插网线和长时间老化；V307 的连续短段压测也没补，多段包链合并分支在常规回显中未触发。
 
 ## 如何移植代码到自己的项目中
 
 ### 1. 先在本仓库跑通直连回显
 
-用带 8 MHz 晶振的开发板，拿网线把板子内置 PHY 网口直连电脑有线网卡。网卡保持自动获取，没有 DHCP 时 Windows 会自动分一个 `169.254.x.x/16` 地址：
+把板子内置 PHY 网口直连电脑有线网卡（V307/V317 为 8 MHz 晶振，H417 为 25 MHz 晶振）。网卡保持自动获取，没有 DHCP 时 Windows 会自动分一个 `169.254.x.x/16` 地址：
 
 ```powershell
 # CH32V307VCT6（IP 169.254.30.7）
@@ -60,30 +74,37 @@ cmake --build --preset single-netx
 python tools/fetch.py --target ch32v317wcu6 --netx
 cmake --preset single-netx-v317
 cmake --build --preset single-netx-v317
+
+# CH32H417QEU6（IP 169.254.41.7，生成 v3f.bin / v5f_pair.bin / amp_pair.bin）
+python tools/fetch.py --target ch32h417qeu6 --netx
+cmake --preset dual-netx
+cmake --build --preset dual-netx
 ```
 
-烧录 `single.bin` 后，先执行 `ping -4 169.254.31.7`（V307 换 `.30.7`），再往 UDP 或 TCP 5007 端口发字节就会原样回显。导出 MRS3 工程运行 `python tools/mrs.py build/examples/single-netx-v317`。
+按板型烧录 `single.bin` 或 H417 的对应镜像后，先 `ping -4 <板卡IP>`，再往 UDP 或 TCP 5007 端口发字节就会原样回显。导出 MRS3 工程运行 `python tools/mrs.py build/examples/<预设名>`。
 
 ### 2. 手动搬进你自己的工程
 
-前提是工程里已经跑通 [ThreadX](threadx.md)，板子带 8 MHz 外部晶振且系统时钟（HCLK）配到 96 MHz。
+前提是工程里已经跑通 [ThreadX](threadx.md)（V307/V317 为 8 MHz HSE / 96 MHz HCLK，H417 为 25 MHz HSE / 100 MHz HCLK）。
 
 #### 第一步：准备文件
 
 - NetX Duo 官方源码（`v6.5.2.202603b_rel`）：头文件路径加 `common/inc` 和 `ports/cortex_m3/gnu/inc`（把里面的 `nx_port.h` 放到工程头文件路径即可），源文件编入 `common/src/*.c`，配合 `-ffunction-sections -fdata-sections -Wl,--gc-sections` 裁掉未用到的协议。
-- 本仓库网络驱动：共用 `ports/netxduo/eth/netx_driver.c`、`ports/netxduo/eth/netx_driver.h`、`soc/single/ch32v30x/ethernet.h`、`soc/single/ch32v30x/ethernet_common.c`；板级二选一拷 `boards/single/ch32v307/ethernet.c`（V307 10M）或 `boards/single/ch32v317/ethernet.c`（V317 百兆 RMII）。板级代码用到了 1 kHz 单调计数 `wch_ticks`（来自 `tick.c`），V317 里的短等待 `wait_us()` 按 96 MHz 计算，主频不同记得改。
-- 原厂 EVT 外设库：编入 `ch32v30x_eth.c` 和 `ch32v30x_rcc.c`；V307 另加 `ch32v30x_dbgmcu.c`，V317 另加 `ch32v30x_gpio.c`。
+- 本仓库网络驱动：共用 `ports/netxduo/eth/netx_driver.c` 和 `ports/netxduo/eth/netx_driver.h`。
+  - V307 / V317：编入 `soc/single/ch32v30x/ethernet.h`、`ethernet_common.c` 与对应板级 `boards/single/ch32v307/ethernet.c` 或 `ch32v317/ethernet.c`，外设库编入 `ch32v30x_eth.c`、`ch32v30x_rcc.c`（V307 另加 `ch32v30x_dbgmcu.c`，V317 另加 `ch32v30x_gpio.c`）。V317 里的 `wait_us()` 按 96 MHz 计算，主频不同记得改。
+  - H417：编入 `soc/dual/ethernet.h`、`soc/dual/ethernet.c`、`boards/dual/ethernet.c` 及外设库 `ch32h417_eth.c`、`ch32h417_gpio.c`、`ch32h417_rcc.c`；V3F 引导阶段（唤醒 V5F 前）须先启动 ETH PLL、使能 `ETH` 与 `GPIOF` 时钟并用 `NVIC_SetAllocateIRQ(ETH_IRQn, ...)` 固定中断归属核（见 [boards/dual/boot.c](../boards/dual/boot.c) 的 `route_eth()`）。
 
 #### 第二步：统一配置编译宏
 
-下面这些宏会影响 NetX 控制块结构体布局，协议栈、驱动和应用三处必须完全一致，少配一个就会运行时跑飞：
+下面这些宏会影响 NetX 控制块结构体或包池布局，协议栈、驱动和应用三处必须完全一致，少配一个就会运行时跑飞：
 
-- V307 和 V317 共用：`TX_NO_WFI`（关掉空闲 `wfi`，防止内置 PHY 停收）、`NX_DISABLE_IPV6`、`NX_DRIVER_DEFERRED_PROCESSING`、`NX_ENABLE_LOW_WATERMARK`、`NX_ENABLE_DUAL_PACKET_POOL`、`NX_IP_PERIODIC_RATE=TX_TIMER_TICKS_PER_SECOND`
-- V317 额外增加：`WCH_NETX_V317`、`NX_TCP_MAXIMUM_TX_QUEUE=4`、`NX_ENABLE_INTERFACE_CAPABILITY`
+- 所有目标共用：`NX_DISABLE_IPV6`、`NX_DRIVER_DEFERRED_PROCESSING`、`NX_ENABLE_LOW_WATERMARK`、`NX_ENABLE_DUAL_PACKET_POOL`、`NX_IP_PERIODIC_RATE=TX_TIMER_TICKS_PER_SECOND`
+- V307 与 V317 额外增加：`TX_NO_WFI`（关掉空闲 `wfi`，防止 V307/V317 内置 PHY 停收）；V317 再加 `WCH_NETX_V317`、`NX_TCP_MAXIMUM_TX_QUEUE=4`、`NX_ENABLE_INTERFACE_CAPABILITY`
+- H417 额外增加：`WCH_NETX_PAYLOAD=1568u`、`NX_TCP_MAXIMUM_TX_QUEUE=8`、`NX_ENABLE_INTERFACE_CAPABILITY`（无需 `TX_NO_WFI`）
 
 #### 第三步：绑定 ETH 中断
 
-在大写 `.S` 汇编文件里接管 ETH 中断（IRQ77），不要写带 `interrupt` 属性的 `ETH_IRQHandler`：
+在大写 `.S` 汇编文件里接管 ETH 中断（V307/V317 为 IRQ77，H417 为 IRQ110），不要写带 `interrupt` 属性的 `ETH_IRQHandler`：
 
 ```asm
 #include "wch_irq.h"
@@ -92,10 +113,10 @@ cmake --build --preset single-netx-v317
 
 #### 第四步：按顺序初始化并轮询 PHY
 
-初始化顺序照 [examples/single/netx.c](../examples/single/netx.c) 来：
+初始化顺序照 [examples/netx_echo.h](../examples/netx_echo.h)（被 [examples/single/netx.c](../examples/single/netx.c) 与 [examples/dual/netx.c](../examples/dual/netx.c) 共用）来：
 
 1. 在 `tx_application_define()` 中先调 `nx_system_initialize()`，创建网络线程。
-2. 在网络线程里建主包池（每包载荷用 `WCH_NETX_PAYLOAD` 即 1536 B，缓冲 `_Alignas(16)`），紧接着调 `nx_packet_pool_low_watermark_set(&pool, 2)`；再建辅助控制包池（4 × 80 B）。
+2. 在网络线程里建主包池（每包载荷用 `WCH_NETX_PAYLOAD`，V307/V317 为 1536 B，H417 为 1568 B，缓冲 `_Alignas(16)`），紧接着调 `nx_packet_pool_low_watermark_set(&pool, 2)`；再建辅助控制包池（4 × 80 B）。
 3. 调 `nx_ip_create(&ip, "net", IP地址, 子网掩码, &pool, wch_netx_driver, ip_stack, sizeof(ip_stack), 3)`，随后调 `nx_ip_auxiliary_packet_pool_set(&ip, &control_pool)`，再按需启用 ARP、ICMP、UDP、TCP。
 4. 在应用线程里每隔约 10 ms 调用一次链路维护命令：
 
@@ -108,7 +129,7 @@ PHY 协商、极性校正和断线重连都在这个命令里借 NetX 内部锁�
 
 #### 第五步：适配自己板子时的注意点
 
-V307 和 V317 都会占用 `PLL3` 和 `PREDIV2`。V317 片内 RMII 固定占了 `PD8(MDIO)`、`PE15(MDC)`、`PE8(TXEN)`、`PE10/PE11(TXD1/0)`、`PE12(REFCLK)`、`PE9(CRSDV)`、`PE13/PE14(RXD1/0)`，应用不要复用这些引脚。
+V307 和 V317 都会占用 `PLL3` 和 `PREDIV2`。V317 片内 RMII 固定占了 `PD8(MDIO)`、`PE15(MDC)`、`PE8(TXEN)`、`PE10/PE11(TXD1/0)`、`PE12(REFCLK)`、`PE9(CRSDV)`、`PE13/PE14(RXD1/0)`，H417 片内 PHY 指示灯使用 `PF0(Link)` 和 `PF2(ACT)`（AF10）并占用 ETH PLL，应用不要复用这些引脚。
 
 接入局域网或交换机时，把 `169.254.x.x/16` 换成自己的 IP、子网掩码和默认网关，并按局域网设备数调大 ARP 缓存（示例只留了 3 项）。部分开发板出厂 MAC 区为全 `FF`，`ethernet_common.c` 会退回固定本地地址，多块板子接同一交换机前要分别配不同的单播 MAC。
 

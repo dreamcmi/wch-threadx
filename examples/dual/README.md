@@ -14,6 +14,7 @@
 | `queue` | [queue.c](queue.c) | 发送线程每秒入队，高优先级接收线程取出并打印 `count` |
 | `amp` | `amp_v3f`/`amp_v5f` 用 [amp.c](amp.c)（`v3f`/`v5f` 用 [basic.c](basic.c)） | 两核每 10 ms 调用 `amp_poll()` 推进 IPC/HSEM 握手，每秒打印 `count` 与 `peer` |
 | `user_mode` | `v3f`/`v5f` 用 [user_mode.c](user_mode.c)，`amp_v3f`/`amp_v5f` 用 [user_amp.c](user_amp.c) | U 态线程经 `ecall` 发送队列消息，M 态线程接收、打印并在 AMP 中推进握手（需 `-DWCH_USER_MODE=ON`） |
+| `netx` | `v3f`/`v5f`/`amp_v5f` 用 [netx.c](netx.c)（复用 [netx_echo.h](../netx_echo.h)），`amp_v3f` 用 [amp.c](amp.c) | 片内 10/100M PHY、IPv4 Ping、UDP 5007 与 TCP 5007 回显，AMP 下同步推进双核心跳（仅 `ch32h417qeu6` 纯 M 态） |
 
 ## 构建与串口输出
 
@@ -58,6 +59,26 @@ cmake --build --preset dual-user
 `user_amp.c` 的 M 线程每次最多等队列 1 秒。若返回 `TX_QUEUE_EMPTY`，它仍调用 `amp_poll()`，再记录 `counter stopped` 和本核最近的 `wch_user_fault.cause`。因此单侧 U 线程退出或异常终止后，M 线程仍可回应对核。若对核确实停止应答，超过 5 秒仍会报 `0xA1`。
 
 官方板 AMP 模式只有 V3F 发送串口日志。V5F 计数停止时，用调试器查看 V5F 的 `producer` 和 `wch_user_fault`。单核运行的 `user_mode.c` 一直等待队列，计数停止时也需用调试器检查。具体见[出错先查哪里](../../docs/user-mode.md#出错先查哪里)。
+
+## NetX Duo 直连回显
+
+驱动设计、实测速率和移植步骤见 [docs/netxduo.md](../../docs/netxduo.md)。
+
+在 `CH32H417QEU6` 开发板上使用片内 10/100M PHY，从板载 RJ45 口直连电脑有线网卡（自动协商）。示例固定地址为 `169.254.41.7/16`（出厂 MAC 无效时回退本地地址 `02:57:43:48:04:17`），默认沿用 SysTick0/SysTick1 与 `wfi` 空闲（无需 `TX_NO_WFI`）：
+
+```powershell
+python tools/fetch.py --target ch32h417qeu6 --netx
+cmake --preset dual-netx
+cmake --build --preset dual-netx
+```
+
+需要 MRS3 工程时执行 `python tools/mrs.py build/examples/dual-netx`。构建目录会生成三类可从偏移 `0` 烧录的镜像：
+
+- `v3f.bin`：V3F（100 MHz）单独运行 ThreadX 与 NetX Duo 回显。
+- `v5f_pair.bin`：V3F 引导镜像配置时钟、ETH PLL 与中断路由并唤醒 V5F，由 V5F（400 MHz）运行 ThreadX 与 NetX Duo 回显。
+- `amp_pair.bin`：V3F 运行 [amp.c](amp.c) 维持双核心跳并负责 USART2 串口日志，V5F 运行 [netx.c](netx.c) 同时处理 NetX Duo 回显与 `amp_poll()` 握手。
+
+烧录回读并复位后，待电脑有线网卡获取 `169.254.x.x/16` 地址，可按[单核回显命令](../single/README.md#netx-duo-直连回显)执行 `ping -4 169.254.41.7` 并测试 **UDP 5007** 与 **TCP 5007** 回显。PF0/PF2（AF10）输出 PHY 状态灯，持有串口的核在链路变化时输出 `eth link`；调试器中 `example_count` 计 UDP 回显包数，`tcp_echo_bytes` 计 TCP 回显字节数。
 
 ## 改成自己的应用
 

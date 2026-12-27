@@ -14,6 +14,7 @@
 | [`python tools/fetch.py --target ch32v317wcu6 --filex`](fetch.py) | 准备 [FileX RAM 盘](../docs/filex.md)所需的文件系统、RAM 盘驱动和 Generic 端口 |
 | [`python tools/fetch.py --target ch32v307vct6 --netx`](fetch.py) | 额外校验并准备 NetX Duo，用于 `single-netx` 预设 |
 | [`python tools/fetch.py --target ch32v317wcu6 --netx`](fetch.py) | 准备 CH32V317WCU6 的 `single-netx-v317` 预设依赖，与 CH32V307VCT6 共用原厂包及 NetX Duo |
+| [`python tools/fetch.py --target ch32h417qeu6 --netx`](fetch.py) | 准备 CH32H417QEU6 的 `dual-netx` 预设依赖（H417 原厂包、ThreadX 与 NetX Duo） |
 | [`python tools/fetch.py --target ch32v317wcu6 --usbx`](fetch.py) | 准备 [USBX 单口和双口预设](../cmake/single/README.md#usbx-设备)使用的设备栈、设备类和 Generic 端口 |
 | [`python tools/mrs.py <构建目录>`](mrs.py) | 读取 CMake 配置和编译清单，核对目标、源码和 ABI，导出单核或双核 MRS3 工程 |
 
@@ -60,7 +61,7 @@ python tools/mrs.py build/examples/dual-release
 
 执行完会在 `build/examples/dual-release/mrs3/` 下生成 `V3Only`、`V5Only`、`AMP` 三个独立目录，用 MRS3 打开对应目录里的 `.wvsln` 即可（`V5Only` 里也会同时带上 V3F 的引导工程 `v5f_boot`）。导出时所有路径都写成相对路径，不会把你本机绝对路径写死进去。
 
-导出混合态示例时，把构建目录换成 `build/examples/dual-user`。
+导出混合态或 NetX Duo 示例时，把构建目录换成 `build/examples/dual-user` 或 `build/examples/dual-netx`。
 
 使用已导出的工程时，请注意以下事项。
 

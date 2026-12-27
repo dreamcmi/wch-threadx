@@ -148,9 +148,14 @@ class Build:
         elif choice == "auto" or (choice == "amp" and self.board.series == "dual"):
             role = "amp" if name in H4["AMP"] else "basic"
         elif choice == "netx":
-            require(self.board.name in ("ch32v307vct6", "ch32v317wcu6"),
-                    "NetX Duo 示例仅支持 CH32V307VCT6 和 CH32V317WCU6")
-            role = choice
+            if self.board.series == "dual":
+                require(self.board.name == "ch32h417qeu6",
+                        "NetX Duo 双核示例仅支持 ch32h417qeu6 纯 M 态")
+                role = "amp" if name == "amp_v3f" else "netx"
+            else:
+                require(self.board.name in ("ch32v307vct6", "ch32v317wcu6"),
+                        "NetX Duo 示例仅支持 CH32V307VCT6 和 CH32V317WCU6")
+                role = choice
         elif choice == "usbx":
             require(self.board.name == "ch32v317wcu6", "USBX 示例仅支持 CH32V317WCU6")
             role = choice
@@ -172,11 +177,11 @@ def relative(path, base):
     return Path(os.path.relpath(path, base)).as_posix()
 
 
-def project_sources(build, name, *, kernel="threadx"):
+def project_sources(build, name, *, kernel="threadx", component=True):
     """@brief 逐个检查工程的编译选项及源文件，阻止混用 ABI、重复编译或遗漏端口入口。"""
     board = build.board
     units = {name, name + "_evt"}
-    if build.component:
+    if component and build.component:
         units.add(build.component)
     if kernel:
         units.update((kernel, board.port))
@@ -435,11 +440,16 @@ def export_core(build, folder, target, core, mode):
     kernel = None
     if target != "v5f_boot":
         kernel = build.v5_kernel if core == "V5F" else "threadx"
-    sources, entries = project_sources(build, target, kernel=kernel)
+    uses_netx = build.component == "netxduo" and target not in ("v5f_boot", "amp_v3f")
+    sources, entries = project_sources(build, target, kernel=kernel, component=uses_netx)
     defines = sorted({d for c in entries for d in re.findall(r" -D([\w=]+)", c["command"])})
     keys = {d.split("=")[0] for d in defines}
     required = {"TX_INCLUDE_USER_DEFINE_FILE", "WCH_V3F_TIM", "WCH_V5F_TIM", f"Core_{core}"}
     require(required <= keys and f"Run_Core={mode}" in defines, f"{target}: {defines}")
+    require(("WCH_H4_ETH" in keys) == (build.component == "netxduo" and core == "V3F"),
+            f"{target}: WCH_H4_ETH 宏与运行角色不符，请重新配置")
+    require(("WCH_NETX" in keys) == uses_netx,
+            f"{target}: WCH_NETX 宏与运行角色不符，请重新配置")
     groups = {"Core": evt / "SRC/Core", "Debug": evt / "SRC/Debug",
               "Startup": evt / "SRC/Startup", "Driver": evt / "SRC/Peripheral/src",
               "System": example / core / "User", "Board": ROOT / "boards" / board.series,
@@ -454,6 +464,25 @@ def export_core(build, folder, target, core, mode):
     includes = [output / "Generated", ROOT / "configs" / board.series, groups["Context"], groups["Port"],
                 tx / "common/inc", tx / "ports/risc-v32/common",
                 groups["SoC"], groups["System"], groups["Core"], groups["Debug"], evt / "SRC/Peripheral/inc"]
+    if uses_netx:
+        nx = ROOT / "third_party" / ("netxduo-" + VERSIONS["NX_TAG"].removeprefix("v"))
+        mac = ROOT / "ports/netxduo/eth"
+        nx_required = {"WCH_NETX", "WCH_NETX_PAYLOAD=1568u", "NX_DISABLE_IPV6",
+                       "NX_DRIVER_DEFERRED_PROCESSING", "NX_ENABLE_LOW_WATERMARK",
+                       "NX_ENABLE_DUAL_PACKET_POOL", "NX_ENABLE_INTERFACE_CAPABILITY",
+                       "NX_TCP_MAXIMUM_TX_QUEUE=8", "NX_IP_PERIODIC_RATE=TX_TIMER_TICKS_PER_SECOND"}
+        drivers = {groups["Board"] / "ethernet.c", groups["SoC"] / "ethernet.c", mac / "netx_driver.c"}
+        require(nx_required <= set(defines) and (directory / "nx_port.h").is_file() and
+                drivers <= sources and "ch32h417_eth.c" in {p.name for p in sources},
+                f"{target}: NetX Duo 配置或驱动文件不完整，请重新配置")
+        groups.update(NetX=nx / "common/src", NetXPort=mac)
+        generated[directory / "nx_port.h"] = "nx_port.h"
+        includes.extend((nx / "common/inc", mac))
+        config, = proj["buildConfig"]["configurations"]
+        for kind in ("clinker", "cpplinker"):
+            misc = config[kind]["miscellaneous"]
+            extra = misc.get("other_linker_flags", "")
+            misc["other_linker_flags"] = (extra + " -Wl,--undefined=" + build.version_symbol).strip()
     project = write_project(build, output, proj, sources=sources, groups=groups, generated=generated,
                             includes=includes, defines=defines)
     print(target, len(sources), "sources", relative(project, ROOT))

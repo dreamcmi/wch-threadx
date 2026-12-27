@@ -16,7 +16,7 @@
 
 ## NetX Duo 网络
 
-[netx.cmake](netx.cmake) 为纯 M 态 [NetX Duo 示例](../../examples/single/netx.c) 装配 IPv4 协议栈、[ETH MAC 端口](../../ports/netxduo/eth/README.md)和 [CH32V30x 芯片配置](../../soc/single/ch32v30x/README.md)。每个镜像仅编译对应板型的 `ethernet.c`，两块板均使用 8 MHz 外部晶振和 96 MHz 系统时钟。
+[netx.cmake](netx.cmake) 调用[共用协议栈装配](../netx.cmake)，为纯 M 态 [NetX Duo 示例](../../examples/single/netx.c) 装配 IPv4 协议栈、[ETH MAC 端口](../../ports/netxduo/eth/README.md)和 [CH32V30x 芯片配置](../../soc/single/ch32v30x/README.md)。每个镜像仅编译对应板型的 `ethernet.c`，两块板均使用 8 MHz 外部晶振和 96 MHz 系统时钟。
 
 | 构建预设 | 板型 | PHY 和时钟 |
 | --- | --- | --- |

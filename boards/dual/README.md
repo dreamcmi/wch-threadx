@@ -4,7 +4,7 @@
 
 # H4 双核板级启动（`boards/dual/`）
 
-[boot.c](boot.c) 是 V3F 和 V5F 共同的 `main()` 入口。默认板为 CH32H417QEU6 官方开发板，另外四个封装也走同一份引导，串口设置见下文。
+[boot.c](boot.c) 是 V3F 和 V5F 共同的 `main()` 入口，[ethernet.c](ethernet.c) 在启用 `WCH_NETX` 时提供 CH32H417QEU6 片内 10/100M PHY 复位、链路协商与 PF0/PF2（AF10）状态灯驱动（基于 `wch_ticks` 计时，不调用 SDK `Delay_*`）。默认板为 CH32H417QEU6 官方开发板，另外四个封装也走同一份引导，串口设置见下文。
 
 ## 其他 H4 型号怎么用
 
@@ -23,7 +23,7 @@ cmake --build build/examples/h416-release
 ## 上电之后 `boot.c` 的执行顺序
 
 1. 关闭全局中断和硬件压栈。进门先执行 `csrci mstatus, 8` 和 `csrw 0x804, zero`，关掉原厂启动代码开启的青稞硬件自动压栈和中断嵌套，改由 ThreadX 端口的软件栈帧接管。
-2. V3F 完成全局硬件初始化。只有 V3F 镜像执行 `SystemInit()`（配成 V5F 400 MHz、V3F 100 MHz、HCLK 100 MHz）和 `route_timers()`（一次性打开两核所需的 TIM 时钟，并用 `NVIC_SetAllocateIRQ()` 分配定时器中断归属，避免双核同时改写 RCC）。QEU6 官方板在这一步同时打开 GPIOA、AFIO 和 USART2 时钟。
+2. V3F 完成全局硬件初始化。只有 V3F 镜像执行 `SystemInit()`（配成 V5F 400 MHz、V3F 100 MHz、HCLK 100 MHz）和 `route_timers()`（一次性打开两核所需的 TIM 时钟，并用 `NVIC_SetAllocateIRQ()` 分配定时器中断归属，避免双核同时改写 RCC）。QEU6 官方板在这一步同时打开 GPIOA、AFIO 和 USART2 时钟；开启 `WCH_H4_ETH`（`WCH_EXAMPLE=netx`）时，还会通过 `route_eth()` 启动 ETH PLL、使能 ETH 与 GPIOF 时钟，并按运行模式把 `ETH_IRQn` 分配给 V3F（单核 V3F）或 V5F（V5F 单核与双核 AMP）。
 3. 两核各自调 `SystemAndCoreClockUpdate()` 更新 `HCLKClock`。QEU6 官方板通过 `WCH_CONSOLE_OWNER` 决定哪个核初始化 USART2 并在 PA2（AF7）发送，PA3 留给应用。V3F 单核和 AMP 模式由 V3F 输出，AMP 下 V5F 的 `wch_log()` 为空操作。V5F 单核模式由 V5F 输出。
 4. 按运行模式唤醒 V5F 并启动内核：V3F 单核（`Run_Core == 0`）直接调 `tx_kernel_enter()`；V5F 单核（`Run_Core == 1`）由 V3F 打 `fence iorw, iorw` 屏障后调 `NVIC_WakeUp_V5F(0x00010000)` 唤醒 V5F，随后 V3F 留在 `wfi` 循环中，V5F 启动后进入 `tx_kernel_enter()`；AMP 双核（`Run_Core == 2`）由 V3F 先调 `amp_init()` 初始化共享 RAM（`0x2017F000`）和 IPC，打屏障后唤醒 V5F，两核再各自调 `tx_kernel_enter()`。
 
