@@ -4,7 +4,7 @@
 
 # 芯片和组件适配计划
 
-目前已上板 13 块青稞开发板（双核 CH32H417QEU6 + 12 块单核），已登记的 164 个目标全部跑通 Debug / Release 构建、镜像校验和离线仿真。现有组件的适配细节和实测结果维护在 [ThreadX](docs/threadx.md)、[TraceX](docs/tracex.md)、[NetX Duo](docs/netxduo.md) 和 [USBX](docs/usbx.md)，本页只列待补项和下一步计划。
+目前已上板 13 块青稞开发板（双核 CH32H417QEU6 + 12 块单核），已登记的 164 个目标全部跑通 Debug / Release 构建、镜像校验和离线仿真。现有组件的适配细节和验证结果维护在 [ThreadX](docs/threadx.md)、[TraceX](docs/tracex.md)、[FileX](docs/filex.md)、[NetX Duo](docs/netxduo.md) 和 [USBX](docs/usbx.md)，本页只列待补项和下一步计划。
 
 ## 第一阶段：补齐剩余内核与收尾
 
@@ -31,10 +31,11 @@ CH564、CH581M 目前使用 MRS3 自带的 NoneOS 模板，官网放出 EVT 后�
 已适配组件的待补项：
 
 - [TraceX](docs/tracex.md)：补纯内核队列示例的实板中断号、时间戳精度和记录开销测试，并在 PC 端 TraceX GUI 直接打开实板导出的 `.trx` 文件。
+- [FileX](docs/filex.md) 的 RAM 盘已在 V317 上验证读写和重挂载。V203 的 4 KiB 盘还需实板验证。
 - [NetX Duo](docs/netxduo.md)：补 V307 连续短段压测、交换机多机、物理拔插网线和长时间老化，按板型扩展外置 PHY。
 - [USBX](docs/usbx.md)：补 P4 经全速集线器自动降速、挂起恢复和物理拔插，后续扩展 MSC、HID 和 Host 模式。
 
 计划新接入的组件（每个配独立示例和回归）：
 
-1. FileX + LevelX：先在 RAM 盘跑通 FileX，再挂 LevelX 对接片上或外部 Flash，重点测擦写均衡和异常掉电恢复。
+1. 接入 LevelX，通过 FileX 读写片上或外部 Flash，验证擦写均衡和异常掉电恢复。
 2. GUIX 与无线协议栈共存：按具体板子的屏幕、RAM 和射频条件单独验证，不在小 RAM 芯片上硬塞图形库。

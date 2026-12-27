@@ -6,9 +6,13 @@
 
 [target.cmake](target.cmake) 与 [user-mode.cmake](user-mode.cmake) 检查 `WCH_TIM`、整数模式以及按内核硬件能力划分的 `WCH_USER_MODE` / `WCH_PMP` / `WCH_USER_CODE_SIZE` / `WCH_USER_DATA_SIZE`（默认均关闭），调用 [prepare.py](../../tools/single/prepare.py) 生成启动文件、核级能力头与链接脚本，登记增量构建需要跟踪的原厂文件。
 
-[images.cmake](images.cmake) 使用 `single_evt` 编译启动汇编和时钟代码，按 `-DWCH_EXAMPLE=<auto|basic|timer|queue|user_mode|netx|usbx>` 选择示例。默认 `auto` 在纯 M 态选 [basic.c](../../examples/single/basic.c)，开启 `WCH_USER_MODE` 时选 [user_mode.c](../../examples/single/user_mode.c)。
+[images.cmake](images.cmake) 使用 `single_evt` 编译启动汇编和时钟代码，按 `-DWCH_EXAMPLE=<auto|basic|timer|queue|user_mode|filex|netx|usbx>` 选择示例。默认 `auto` 在纯 M 态选 [basic.c](../../examples/single/basic.c)，开启 `WCH_USER_MODE` 时选 [user_mode.c](../../examples/single/user_mode.c)。
 
 选芯片时使用 `-DWCH_TARGET=完整小写料号`，每个料号和配置各用一个目录。调试版仍保留符号，8 KiB RAM 及以下同时启用 `-Os`。
+
+## FileX RAM 盘
+
+[filex.cmake](filex.cmake) 仅在 `WCH_EXAMPLE=filex` 时编译官方 FileX 和 RAM 盘驱动。库和应用共用 Generic 端口、单核 ABI 和 [fx_user.h](../../configs/single/fx_user.h)。`single-filex-v317` 预设使用纯 M 态，其他单核目标的内存要求和构建方法见 [FileX RAM 盘](../../docs/filex.md)。
 
 ## NetX Duo 网络
 

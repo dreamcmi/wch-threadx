@@ -12,7 +12,7 @@ import tempfile
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from fetch import verified_zip
+from fetch import filex_sources, verified_zip
 from target import ROOT, abi, require, select
 
 DEVICES = json.loads((ROOT / "soc/single/devices.json").read_bytes())["devices"]
@@ -505,7 +505,8 @@ def prepare_inputs(board, out, timer, integer, package, archive, heap, user_mode
         for name in sorted(expected):
             if folder / name not in inputs:
                 checked(folder / name)
-    variables = dict(WCH_MARCH=march, WCH_MABI=mabi, WCH_RAM_KB=board.ram, WCH_PART=board.define,
+    variables = dict(WCH_MARCH=march, WCH_MABI=mabi, WCH_RAM_KB=board.ram, WCH_FLASH_KB=board.flash,
+                     WCH_PART=board.define,
                      WCH_CLOCK=";".join(p.as_posix() for p in [clock, *support]),
                      WCH_INCLUDES=";".join(p.as_posix() for p in inc),
                      WCH_VENDOR_FILES=";".join(p.as_posix() for p in inputs))
@@ -522,12 +523,16 @@ if __name__ == "__main__":
     parser.add_argument("integer", choices=["0", "1"])
     parser.add_argument("--heap", type=int, default=0)
     parser.add_argument("--user-mode", action="store_true")
-    parser.add_argument("--netx", action="store_true")
-    parser.add_argument("--usbx", action="store_true")
+    component = parser.add_mutually_exclusive_group()
+    component.add_argument("--filex", action="store_true")
+    component.add_argument("--netx", action="store_true")
+    component.add_argument("--usbx", action="store_true")
     parser.add_argument("--pmp", action="store_true")
     parser.add_argument("--user-code-size", default="auto")
     parser.add_argument("--user-data-size", default="auto")
     args = parser.parse_args()
+    if args.filex:
+        filex_sources()
     generate(select(args.target), args.output.resolve(), args.timer, args.integer == "1", args.heap,
              user_mode=args.user_mode, pmp=args.pmp,
              code_size=args.user_code_size, data_size=args.user_data_size, netx=args.netx, usbx=args.usbx)

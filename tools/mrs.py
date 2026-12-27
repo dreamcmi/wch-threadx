@@ -9,7 +9,7 @@ import re
 import shutil
 from pathlib import Path
 
-from fetch import ECLIPSE_PACKAGES, MRS_ROOT, package_zip
+from fetch import ECLIPSE_PACKAGES, MRS_ROOT, filex_sources, package_zip
 from target import ROOT, VERSIONS, abi, add_target, cmake_enabled, require, sdk_lock, select
 
 PROJECT = "${project}/"
@@ -54,7 +54,7 @@ class Build:
                       threadx=board.lock["TX_TAG"], commit=board.lock["TX_REV"], images=images,
                       kernels=[n for n in images if n != "v5f_boot"])
         # 组件目标、版本字段和链接保留符号必须指向同一个上游发布。
-        key = {"netx": "NX", "usbx": "UX"}.get(self.options["WCH_EXAMPLE"])
+        key = {"netx": "NX", "usbx": "UX", "filex": "FX"}.get(self.options["WCH_EXAMPLE"])
         self.component = ECLIPSE_PACKAGES.get(key)
         mode = self.options.get("WCH_USBX_WINUSB", "OFF").upper()
         self.winusb = cmake_enabled(mode)
@@ -153,6 +153,9 @@ class Build:
             role = choice
         elif choice == "usbx":
             require(self.board.name == "ch32v317wcu6", "USBX 示例仅支持 CH32V317WCU6")
+            role = choice
+        elif choice == "filex":
+            require(self.board.series == "single", "FileX RAM 盘示例仅支持单核")
             role = choice
         else:
             require(choice in ("basic", "timer", "queue"), "未知示例")
@@ -372,6 +375,14 @@ def export_single(build):
                 required <= units and
                 {p for p in sources if p.is_relative_to(classes)} == {p for p in required if p.is_relative_to(classes)},
                 "USBX 设备栈、设备类或控制器驱动与配置不符，请重新配置")
+    elif build.component == "filex":
+        fx = ROOT / "third_party" / ("filex-" + VERSIONS["FX_TAG"].removeprefix("v"))
+        headers = (fx / "common/inc/fx_api.h", fx / "ports/generic/inc/fx_port.h",
+                   ROOT / "configs/single/fx_user.h")
+        require({"WCH_FILEX", "FX_INCLUDE_USER_DEFINE_FILE"} <= set(symbols) and
+                all(p.parent in paths and p.is_file() for p in headers), "FileX 配置不完整，请重新配置")
+        units = {Path(r["file"]) for r in build.units["filex"]}
+        require(units == filex_sources(), "FileX 编译单元与官方源码清单不符，请重新配置")
     includes = list(dict.fromkeys(output / "Generated" if p in (directory, device) else p for p in paths))
     march, _ = build.abi
     base = march.split("_")[0]

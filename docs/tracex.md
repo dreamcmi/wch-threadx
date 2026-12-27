@@ -12,7 +12,7 @@ TraceX 不需要接串口，也不用另加通信协议。固件直接打开 Thr
 
 时间戳支持两种模式。默认的 `timer` 模式直接读当前节拍计数器，不另占硬件定时器，靠 [trace_clock.h](../soc/trace_clock.h) 把已处理的整拍数、挂起拍和拍内计数拼成 32 位值（V103 单独读连续运行的 SysTick）。算时间间隔时取无符号 32 位差值再除以频率：H4 SysTick 为 `HCLKClock`，单核 SysTick 为 `wch_timer_hz`（V103 除以 8），TIM 为 `1,000,000`，CH5xx TMR 为 `wch_timer_hz`。改用 `sequence` 模式则不读计数器，每条事件序号加 1，只看先后顺序。
 
-单核芯片、H417 双核（各运行核缓冲区独立）、NetX Duo 示例和单口 USBX 示例都能开启追踪。双口 USBX 做了两套栈的符号隔离，32 KiB RAM 也已见底，暂不支持。
+单核芯片、H417 双核（各运行核缓冲区独立）、[FileX RAM 盘](filex.md)、NetX Duo 示例和单口 USBX 示例都能开启追踪。双口 USBX 做了两套栈的符号隔离，32 KiB RAM 也已见底，暂不支持。
 
 RV32 布局下文件头占 48 B，每个对象表项占 48 B，每条事件占 32 B。按默认的 8 KiB、16 个对象算，留给事件区的 7,376 B 能存 230 条记录。1 kHz 节拍光中断进出每秒就要记 2,000 条，8 KiB 最多只保留最近约 115 ms，写满后循环覆盖最老的记录。对象表满后事件继续写，只是新增对象的名字会缺失。
 
@@ -46,10 +46,12 @@ cmake --build --preset dual-trace
 | --- | --- | --- |
 | `WCH_TRACE` | `OFF` | 打开或关闭 TraceX |
 | `WCH_TRACE_BYTES` | `8192` | 每核缓冲总字节数（4 的倍数，十进制） |
-| `WCH_TRACE_OBJECTS` | `16` | 每核对象表项数（包含系统定时器线程） |
+| `WCH_TRACE_OBJECTS` | `16`，FileX 示例为 `6` | 每核对象表项数（包含系统定时器线程） |
 | `WCH_TRACE_CLOCK` | `timer` | `timer` 复用节拍计数器，`sequence` 按序号递增 |
 
-各内置示例至少需要的对象表项数：`basic` / `amp` 需 2 项，`timer` / `queue` / M-U 需 4 项（开启 `TX_TIMER_PROCESS_IN_ISR` 的小容量型号减 1 项）；NetX Duo 需 13 项（32 KiB RAM 建议把 `WCH_TRACE_BYTES` 设为 `1536`）；USBX 单口 WinUSB 需 11 项、CDC ACM 需 16 项（32 KiB RAM 可用 `WCH_TRACE_BYTES=4096`、`WCH_TRACE_OBJECTS=32`）。
+各内置示例至少需要的对象表项数：`basic` / `amp` 需 2 项，`timer` / `queue` / M-U 需 4 项（开启 `TX_TIMER_PROCESS_IN_ISR` 的小容量型号减 1 项）。NetX Duo 需 13 项（32 KiB RAM 建议把 `WCH_TRACE_BYTES` 设为 `1536`）；USBX 单口 WinUSB 需 11 项、CDC ACM 需 16 项（32 KiB RAM 可用 `WCH_TRACE_BYTES=4096`、`WCH_TRACE_OBJECTS=32`）。
+
+[FileX RAM 盘](filex.md#怎么看读写结果)固定用 6 项，分别登记系统定时器线程、应用线程、FileX 定时器、介质互斥锁、介质和文件。
 
 需要 MRS3 工程时，先确认 CMake 配置成功再运行 `python tools/mrs.py <构建目录>`，缓存和编译清单不一致时导出器会直接报错。
 

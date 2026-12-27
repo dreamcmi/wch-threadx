@@ -4,7 +4,7 @@
 
 # 单核示例（`examples/single/`）
 
-每个示例都有独立入口，不接串口和 LED 也能跑。前四个内核示例的 `example_count` 每 100 ms 加 1，NetX Duo 示例计 UDP 回显包数，USBX 示例计回显字节数。
+每个示例都有独立入口，不接串口和 LED 也能跑。前四个内核示例的 `example_count` 每 100 ms 加 1。FileX 示例显示重新挂载后读回的计数，NetX Duo 示例计 UDP 回显包数，USBX 示例计回显字节数。
 
 | `-DWCH_EXAMPLE=` | 源文件 | 行为 | 适用型号 |
 | --- | --- | --- | --- |
@@ -12,6 +12,7 @@
 | `timer` | [timer.c](timer.c) | 100 ms 周期软件定时器发信号量唤醒线程 | 全部 159 个单核（含 2 KiB RAM） |
 | `queue` | [queue.c](queue.c) | 发送线程每 100 ms 入队，高优先级线程取出计数 | RAM > 2 KiB 的单核 |
 | `user_mode`（M/U 默认） | [user_mode.c](user_mode.c) | U 态线程经 `wch_u_sleep` + `wch_u_queue_send` 发计数，M 态接收 | 支持 U 态的单核（`-DWCH_USER_MODE=ON`） |
+| `filex` | [filex.c](filex.c) | [在 RAM 盘上写文件，重新挂载后读回](../../docs/filex.md) | 纯 M 态，至少 20 KiB RAM |
 | `netx` | [netx.c](netx.c) | 片内 PHY 的 IPv4 Ping、UDP 和 TCP 回显 | CH32V307VCT6、CH32V317WCU6（纯 M 态） |
 | `usbx` | [usbx.c](usbx.c) | P4 高速 / P6 全速 / 双口 CDC ACM 与 WinUSB 回显 | CH32V317WCU6（纯 M 态） |
 

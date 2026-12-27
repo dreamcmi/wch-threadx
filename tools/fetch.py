@@ -16,7 +16,7 @@ from target import ROOT, TARGETS, VERSIONS, add_target, select, require
 
 MRS_ROOT = Path(os.environ.get("WCH_MRS_ROOT",
                 "C:/MounRiver/MounRiver_Studio3/resources/app/resources/win32/components/WCH"))
-ECLIPSE_PACKAGES = {"TX": "threadx", "NX": "netxduo", "UX": "usbx"}
+ECLIPSE_PACKAGES = {"TX": "threadx", "NX": "netxduo", "UX": "usbx", "FX": "filex"}
 
 
 @contextmanager
@@ -73,6 +73,26 @@ def package_zip(key, lock, root=ROOT):
         path.replace(archive)
 
 
+def check_filex_sources(archive, lock, root):
+    """@brief 以已校验的 ZIP 为准，拒绝 FileX 源码目录中混入或缺失的编译单元。"""
+    prefix = "filex-" + lock["FX_TAG"].removeprefix("v") + "/common/src/"
+    src = root / "third_party" / prefix
+    require(src.is_dir(), f"缺少 {src}，请先运行 python tools/fetch.py --filex")
+    expected = {name.removeprefix(prefix) for name in archive.namelist()
+                if name.startswith(prefix) and name.endswith(".c")}
+    actual = {p.name for p in src.glob("*.c") if p.is_file()}
+    require({"fx_system_initialize.c", "fx_ram_driver.c"} <= expected and actual == expected,
+            f"{src} 与 FileX 官方源码清单不符，缺少 {sorted(expected - actual)}，多出 {sorted(actual - expected)}")
+    return {src / name for name in expected}
+
+
+def filex_sources():
+    """@brief 配置和导出共用本地 FileX 缓存，不下载或修改依赖。"""
+    require((ROOT / ".cache/filex.zip").is_file(), "缺少 FileX 缓存，请先运行 python tools/fetch.py --filex")
+    with package_zip("FX", VERSIONS) as archive:
+        return check_filex_sources(archive, VERSIONS, ROOT)
+
+
 def prepare(key, lock, root=ROOT):
     """@brief 按清单前缀解包，缺少任何一组都要报错。"""
     label = lock["WCH_LABEL"] if key == "WCH" else ECLIPSE_PACKAGES[key]
@@ -99,6 +119,8 @@ def prepare(key, lock, root=ROOT):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(data)
         require(not missing, f"{label}: 缺少 {sorted(missing)}")
+        if key == "FX":
+            check_filex_sources(z, lock, root)
     print(label, lock[key + "_URL"], "OK")
 
 
@@ -111,6 +133,7 @@ def main():
     group.add_argument("--list-targets", action="store_true", help="列出已登记板型及对应的 SDK")
     parser.add_argument("--netx", action="store_true", help="同时准备 NetX Duo 协议栈")
     parser.add_argument("--usbx", action="store_true", help="同时准备 USBX 设备栈")
+    parser.add_argument("--filex", action="store_true", help="同时准备 FileX 文件系统")
     args = parser.parse_args()
     if args.list_targets:
         for name in sorted(TARGETS):
@@ -129,6 +152,8 @@ def main():
         prepare("NX", VERSIONS)
     if args.usbx:
         prepare("UX", VERSIONS)
+    if args.filex:
+        prepare("FX", VERSIONS)
 
 
 if __name__ == "__main__":

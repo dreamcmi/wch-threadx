@@ -16,6 +16,7 @@
 | --- | --- | --- |
 | ThreadX 内核 | [docs/threadx.md](docs/threadx.md) | 164 个料号通过历史离线构建和仿真，13 块实板（含双核 H417、2 KiB RAM V003）主回归通过；另见 [M/U 与 PMP 指南](docs/user-mode.md) |
 | TraceX | [docs/tracex.md](docs/tracex.md) | 已接入单核、双核及中间件，支持节拍计数器与序号两种时间戳，离线 TML 解析和 V317 实板抓取通过 |
+| FileX | [docs/filex.md](docs/filex.md) | V317 的 8 KiB FAT12 RAM 盘已上板验证读写和重挂载，V203 的 4 KiB 盘已通过离线仿真 |
 | NetX Duo | [docs/netxduo.md](docs/netxduo.md) | CH32V307（10M）与 CH32V317（100M）片内 PHY 零拷贝驱动，V317 实测 TCP 92.9 Mbps / UDP 94.8 Mbps |
 | USBX | [docs/usbx.md](docs/usbx.md) | CH32V317 P4 高速口 + P6 全速口（CDC ACM / WinUSB / 双口并发），P4 写 39.1 MB/s、三管读 325.7 Mbps |
 
@@ -78,6 +79,8 @@ cmake --build --preset dual-release
 
 ### 中间件示例
 
+FileX RAM 盘先运行 `python tools/fetch.py --target ch32v317wcu6 --filex`，再编 `single-filex-v317`。用调试器看 `example_count`，详见 [docs/filex.md](docs/filex.md)。
+
 NetX Duo 以太网先运行 `python tools/fetch.py --target ch32v317wcu6 --netx`，再编 `single-netx`（V307 10M）或 `single-netx-v317`（V317 100M），详见 [docs/netxduo.md](docs/netxduo.md) 和[直连回显示例](examples/single/README.md#netx-duo-直连回显)。
 
 USBX 设备栈先运行 `python tools/fetch.py --target ch32v317wcu6 --usbx`，可选 `single-usbx-v317`（P4 CDC）、`single-usbx-v317-winusb`、`single-usbx-v317-fs`（P6 CDC）、`single-usbx-v317-fs-winusb` 和 `single-usbx-v317-dual`（双口并发，插两根线前先确认 VBUS 隔离），详见 [docs/usbx.md](docs/usbx.md)。
@@ -88,15 +91,15 @@ TraceX 事件追踪直接编 `single-trace`（V307）或 `dual-trace`（H417）�
 
 | 目录 | 说明 |
 | --- | --- |
-| [docs](docs/README.md) | 四个组件独立文档（ThreadX / TraceX / NetX Duo / USBX）、[M/U 指南](docs/user-mode.md)、[新增目标](docs/add-target.md) |
+| [docs](docs/README.md) | 各组件的移植和使用说明、[M/U 指南](docs/user-mode.md)、[新增目标](docs/add-target.md) |
 | [ports](ports/README.md) | ThreadX 青稞内核端口（`i/` 与 `e/`）和 NetX Duo / USBX 控制器驱动 |
 | [soc](soc/README.md) | 芯片级节拍驱动、中断向量绑定、芯片配置表和双核 IPC / HSEM |
 | [boards](boards/README.md) | 板级启动、时钟核对、串口、以太网与 USB 板级回调和故障现场 |
-| [configs](configs/README.md) | `tx_user.h` 内存分档配置、默认定时器和 `ux_user.h` |
+| [configs](configs/README.md) | `tx_user.h` 内存分档配置、默认定时器、`fx_user.h` 和 `ux_user.h` |
 | [examples](examples/README.md) | 单核和双核最小可运行示例 |
 | [cmake](cmake/README.md)、[manifests](manifests/README.md) | 164 料号清单、依赖版本与 SHA-256 锁定、构建脚本 |
 | [tools](tools/README.md) | 依赖拉取、单核构建准备、MRS3 工程导出与烧录说明 |
 
 ## 开源协议
 
-仓库自写代码采用 [Apache-2.0](LICENSE) 协议。`third_party/` 下由脚本拉取的 Eclipse ThreadX、NetX Duo、USBX 及沁恒原厂 EVT、MRS3 模板沿用各自原有许可。
+仓库自写代码采用 [Apache-2.0](LICENSE) 协议。`third_party/` 下由脚本拉取的 Eclipse ThreadX、FileX、NetX Duo、USBX 及沁恒原厂 EVT、MRS3 模板沿用各自原有许可。

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 ## @file versions.cmake
-# @brief 锁定官方 EVT、ThreadX、NetX Duo 和 USBX 来源，供构建和依赖核对共用。
+# @brief 锁定官方 EVT、ThreadX 和中间件来源，供构建和依赖核对共用。
 # @see https://www.wch.cn/downloads/CH32H417EVT_ZIP.html
 set(WCH_H417_LABEL "CH32H417EVT-1.81")
 set(WCH_H417_DATE "2026-11-17")
@@ -214,3 +214,10 @@ set(UX_REV "d947676a22b9e0aa569bab818e592b1b75a685d3")
 set(UX_SHA "baba576f524c86e74b9ae39d5bb43ff13b388d3adc1af74b8358ebeacc0f2c15")
 set(UX_URL "https://codeload.github.com/eclipse-threadx/usbx/zip/v6.5.2.202603_rel")
 set(UX_INCLUDE "common/core/;common/usbx_device_classes/;ports/generic/inc/;LICENSE;README")
+
+# @brief 可选的 FileX 文件系统，RAM 盘驱动位于 common/src。
+set(FX_TAG "v6.5.2.202603_rel")
+set(FX_REV "cdc7a593d0555cdfcfb6181341daad2df1524b23")
+set(FX_SHA "1cbb2a0b02a782c28c40140740e0544364088a6c60a15c388c010d5730804793")
+set(FX_URL "https://codeload.github.com/eclipse-threadx/filex/zip/v6.5.2.202603_rel")
+set(FX_INCLUDE "common/;ports/generic/inc/;LICENSE;README")

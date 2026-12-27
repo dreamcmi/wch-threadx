@@ -8,7 +8,12 @@ target_link_libraries(threadx PUBLIC abi)
 
 option(WCH_TRACE "在各运行核的 RAM 中记录 TraceX 事件" OFF)
 set(WCH_TRACE_BYTES "8192" CACHE STRING "每核 TraceX 缓冲区总字节数，含头部和对象表")
-set(WCH_TRACE_OBJECTS "16" CACHE STRING "每核 TraceX 对象表项数，包含系统定时器线程")
+set(trace_default_objects 16)
+if(WCH_EXAMPLE STREQUAL "filex")
+    # 系统定时器线程、应用线程、FileX 定时器、介质互斥锁、介质和文件。
+    set(trace_default_objects 6)
+endif()
+set(WCH_TRACE_OBJECTS "${trace_default_objects}" CACHE STRING "每核 TraceX 对象表项数，包含系统定时器线程")
 set(WCH_TRACE_CLOCK "timer" CACHE STRING "TraceX 时间戳：timer 使用节拍计数器，sequence 使用事件序号")
 set_property(CACHE WCH_TRACE_CLOCK PROPERTY STRINGS timer sequence)
 if(WCH_TRACE)
@@ -24,15 +29,20 @@ if(WCH_TRACE)
     if(NOT WCH_TRACE_OBJECTS MATCHES "^[1-9][0-9]*$" OR WCH_TRACE_OBJECTS GREATER WCH_TRACE_BYTES)
         message(FATAL_ERROR "WCH_TRACE_OBJECTS 须为可放入缓冲区的正整数")
     endif()
+    # FileX 反复卸载和挂载时复用同一批对象。留有空槽时，上游可能把同一地址重复登记。
+    if(WCH_EXAMPLE STREQUAL "filex" AND NOT WCH_TRACE_OBJECTS EQUAL trace_default_objects)
+        message(FATAL_ERROR "FileX RAM 盘示例需要恰好 6 项以避免追踪对象缺失或重复登记，"
+            "请用 -DWCH_TRACE_OBJECTS=6 重新配置")
+    endif()
     # RV32 默认头部和对象项各 48 字节，启动即写入两条 32 字节的 RUNNING 事件。
     math(EXPR trace_minimum "48 + 48 * ${WCH_TRACE_OBJECTS} + 64")
     math(EXPR trace_remainder "${WCH_TRACE_BYTES} % 4")
     if(WCH_TRACE_BYTES LESS trace_minimum OR trace_remainder)
         message(FATAL_ERROR "WCH_TRACE_BYTES 须为 4 的倍数且至少为 ${trace_minimum} 字节")
     endif()
-    # 每核包括系统定时器线程。netx 另含 2 个应用线程、IP 的 4 个内核对象、
-    # TCP 快速定时器、2 个包池、IP 和 2 个套接字。
+    # 每核包括系统定时器线程。
     if(WCH_EXAMPLE STREQUAL "netx")
+        # 2 个应用线程、IP 的 4 个内核对象、TCP 快速定时器、2 个包池、IP 和 2 个套接字。
         set(trace_needed 13)
     elseif(WCH_EXAMPLE STREQUAL "usbx")
         # WinUSB 有 4 个线程、4 个信号量、1 个事件组、1 个互斥锁和 1 个接口。

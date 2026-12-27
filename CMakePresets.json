@@ -37,6 +37,11 @@
       "cacheVariables": { "WCH_TARGET": "ch32v307vct6", "WCH_EXAMPLE": "queue", "WCH_TRACE": "ON" }
     },
     {
+      "name": "single-filex-v317",
+      "inherits": "single-release",
+      "cacheVariables": { "WCH_TARGET": "ch32v317wcu6", "WCH_EXAMPLE": "filex" }
+    },
+    {
       "name": "single-netx",
       "inherits": "single-release",
       "cacheVariables": { "WCH_TARGET": "ch32v307vct6", "WCH_EXAMPLE": "netx" }
@@ -102,6 +107,7 @@
     { "name": "single-release", "configurePreset": "single-release" },
     { "name": "single-user", "configurePreset": "single-user" },
     { "name": "single-trace", "configurePreset": "single-trace" },
+    { "name": "single-filex-v317", "configurePreset": "single-filex-v317" },
     { "name": "single-netx", "configurePreset": "single-netx" },
     { "name": "single-netx-v317", "configurePreset": "single-netx-v317" },
     { "name": "single-usbx-v317", "configurePreset": "single-usbx-v317" },

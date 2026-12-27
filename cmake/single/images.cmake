@@ -6,6 +6,9 @@ single_user_configure_abi()
 if(WCH_RAM_KB LESS_EQUAL 8)
     # 小容量芯片连调试版也做体积优化，保留完整调试符号。
     target_compile_options(abi INTERFACE -Os)
+elseif(WCH_EXAMPLE STREQUAL "filex" AND WCH_FLASH_KB LESS_EQUAL 64)
+    # 未优化的 FileX 调试镜像超过 64 KiB。保留调试符号，应用、内核和文件系统一起优化。
+    target_compile_options(abi INTERFACE "$<$<CONFIG:Debug>:-Os>")
 endif()
 target_include_directories(abi INTERFACE "${generated}" "${CMAKE_CURRENT_BINARY_DIR}"
     "${WCH_BOARD_DIR}" "${WCH_SOC_DIR}")
@@ -39,7 +42,7 @@ elseif(WCH_EXAMPLE STREQUAL "queue" AND WCH_RAM_KB LESS_EQUAL 2)
     message(FATAL_ERROR "WCH_EXAMPLE=queue 需要大于 2 KiB RAM，2 KiB 芯片请使用 basic 或 timer")
 endif()
 target_sources(single PRIVATE "${WCH_EXAMPLE_DIR}/${single_example}.c")
-if(single_example MATCHES "^(netx|usbx)$")
+if(single_example MATCHES "^(filex|netx|usbx)$")
     include("${CMAKE_CURRENT_LIST_DIR}/${single_example}.cmake")
 endif()
 set(ld "${generated}/Link.ld")
