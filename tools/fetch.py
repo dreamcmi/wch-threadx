@@ -16,7 +16,7 @@ from target import ROOT, TARGETS, VERSIONS, add_target, select, require
 
 MRS_ROOT = Path(os.environ.get("WCH_MRS_ROOT",
                 "C:/MounRiver/MounRiver_Studio3/resources/app/resources/win32/components/WCH"))
-ECLIPSE_PACKAGES = {"TX": "threadx", "NX": "netxduo"}
+ECLIPSE_PACKAGES = {"TX": "threadx", "NX": "netxduo", "UX": "usbx"}
 
 
 @contextmanager
@@ -103,13 +103,14 @@ def prepare(key, lock, root=ROOT):
 
 
 def main():
-    """@brief 准备指定板型的 EVT、ThreadX 和可选的 NetX Duo。列出目标时不下载文件。"""
+    """@brief 准备指定板型的 EVT、ThreadX 和选定的中间件。列出目标时不下载文件。"""
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
     add_target(group)
     group.add_argument("--all", action="store_true", help="按 SDK 去重，准备全部目标的依赖")
     group.add_argument("--list-targets", action="store_true", help="列出已登记板型及对应的 SDK")
     parser.add_argument("--netx", action="store_true", help="同时准备 NetX Duo 协议栈")
+    parser.add_argument("--usbx", action="store_true", help="同时准备 USBX 设备栈")
     args = parser.parse_args()
     if args.list_targets:
         for name in sorted(TARGETS):
@@ -126,6 +127,8 @@ def main():
     prepare("TX", board.lock)
     if args.netx:
         prepare("NX", VERSIONS)
+    if args.usbx:
+        prepare("UX", VERSIONS)
 
 
 if __name__ == "__main__":

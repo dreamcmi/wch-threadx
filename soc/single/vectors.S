@@ -10,3 +10,6 @@
 #ifdef WCH_NETX
     WCH_THREADX_IRQ ETH_IRQHandler, wch_eth_isr
 #endif
+#ifdef WCH_USBX
+    WCH_THREADX_IRQ USBHS_IRQHandler, wch_usbhs_isr
+#endif

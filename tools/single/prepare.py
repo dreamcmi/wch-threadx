@@ -384,7 +384,7 @@ def timer_header(board, hw, number, *, caps=None):
 
 
 def generate(board, out, timer, integer, heap=0, *, user_mode=False, pmp=False,
-             code_size="auto", data_size="auto", netx=False):
+             code_size="auto", data_size="auto", netx=False, usbx=False):
     """@brief 核对原厂输入，并为 CMake、MRS3 产出相同的汇编、链接脚本和配置头。"""
     require(board.series == "single", "此工具只准备单核镜像")
     regions = validate_user_options(board, user_mode, pmp, code_size, data_size)
@@ -394,18 +394,24 @@ def generate(board, out, timer, integer, heap=0, *, user_mode=False, pmp=False,
     lock = board.lock
     package = ROOT / ".cache" / (lock["WCH_LABEL"] + ".zip")
     with verified_zip(package, lock["WCH_SHA"]) as archive:
-        prepare_inputs(board, out, timer, integer, package, archive, heap, user_mode, pmp, regions, netx)
+        prepare_inputs(board, out, timer, integer, package, archive, heap, user_mode, pmp, regions, netx, usbx)
 
 
-def prepare_inputs(board, out, timer, integer, package, archive, heap, user_mode, pmp, regions, netx=False):
+def prepare_inputs(board, out, timer, integer, package, archive, heap, user_mode, pmp, regions,
+                   netx=False, usbx=False):
     """@brief 使用已校验摘要的同一文件句柄核对启动、驱动和头文件，再登记增量构建依赖。"""
     caps, code_bytes, data_bytes = regions
     hw = DEVICES[board.sdk]
+    require(not (netx and usbx), "单核镜像只能选择一个示例")
     if netx:
         require(board.name in ("ch32v307vct6", "ch32v317wcu6") and not user_mode,
                 "NetX Duo 示例仅支持 CH32V307VCT6 和 CH32V317WCU6 纯 M 态")
         # 与 CH32V307EVT 的 MAC_RAW 示例一致，8 MHz 外部晶振同时供系统 PLL 和 PHY 的 PLL3 使用。
         hw = dict(hw, clock="SYSCLK_FREQ_96MHz_HSE", mhz=96)
+    elif usbx:
+        require(board.name == "ch32v317wcu6" and not user_mode, "USBX 示例仅支持 CH32V317WCU6 纯 M 态")
+        # USBHS 使用独立 PHY PLL。系统时钟选原厂 8 MHz HSE 倍频至 144 MHz 的配置。
+        hw = dict(hw, clock="SYSCLK_FREQ_144MHz_HSE", mhz=144)
     march, mabi = abi(board, integer)
     evt = board.evt
     src = evt if board.sdk in {"CH564", "CH581"} else evt / "SRC"
@@ -479,6 +485,8 @@ def prepare_inputs(board, out, timer, integer, package, archive, heap, user_mode
         drivers = [tag for tag, marker in markers.items() if marker in clock_body]
         if netx:
             drivers.extend(["rcc", "eth", "gpio" if board.soc == "ch32v317" else "dbgmcu"])
+        elif usbx:
+            drivers.append("rcc")
         for tag in dict.fromkeys(drivers):
             driver = src / "Peripheral/src" / f"{hw['header']}_{tag}.c"
             checked(driver)
@@ -515,10 +523,11 @@ if __name__ == "__main__":
     parser.add_argument("--heap", type=int, default=0)
     parser.add_argument("--user-mode", action="store_true")
     parser.add_argument("--netx", action="store_true")
+    parser.add_argument("--usbx", action="store_true")
     parser.add_argument("--pmp", action="store_true")
     parser.add_argument("--user-code-size", default="auto")
     parser.add_argument("--user-data-size", default="auto")
     args = parser.parse_args()
     generate(select(args.target), args.output.resolve(), args.timer, args.integer == "1", args.heap,
              user_mode=args.user_mode, pmp=args.pmp,
-             code_size=args.user_code_size, data_size=args.user_data_size, netx=args.netx)
+             code_size=args.user_code_size, data_size=args.user_data_size, netx=args.netx, usbx=args.usbx)

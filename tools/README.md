@@ -13,9 +13,10 @@
 | [`python tools/fetch.py --target <料号>`](fetch.py) | 按[版本清单](../manifests/versions.cmake)核对 SHA-256 和 ThreadX 提交号，解压到 `third_party/`，遇到已修改的原厂文件会保留原件并报错 |
 | [`python tools/fetch.py --target ch32v307vct6 --netx`](fetch.py) | 额外校验并准备 NetX Duo，用于 `single-netx` 预设 |
 | [`python tools/fetch.py --target ch32v317wcu6 --netx`](fetch.py) | 准备 CH32V317WCU6 的 `single-netx-v317` 预设依赖，与 CH32V307VCT6 共用原厂包及 NetX Duo |
+| [`python tools/fetch.py --target ch32v317wcu6 --usbx`](fetch.py) | 准备 [CDC ACM 和 WinUSB 两个预设](../cmake/single/README.md#usbx-设备)使用的 USBX 设备栈、设备类和 Generic 端口 |
 | [`python tools/mrs.py <构建目录>`](mrs.py) | 读取 CMake 配置和编译清单，核对目标、源码和 ABI，导出单核或双核 MRS3 工程 |
 
-用 `python tools/fetch.py --list-targets` 查看板型。省略料号时准备默认 H417 开发板，`--all` 准备所有板型的原厂包和 ThreadX。NetX Duo 仅在追加 `--netx` 时下载。导出时可加 `--target <料号>` 核对构建目录。
+用 `python tools/fetch.py --list-targets` 查看板型。省略料号时准备默认 H417 开发板，`--all` 准备所有板型的原厂包和 ThreadX。NetX Duo 和 USBX 分别按需追加 `--netx`、`--usbx` 下载。导出时可加 `--target <料号>` 核对构建目录。
 
 [target.py](target.py) 统一读取板型、SDK 和 ABI。[单核构建](single/README.md)由 CMake 调用 `single/prepare.py` 准备启动、链接和时基配置。[双核构建](../cmake/dual/README.md)自动合并 BIN。移植验收时，另用仓库外的测试工具复核 ELF、BIN 与编译配置。
 
@@ -58,7 +59,8 @@ python tools/mrs.py build/examples/dual-release
 
 导出混合态示例时，把构建目录换成 `build/examples/dual-user`。
 
-注意两点：
+使用已导出的工程时，请注意以下事项。
 
 - 修改整数模式、定时器编号、[TraceX 追踪选项](../docs/tracex.md)或切换 Debug / Release 预设后，先确认 CMake 配置成功，再运行 `mrs.py` 重新导出。
+- 旧工程可能自动扫描到新增的 USBX 示例和 V317 板级源文件。未定义 `WCH_USBX` 时，这两个文件不引入 USBX 头文件，也不产生代码。启用 USBX 时，请从对应的 [USBX 预设](../cmake/single/README.md#usbx-设备)重新导出工程。
 - 仓库的自动化验证针对 CMake 产物。`mrs.py` 已验证工程导出，MRS3 图形界面里的编译、烧录和单步调试列在[适配计划](../ROADMAP.md)中。

@@ -9,6 +9,7 @@
 /** @name 板级、时钟与诊断外设故障码 (0x10..0x1F) */
 #define WCH_FAULT_CLOCK 0x10
 #define WCH_FAULT_CONSOLE 0x11
+#define WCH_FAULT_USBHS_DMA 0x12 /**< 强制复位 USBHS 后仍未能关闭 DMA 或数据端点。 */
 
 /** @name 应用层 API 断言故障码 (0x20..0x3F)，具体状态码保存在 wch_fault_detail */
 #define WCH_FAULT_APP_API 0x20

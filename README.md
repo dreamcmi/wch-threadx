@@ -100,6 +100,10 @@ cmake --build --preset dual-release
 > [!WARNING]
 > 单核与双核默认均使用内核 **SysTick** 作为 RTOS 时基（释放全部硬件 TIM/TMR）。**使用 SysTick 时，内核启动后禁止调用原厂 SDK 的 SysTick 延时函数（`Delay_Init` / `Delay_Us` / `Delay_Ms`，CH569 含 `mDelayuS` / `mDelaymS`）**，否则会破坏 SysTick 配置导致系统节拍停振或异常；任务延时请使用 `tx_thread_sleep()`。如需释放 SysTick 给原厂延时或外设，可通过 `-DWCH_TIM=<编号>`（单核）或 `-DWCH_V3F_TIM` / `-DWCH_V5F_TIM`（双核）切回硬件定时器。
 
+### 用 USBX 测试 V317 高速 USB
+
+将 CH32V317WCU6 评估板的 **P4** 接到电脑。串口回显用 `single-usbx-v317`，高速批量传输用 `single-usbx-v317-winusb`。两种模式均已在 Windows 上验证枚举和双向传输。首次构建要为依赖下载命令加 `--usbx`，详见[接线、构建和回显](examples/single/README.md#usbx-高速虚拟串口)。
+
 ### 用 TraceX 查看调度和中断
 
 用 `single-trace`（CH32V307VCT6）或 `dual-trace`（CH32H417QEU6）预设运行队列示例，也可以在自己的配置中加 `-DWCH_TRACE=ON`。暂停目标核，把 `wch_trace_buffer` 导出为 `.trx`。详见[构建、抓取与时间戳说明](docs/tracex.md)。普通预设默认关闭追踪。
@@ -108,10 +112,10 @@ cmake --build --preset dual-release
 
 | 目录 | 说明 |
 | --- | --- |
-| [ports](ports/README.md) | ThreadX 青稞内核端口（`i/` 与 `e/`）和按控制器 IP 组织的 [NetX Duo 端口](ports/netxduo/README.md) |
+| [ports](ports/README.md) | ThreadX 青稞内核端口（`i/` 与 `e/`）和按控制器 IP 组织的 [NetX Duo](ports/netxduo/README.md)、[USBX](ports/usbx/README.md) 端口 |
 | [soc](soc/README.md) | 芯片级节拍驱动、中断向量绑定、芯片清单与双核 IPC/HSEM |
 | [boards](boards/README.md) | 板级启动、时钟核对、串口、有界 `_sbrk` 与故障现场 |
-| [configs](configs/README.md) | `tx_user.h` 内核裁剪与默认节拍定时器配置 |
+| [configs](configs/README.md) | ThreadX 内核裁剪、默认节拍定时器和 USBX 设备栈配置 |
 | [examples](examples/README.md) | 单核与双核最小可运行示例 |
 | [cmake](cmake/README.md)、[manifests](manifests/README.md) | 目标清单、版本与 SHA-256 锁定、构建脚本 |
 | [tools](tools/README.md) | 依赖拉取、单核构建准备、MRS3 工程导出 |
@@ -119,4 +123,4 @@ cmake --build --preset dual-release
 
 ## 开源协议
 
-仓库自研代码采用 [Apache-2.0](LICENSE) 协议，文件头标注 SPDX 信息。`third_party/` 中由脚本拉取的 Eclipse ThreadX、NetX Duo、沁恒原厂 EVT 与 MRS3 模板沿用各自原始许可协议。
+仓库自研代码采用 [Apache-2.0](LICENSE) 协议，文件头标注 SPDX 信息。`third_party/` 中由脚本拉取的 Eclipse ThreadX、NetX Duo、USBX、沁恒原厂 EVT 与 MRS3 模板沿用各自原始许可协议。

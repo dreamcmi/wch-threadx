@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 ## @file versions.cmake
-# @brief 锁定官方 EVT、ThreadX 和 NetX Duo 来源，供构建和依赖核对共用。
+# @brief 锁定官方 EVT、ThreadX、NetX Duo 和 USBX 来源，供构建和依赖核对共用。
 # @see https://www.wch.cn/downloads/CH32H417EVT_ZIP.html
 set(WCH_H417_LABEL "CH32H417EVT-1.81")
 set(WCH_H417_DATE "2026-11-17")
@@ -207,3 +207,10 @@ set(NX_SHA "934e1114df7034f56e4d7069b826448871fe0e6dacedec51ed3b1764d05169a9")
 set(NX_URL "https://codeload.github.com/eclipse-threadx/netxduo/zip/v6.5.2.202603b_rel")
 set(NX_INCLUDE "common/;ports/cortex_m3/gnu/inc/;LICENSE;README")
 set(NX_PORT_SHA "cda05d5ee8ebdfb045c4b06ddfed83036a0c72eb9772dec01f1c20918d14f41d")
+
+# @brief 可选的 USBX 设备栈。同期 USBX 正式标签没有 ThreadX 的 b 后缀。
+set(UX_TAG "v6.5.2.202603_rel")
+set(UX_REV "d947676a22b9e0aa569bab818e592b1b75a685d3")
+set(UX_SHA "baba576f524c86e74b9ae39d5bb43ff13b388d3adc1af74b8358ebeacc0f2c15")
+set(UX_URL "https://codeload.github.com/eclipse-threadx/usbx/zip/v6.5.2.202603_rel")
+set(UX_INCLUDE "common/core/;common/usbx_device_classes/;ports/generic/inc/;LICENSE;README")

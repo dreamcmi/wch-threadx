@@ -9,7 +9,7 @@ import re
 import shutil
 from pathlib import Path
 
-from fetch import MRS_ROOT, package_zip
+from fetch import ECLIPSE_PACKAGES, MRS_ROOT, package_zip
 from target import ROOT, VERSIONS, abi, add_target, cmake_enabled, require, sdk_lock, select
 
 PROJECT = "${project}/"
@@ -53,9 +53,19 @@ class Build:
         fields = dict(series=board.series, soc=board.soc, port=board.port, evt=board.lock["WCH_LABEL"],
                       threadx=board.lock["TX_TAG"], commit=board.lock["TX_REV"], images=images,
                       kernels=[n for n in images if n != "v5f_boot"])
-        self.netx = self.options["WCH_EXAMPLE"] == "netx"
-        if self.netx:
-            fields.update(netxduo=VERSIONS["NX_TAG"], netxduo_commit=VERSIONS["NX_REV"])
+        # 组件目标、版本字段和链接保留符号必须指向同一个上游发布。
+        key = {"netx": "NX", "usbx": "UX"}.get(self.options["WCH_EXAMPLE"])
+        self.component = ECLIPSE_PACKAGES.get(key)
+        mode = self.options.get("WCH_USBX_WINUSB", "OFF").upper()
+        self.winusb = cmake_enabled(mode)
+        require(self.winusb or mode in {"OFF", "FALSE", "NO", "N", "0"}, "WCH_USBX_WINUSB 必须为布尔值")
+        require(not self.winusb or self.component == "usbx", "WinUSB 仅用于 USBX 示例")
+        if self.component:
+            fields[self.component] = VERSIONS[key + "_TAG"]
+            fields[self.component + "_commit"] = VERSIONS[key + "_REV"]
+            self.version_symbol = "_" + key.lower() + "_version_id"
+        if self.component == "usbx":
+            fields["usbx_mode"] = "winusb" if self.winusb else "cdc_acm"
         for key, value in fields.items():
             require(info.get(key) == value, f"{key} 与目标清单不一致，请重新配置")
         require(info.get("compiler", "").startswith(f"{board.gcc}."), "GCC 版本不符")
@@ -93,8 +103,8 @@ class Build:
                 symbols.append("WCH_TRACE_TIMER")
 
         units = {self.board.port, "threadx", *images}
-        if self.netx:
-            units.add("netxduo")
+        if self.component:
+            units.add(self.component)
         units.update(name + "_evt" for name in images)
         if self.board.series == "dual":
             units.add(self.v5_kernel)
@@ -135,6 +145,9 @@ class Build:
             require(self.board.name in ("ch32v307vct6", "ch32v317wcu6"),
                     "NetX Duo 示例仅支持 CH32V307VCT6 和 CH32V317WCU6")
             role = choice
+        elif choice == "usbx":
+            require(self.board.name == "ch32v317wcu6", "USBX 示例仅支持 CH32V317WCU6")
+            role = choice
         else:
             require(choice in ("basic", "timer", "queue"), "未知示例")
             role = choice
@@ -154,8 +167,8 @@ def project_sources(build, name, *, kernel="threadx"):
     """@brief 逐个检查工程的编译选项及源文件，阻止混用 ABI、重复编译或遗漏端口入口。"""
     board = build.board
     units = {name, name + "_evt"}
-    if build.netx:
-        units.add("netxduo")
+    if build.component:
+        units.add(build.component)
     if kernel:
         units.update((kernel, board.port))
     require(units <= build.units.keys(), f"{name}: 缺少编译目标 {units - build.units.keys()}")
@@ -279,6 +292,8 @@ def export_single(build):
     sources, commands = project_sources(build, "single")
     require(len(commands) == sum(map(len, build.units.values())), "单核工程包含未识别的编译目标")
     symbols, paths = compile_options(commands, board)
+    winusb = [s for s in symbols if s.partition("=")[0] == "WCH_USBX_WINUSB"]
+    require(winusb == (["WCH_USBX_WINUSB"] if build.winusb else []), "WinUSB 宏与构建配置不符")
     series, part, flash, svd = chip(board)
     name = "ThreadX_" + board.name.upper()
     output = directory / "mrs3" / name
@@ -293,7 +308,7 @@ def export_single(build):
     copied = {p for p in sources if p.parent == device}
     require(device / "startup.S" in copied, "缺少启动汇编")
     generated = {p: p.name for p in (*copied, device / "Link.ld", device / "wch_device.h")}
-    if build.netx:
+    if build.component == "netxduo":
         required = {"WCH_NETX", "TX_NO_WFI", "NX_DRIVER_DEFERRED_PROCESSING", "NX_DISABLE_IPV6",
                     "NX_ENABLE_LOW_WATERMARK", "NX_ENABLE_DUAL_PACKET_POOL",
                     "NX_IP_PERIODIC_RATE=TX_TIMER_TICKS_PER_SECOND"}
@@ -315,6 +330,28 @@ def export_single(build):
                 {p for p in sources if p.name in driver_names} == drivers,
                 "NetX Duo 的 ETH 端口、芯片配置或 PHY 与板型不符，请重新配置")
         generated[device / "nx_port.h"] = "nx_port.h"
+    elif build.component == "usbx":
+        ux = ROOT / "third_party" / ("usbx-" + VERSIONS["UX_TAG"].removeprefix("v"))
+        core, classes = ux / "common/core", ux / "common/usbx_device_classes"
+        dcd = ROOT / "ports/usbx/usbhs"
+        headers = (core / "inc/ux_api.h", classes / "inc/ux_device_class_cdc_acm.h",
+                   ux / "ports/generic/inc/ux_port.h", ROOT / "configs/single/ux_user.h",
+                   dcd / "ux_dcd_wch.h")
+        require({"WCH_USBX", "UX_INCLUDE_USER_DEFINE_FILE"} <= set(symbols) and
+                all(p.parent in paths and p.is_file() for p in headers), "USBX 配置不完整，请重新配置")
+        drivers = {ROOT / "boards/single" / board.soc / "usbhs.c", dcd / "ux_dcd_wch.c",
+                   board.evt / "SRC/Peripheral/src/ch32v30x_rcc.c"}
+        required = {core / "src/ux_system_initialize.c", core / "src/ux_device_stack_initialize.c",
+                    core / "src/ux_device_stack_transfer_request.c"}
+        if build.winusb:
+            required.add(core / "src/ux_device_stack_microsoft_extension_register.c")
+        else:
+            required.update((classes / "src").glob("ux_device_class_cdc_acm_*.c"))
+            required.add(classes / "src/ux_device_class_cdc_acm_entry.c")
+        units = {Path(r["file"]) for r in build.units["usbx"]}
+        require(drivers <= sources and required <= units and
+                {p for p in sources if p.is_relative_to(classes)} == {p for p in required if p.is_relative_to(classes)},
+                "USBX 设备栈、设备类或 USBHS 驱动与配置不符，请重新配置")
     includes = list(dict.fromkeys(output / "Generated" if p in (directory, device) else p for p in paths))
     march, _ = build.abi
     base = march.split("_")[0]
@@ -325,8 +362,8 @@ def export_single(build):
     for kind in ("clinker", "cpplinker"):
         misc = config[kind]["miscellaneous"]
         flags = "-Wl,--wrap=_sbrk,--undefined=wch_firmware,--undefined=wch_tick_config"
-        if build.netx:
-            flags += ",--undefined=_nx_version_id"
+        if build.component:
+            flags += ",--undefined=" + build.version_symbol
         misc.update(use_wch_printf=False, other_linker_flags=flags)
         if board.sdk == "CH564":
             misc["other_objects"] = [PROJECT + relative(board.evt / "Flashlib/libISP564.a", output)]

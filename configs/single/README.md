@@ -6,6 +6,8 @@
 
 [tx_user.h](tx_user.h) 设置 1000 Hz 系统节拍，所有档位都保留 `TX_ENABLE_STACK_CHECKING`。`WCH_RAM_KB` 来自料号清单。
 
+[ux_user.h](ux_user.h) 只由 [USBX 构建入口](../../cmake/single/usbx.cmake) 启用。CDC ACM 使用设备端同步零拷贝接口，缓冲由应用提供。当前上限为一个类、两个接口和三个非控制端点，EP0 数据阶段最多 256 B。修改描述符或设备类时须同步核对这些上限、[控制器能力](../../ports/usbx/usbhs/README.md)和 USBX 内存池容量。
+
 | RAM 容量 | 中断栈 | 空闲栈 | `TX_MINIMUM_STACK` | 纯 M 态软件定时器回调 |
 | --- | ---: | ---: | ---: | --- |
 | 2 KiB | 384 B | 96 B | 384 B | 节拍 ISR |

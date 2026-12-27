@@ -1,8 +1,16 @@
 <!-- SPDX-License-Identifier: Apache-2.0
      @file README.md
-     @brief CH32V317WCU6 内置 10/100M 以太网板级接入。 -->
+     @brief CH32V317WCU6 以太网和高速 USB 板级接入。 -->
 
-# CH32V317WCU6 内置 10/100M PHY
+# CH32V317WCU6 评估板
+
+## USBHS 高速设备
+
+[usbhs.c](usbhs.c) 根据 CH32V307EVT-3.22 的 `USB/USBHS/DEVICE/SimulateCDC` 设置 USBHS 时钟和中断优先级。评估板的 8 MHz HSE 经二分频为片内 PHY 的独立 PLL 提供 4 MHz 参考时钟。示例使用 144 MHz 系统时钟。
+
+使用 **P4** 上的 PB6（DM）与 PB7（DP）。P6 连接另一个全速控制器，WCH-Link 的调试串口也独立于 USBHS。接线和操作见 [USBX 高速虚拟串口](../../../examples/single/README.md#usbx-高速虚拟串口)。
+
+## 内置 10/100M PHY
 
 使用带 8 MHz 外部晶振的开发板，从片内 PHY 对应的 RJ45 口直连电脑，网卡保持自动协商。原厂 CH32V317W 评估板原理图中该网口为 P2，无需外接 PHY 或另接 50 MHz 时钟。构建、烧录和回显见 [single-netx-v317](../../../examples/single/README.md#netx-duo-直连回显)。
 

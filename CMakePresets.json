@@ -47,6 +47,16 @@
       "cacheVariables": { "WCH_TARGET": "ch32v317wcu6" }
     },
     {
+      "name": "single-usbx-v317",
+      "inherits": "single-release",
+      "cacheVariables": { "WCH_TARGET": "ch32v317wcu6", "WCH_EXAMPLE": "usbx", "WCH_USBX_WINUSB": "OFF" }
+    },
+    {
+      "name": "single-usbx-v317-winusb",
+      "inherits": "single-usbx-v317",
+      "cacheVariables": { "WCH_USBX_WINUSB": "ON" }
+    },
+    {
       "name": "dual-debug",
       "inherits": "wch-base",
       "cacheVariables": { "WCH_TARGET": "ch32h417qeu6", "CMAKE_BUILD_TYPE": "Debug" }
@@ -77,6 +87,8 @@
     { "name": "single-trace", "configurePreset": "single-trace" },
     { "name": "single-netx", "configurePreset": "single-netx" },
     { "name": "single-netx-v317", "configurePreset": "single-netx-v317" },
+    { "name": "single-usbx-v317", "configurePreset": "single-usbx-v317" },
+    { "name": "single-usbx-v317-winusb", "configurePreset": "single-usbx-v317-winusb" },
     { "name": "dual-debug", "configurePreset": "dual-debug" },
     { "name": "dual-release", "configurePreset": "dual-release" },
     { "name": "dual-user", "configurePreset": "dual-user" },

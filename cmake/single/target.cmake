@@ -9,16 +9,24 @@ option(WCH_INTEGER_ONLY "单核默认使用纯整数 ABI，带单精度 FPU 的�
 set(WCH_TIM "auto" CACHE STRING
     "单核 ThreadX 时基：auto/systick 默认使用内核 SysTick（启用 SysTick 时禁止在内核启动后调用原厂 SDK 的 Delay_Init/Delay_Us/Delay_Ms 及 CH569 mDelayuS/mDelaymS），也可指定硬件 TIM/TMR 编号")
 set(WCH_EXAMPLE "auto" CACHE STRING
-    "单核示例程序：auto（默认，纯 M 用 basic，M/U 用 user_mode）、basic、timer、queue、user_mode、netx")
-set_property(CACHE WCH_EXAMPLE PROPERTY STRINGS auto basic timer queue user_mode netx)
-if(NOT WCH_EXAMPLE MATCHES "^(auto|basic|timer|queue|user_mode|netx)$")
-    message(FATAL_ERROR "Invalid WCH_EXAMPLE=${WCH_EXAMPLE}，单核仅支持 auto、basic、timer、queue、user_mode、netx")
+    "单核示例程序：auto（默认，纯 M 用 basic，M/U 用 user_mode）、basic、timer、queue、user_mode、netx、usbx")
+set(single_examples auto basic timer queue user_mode netx usbx)
+set_property(CACHE WCH_EXAMPLE PROPERTY STRINGS ${single_examples})
+if(NOT WCH_EXAMPLE IN_LIST single_examples)
+    message(FATAL_ERROR "Invalid WCH_EXAMPLE=${WCH_EXAMPLE}，单核仅支持 ${single_examples}")
 endif()
+set(component_args "")
 if(WCH_EXAMPLE STREQUAL "netx")
     if(NOT WCH_TARGET MATCHES "^(ch32v307vct6|ch32v317wcu6)$" OR WCH_USER_MODE)
         message(FATAL_ERROR "NetX Duo 示例仅支持 ch32v307vct6 和 ch32v317wcu6 纯 M 态")
     endif()
-    set(netx_prepare_args --netx)
+    set(component_args --netx)
+elseif(WCH_EXAMPLE STREQUAL "usbx")
+    if(NOT WCH_TARGET STREQUAL "ch32v317wcu6" OR WCH_USER_MODE)
+        message(FATAL_ERROR "USBX 示例仅支持 ch32v317wcu6 纯 M 态")
+    endif()
+    option(WCH_USBX_WINUSB "USBX 示例使用 WinUSB 自定义批量接口，默认使用 CDC ACM" OFF)
+    set(component_args --usbx)
 endif()
 set(WCH_LIBC_HEAP_SIZE "0" CACHE STRING "预留的 C 库堆字节数，向上按 16 字节对齐，默认不分配")
 if(NOT WCH_LIBC_HEAP_SIZE MATCHES "^(0|[1-9][0-9]*)$")
@@ -38,7 +46,7 @@ endif()
 single_user_prepare_args(user_prepare_args)
 execute_process(
     COMMAND "${Python3_EXECUTABLE}" -B "${single_tools}/prepare.py" "${WCH_TARGET}" "${generated}" "${WCH_TIM}" ${integer}
-            --heap "${WCH_LIBC_HEAP_SIZE}" ${user_prepare_args} ${netx_prepare_args}
+            --heap "${WCH_LIBC_HEAP_SIZE}" ${user_prepare_args} ${component_args}
     COMMAND_ERROR_IS_FATAL ANY)
 include("${generated}/device.cmake")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS

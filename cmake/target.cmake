@@ -31,6 +31,16 @@ if(NOT WCH_GCC_MAJOR MATCHES "^[1-9][0-9]*$")
 endif()
 list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES WCH_GCC_MAJOR)
 
+if(DEFINED WCH_USBX_WINUSB)
+    string(TOUPPER "${WCH_USBX_WINUSB}" winusb)
+    if(NOT winusb MATCHES "^(ON|OFF|TRUE|FALSE|YES|NO|Y|N|1|0)$")
+        message(FATAL_ERROR "WCH_USBX_WINUSB 必须为布尔值")
+    endif()
+    if(WCH_USBX_WINUSB AND NOT WCH_EXAMPLE STREQUAL "usbx")
+        message(FATAL_ERROR "WCH_USBX_WINUSB=ON 仅用于 WCH_EXAMPLE=usbx")
+    endif()
+endif()
+
 # @brief 登记全部镜像和其中带内核的镜像，供工程导出和仓库外的镜像验收使用。
 function(wch_write_build_info)
     if(NOT WCH_IMAGES OR NOT WCH_KERNEL_IMAGES)
@@ -43,9 +53,12 @@ function(wch_write_build_info)
     endforeach()
     list(JOIN WCH_IMAGES "\", \"" images)
     list(JOIN WCH_KERNEL_IMAGES "\", \"" kernels)
-    set(netx_info "")
+    set(component_info "")
     if(TARGET netxduo)
-        set(netx_info "\n  \"netxduo\": \"${NX_TAG}\",\n  \"netxduo_commit\": \"${NX_REV}\",")
+        set(component_info "\n  \"netxduo\": \"${NX_TAG}\",\n  \"netxduo_commit\": \"${NX_REV}\",")
+    elseif(TARGET usbx)
+        set(component_info "\n  \"usbx\": \"${UX_TAG}\",\n  \"usbx_commit\": \"${UX_REV}\",")
+        string(APPEND component_info "\n  \"usbx_mode\": \"${ux_mode}\",")
     endif()
     file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/wch-target.json" CONTENT [=[
 {
@@ -59,7 +72,7 @@ function(wch_write_build_info)
   "port": "@WCH_PORT@",
   "evt": "@WCH_LABEL@",
   "threadx": "@TX_TAG@",
-  "commit": "@TX_REV@",@netx_info@
+  "commit": "@TX_REV@",@component_info@
   "compiler": "@CMAKE_C_COMPILER_VERSION@",
   "images": ["@images@"],
   "kernels": ["@kernels@"]

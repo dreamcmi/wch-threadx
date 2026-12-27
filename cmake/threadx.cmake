@@ -34,6 +34,14 @@ if(WCH_TRACE)
     # TCP 快速定时器、2 个包池、IP 和 2 个套接字。
     if(WCH_EXAMPLE STREQUAL "netx")
         set(trace_needed 13)
+    elseif(WCH_EXAMPLE STREQUAL "usbx")
+        # WinUSB 有 4 个线程、4 个信号量、1 个事件组、1 个互斥锁和 1 个接口。
+        # CDC 再增加通知端点信号量、2 个互斥锁、1 个接口和 1 个类实例。
+        if(WCH_USBX_WINUSB)
+            set(trace_needed 11)
+        else()
+            set(trace_needed 16)
+        endif()
     elseif(WCH_USER_MODE OR WCH_EXAMPLE MATCHES "^(timer|queue)$")
         set(trace_needed 4)
     else()

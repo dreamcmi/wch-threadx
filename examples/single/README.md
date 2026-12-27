@@ -4,7 +4,7 @@
 
 # 单核示例（`examples/single/`）
 
-每个示例有独立入口。前四个内核示例的 `example_count` 每 100 ms 加 1。[NetX Duo 示例](#netx-duo-直连回显)按收到的业务数据计数。所有示例均可在没有串口和 LED 的情况下运行。
+每个示例有独立入口。前四个内核示例的 `example_count` 每 100 ms 加 1。[NetX Duo 示例](#netx-duo-直连回显)按 UDP 回显包数计数，[USBX 示例](#usbx-高速虚拟串口)按回显字节数计数。所有示例均可在没有调试串口和 LED 的情况下运行。
 
 | `-DWCH_EXAMPLE=` | 源文件 | 说明 | 适用型号 |
 | --- | --- | --- | --- |
@@ -13,6 +13,7 @@
 | `queue` | [queue.c](queue.c) | 发送线程每 100 ms 入队，高优先级接收线程取出更新计数 | RAM > 2 KiB 的单核型号 |
 | `user_mode`（M/U 默认） | [user_mode.c](user_mode.c) | U 态发送线程经 `wch_u_sleep` + `wch_u_queue_send` 上报，M 态线程接收 | 支持 U 态的单核型号（需 `-DWCH_USER_MODE=ON`） |
 | `netx` | [netx.c](netx.c) | 内置 PHY、IPv4 Ping、UDP 和 TCP 回显 | CH32V307VCT6、CH32V317WCU6，纯 M 态 |
+| `usbx` | [usbx.c](usbx.c) | USBHS 设备、CDC ACM 或 WinUSB 回显 | CH32V317WCU6，纯 M 态 |
 
 `WCH_EXAMPLE` 默认为 `auto`：纯 M 构建自动选 `basic.c`，开启 `-DWCH_USER_MODE=ON`（或使用 `single-user` 预设）时自动选 `user_mode.c`。各内核对 M/U 与 PMP 的硬件支持见 [M/U 与 PMP 速查](../../docs/user-mode.md)。
 
@@ -111,3 +112,67 @@ try {
 上面的命令适合检查连通性。测 V317 百兆吞吐时，先确认网卡协商为 100 Mbps 全双工。TCP 在同一连接上并行发送和读取连续数据，UDP 用带序号的 1472 字节报文，保持多包在途。逐包等回显会把往返延迟计入每次发送。单向有效吞吐按核对成功的回显字节数乘 8 再除以用时计算，收发字节只计一次。
 
 调试器中的 `example_count` 为成功提交的 UDP 回显包数，`tcp_echo_bytes` 为成功提交的 TCP 回显字节数。实际收发以电脑核对的数据为准。连续发送短段时请同时读取回显，包池紧张时 TCP 会通告零窗口，发送端可能暂停并重传。示例为直连保留 3 个 ARP 表项，接入多台设备时需重新核算容量。另见[驱动与包所有权](../../ports/netxduo/eth/README.md)和[构建及 TraceX 容量要求](../../cmake/single/README.md)。
+
+## USBX 高速虚拟串口
+
+[usbx.c](usbx.c) 可构建为 CDC ACM 虚拟串口或 WinUSB 批量回显。两种镜像都使用 CH32V317WCU6 的 USBHS 设备控制器。使用带数据线的 USB 连接，把[评估板的 P4](../../boards/single/ch32v317/README.md#usbhs-高速设备)直连电脑的高速 USB 口。WCH-Link 只用于烧录和调试。P6 对应独立的 USBFS 控制器。
+
+### 构建和烧录
+
+```powershell
+python tools/fetch.py --target ch32v317wcu6 --usbx
+$preset = 'single-usbx-v317'          # CDC ACM
+# $preset = 'single-usbx-v317-winusb' # WinUSB，使用时取消本行注释
+cmake --preset $preset
+cmake --build --preset $preset
+python tools/mrs.py "build/examples/$preset" --target ch32v317wcu6
+```
+
+最后一行仅在需要 MRS3 工程时执行。用[原厂工具](../../tools/README.md#用原厂工具烧录)将对应目录的 `single.bin` 写到用户 Flash 起始位置，复位运行。两种模式互斥，切换时关闭原来的电脑端程序并烧录另一份镜像。示例使用 EVT 演示标识 `1A86:FE0C`，用不同的设备版本和序列号配置区分模式。产品须使用获授权的 VID/PID 和唯一序列号。
+
+### CDC ACM
+
+Windows 会显示新的 USB 串行设备。找到对应的 COM 口，关闭终端本地回显，发送文本或任意二进制数据，板子按原顺序返回相同的字节。可在 Windows PowerShell 里直接核对一次。
+
+```powershell
+$devices = @(Get-PnpDevice -PresentOnly -Class Ports | Where-Object {
+    $_.InstanceId -like 'USB\VID_1A86&PID_FE0C\*' -and $_.Status -eq 'OK'
+})
+if ($devices.Count -ne 1 -or $devices[0].FriendlyName -notmatch '\((COM\d+)\)') {
+    throw '请确认只有一块 V317 运行 CDC 示例'
+}
+$uart = [System.IO.Ports.SerialPort]::new($Matches[1], 115200)
+$uart.ReadTimeout = 2000
+$uart.WriteTimeout = 2000
+$uart.DtrEnable = $true
+try {
+    $uart.Open()
+    $uart.WriteLine('V317 USBX')
+    if ($uart.ReadLine() -ne 'V317 USBX') { throw '回显内容不一致' }
+    'V317 USBX 回显通过'
+} finally {
+    $uart.Dispose()
+}
+```
+
+虚拟波特率不限制 USB 速率。一次写入可能由多次读取返回。CDC 在整包结尾追加零长度包，避免主机等待后续数据。连续发送大块数据时要同时读取，避免回显占满缓冲。
+
+### WinUSB 批量传输
+
+另一个预设在 Windows 上显示为 `V317 USBX Bulk`。USBX 自定义类按 [Microsoft OS 1.0 描述符说明](https://learn.microsoft.com/en-us/windows-hardware/drivers/usbcon/automatic-installation-of-winusb)提供 `WINUSB` 兼容 ID 和接口 GUID `{F7ADB823-FFAC-4625-A5EA-28D0368F363A}`。已验证 Windows 自动绑定系统 WinUSB 驱动。此配置没有 COM 口。
+
+电脑端用该接口 GUID 枚举设备，调用 `WinUsb_Initialize` 后在接口 0 操作下列管道。
+
+| 操作 | 管道 | 约定 |
+| --- | --- | --- |
+| `WinUsb_WritePipe` | 0x01 OUT | 发送原始数据，无协议头 |
+| `WinUsb_ReadPipe` | 0x82 IN | 收到与发出等长、同序的字节流，按实际返回长度累计 |
+
+主机应预先排入异步读取，再交叠写入。高速模式下可从每次 64 KiB、每个方向 8 笔在途请求开始。整包结尾不补零长度包，最后一笔读取长度不能超过剩余期望长度，短包返回后须继续读取未收齐的部分。
+
+### 调试与移植
+
+- 通过 USB 集线器连接信息检查实际速度。高速时批量端点最大包为 512 B，全速为 64 B。设备描述符中的 USB 版本号不能说明当前协商速率。
+- 三块 6 KiB 缓冲在接收和发送线程之间轮换。短包立即交付，读请求在两个节拍内未填满时交付已确认的数据。调试器中的 `example_count` 按已成功发送的字节数累加，实际结果以主机逐字节比对为准。
+- 开启 [TraceX](../../docs/tracex.md) 时每块缩至 3 KiB，发送线程栈从 1 KiB 增至 1.5 KiB。可指定 `-DWCH_TRACE=ON -DWCH_TRACE_BYTES=4096 -DWCH_TRACE_OBJECTS=32`。扩大线程栈或调整缓冲容量后要重新核对 SRAM 余量。
+- [USBHS 驱动](../../ports/usbx/usbhs/README.md)只在 USBX 示例中启用。应用有自定义描述符、设备类或并发要求时，先确认端点编号和 DMA 缓冲使用约定。

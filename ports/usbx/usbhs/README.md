@@ -1,0 +1,37 @@
+<!-- SPDX-License-Identifier: Apache-2.0
+     @file README.md
+     @brief WCH USBHS 设备控制器驱动的初始化、端点和 DMA 约定。 -->
+
+# USBHS 设备控制器
+
+[ux_dcd_wch.h](ux_dcd_wch.h) 声明控制器入口、板级时钟回调和中断回调。[ux_dcd_wch.c](ux_dcd_wch.c) 实现 USBX 设备控制器驱动（DCD）。初始化顺序和 DMA 选择参考 [CH32V307EVT-3.22](https://www.wch.cn/downloads/CH32V307EVT_ZIP.html) 的 `USB/USBHS/DEVICE/SimulateCDC`、`CH372Device_Double_Buffering` 以及《CH32FV2x_V3x 参考手册》第 22 章。
+
+## 启动和枚举
+
+1. 在线程中依次调用 `ux_system_initialize`、`ux_device_stack_initialize`，注册一个设备类，再调用一次 `wch_usbhs_start()`。设备栈、描述符、参数和 DMA 缓冲在运行期间必须保持有效。
+2. [板级回调](../../../boards/single/ch32v317/usbhs.c) 接通 PHY 时钟。控制器复位后先准备 EP0，再使能中断和上拉。复位等待使用 ThreadX 睡眠，系统节拍使用 SysTick 时禁止调用原厂 SysTick 延时函数。
+3. [统一中断入口](../../../soc/single/vectors.S) 调用 `wch_usbhs_isr()`。EP0 的 SETUP 和控制写数据先保存在独立缓冲中，优先级 3 的控制线程按实际协商速度选择框架并分派给 USBX。控制读可分多个 64 B 包，SET_ADDRESS 在状态阶段成功后才生效。
+4. 总线复位先停数据端点，再由控制线程调用 `ux_device_stack_disconnect()`，撤销类实例和在途传输。新 SETUP 和复位会使旧响应失效。挂起不等于拔线。若应用要主动断开再连接，需按 EVT 重新复位 SIE、恢复 PHY 和 EP0，再打开上拉。高速连接下只切换 `USBHS_UC_DEV_PU_EN` 可能无法重新枚举。
+
+控制线程补齐 USBX v6.5.2 的几项标准请求处理。重复选择当前配置会重建所有接口，重复选择当前备用设置只重置该接口的端点。受影响的在途请求会被取消，HALT 清除，数据切换位回到 DATA0。查询已配置接口的状态返回两个零字节，查询端点状态时校验完整地址和方向。类型 7 的描述符始终描述另一种速度。全速连接时，由控制线程在同步分派期间选用高速描述符，返回前恢复原框架。
+
+## 端点和缓冲区
+
+| 地址 | 用途 | 高速 / 全速最大包长 |
+| --- | --- | --- |
+| EP0 | 控制传输，单次数据阶段上限 256 B | 64 / 64 B |
+| 0x01 | 批量 OUT，电脑写入 | 512 / 64 B |
+| 0x82 | 批量 IN，电脑读取 | 512 / 64 B |
+| 0x83 | CDC ACM 通知端点，示例保留 | 16 / 16 B |
+
+控制器按 DATA0 和 DATA1 在同一端点的两组 DMA 地址寄存器之间切换。驱动为每个非零端点号分配一个方向，预装连续两包，启用硬件自动翻转。每包完成后用端点自身的 DATA 位判断事务是否成功，避免连续整包后紧跟短包时误读共享的 `TOG_OK`。EP0 仍由软件控制 DATA 位。
+
+`INT_BUSY` 在中断标志清除前暂停新事务。两组 DMA 都已预装整包时，`paired` 标记允许驱动在确认本包完整后立即清标志。控制器收发下一包时，驱动更新实际长度并回填空闲寄存器。OUT 短包会提前结束请求，IN 短尾包和零长度包要先改发送长度，这几种情况都不能提前放行。保持 ThreadX 默认的不嵌套中断约定。
+
+- 每个方向只有一个同步请求。调用者提供 DMA 可访问的 SRAM 地址，按 4 字节对齐。OUT 容量为最大包长的非零整数倍。IN 可以有短尾包。请求完成或取消前不能复用缓冲。
+- [CDC ACM](https://github.com/eclipse-threadx/rtos-docs/blob/main/rtos-docs/usbx/usbx-device-stack-5.md) 使用 `UX_DEVICE_ENDPOINT_BUFFER_OWNER=1` 和 `UX_DEVICE_CLASS_CDC_ACM_ZERO_COPY`。WinUSB 配置由自定义类直接提交 USBX 传输请求。两种模式的批量数据直接由 DMA 收发，控制传输仍通过 EP0 暂存。
+- 超时、暂停或重置端点时先拒绝新事务，检查 SIE 和尚未处理的完成标志。已获 ACK 的数据计入实际长度。清除 HALT 后从 DATA0 重排两组地址。取消时由 USBX 通知等待线程。
+- 如果写入 NAK 前后任一次等待 SIE 空闲超限，驱动会停止整个控制器的 DMA、禁用端点并读回确认，再归还缓冲。控制线程撤销旧连接，等待 600 ms 后重新枚举。应用应按断线处理，主机需重新打开设备。若无法确认 DMA 已停，驱动以 `WCH_FAULT_USBHS_DMA` 停机保护缓冲。
+- [示例](../../../examples/single/usbx.c)中收发线程的抢占阈值均为 3，防止在查找端点和提交请求之间被控制线程拆除接口。中断保持可用，阻塞时允许控制线程运行。修改线程优先级时需一起核对阈值。
+
+未实现等时传输、远程唤醒、同号双向数据端点或 USB Host。若更换设备类，请先核对描述符、[USBX 对象上限](../../../configs/single/ux_user.h)、内存池和端点编号。
