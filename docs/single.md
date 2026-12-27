@@ -17,7 +17,7 @@
 | CH32V103 | 4 | V3A | [CH32V103EVT-2.9](https://www.wch.cn/downloads/CH32V103EVT_ZIP.html) | HSI 8 | SysTick（HCLK/8） | 2、3、4 |
 | CH32V203CCT6、CH32V205 | 4 | V3B | [CH32V205EVT-1.52](https://www.wch.cn/downloads/CH32V205EVT_ZIP.html) | HSI 8 | SysTick | 2、3、4 |
 | CH32V203（除 CCT6）、CH32V208 | 16 | V4B、V4C | [CH32V20xEVT-2.52](https://www.wch.cn/downloads/CH32V20xEVT_ZIP.html) | HSI 8 | SysTick | 2、3、4 |
-| CH32V303、CH32V305、CH32V307、CH32V317 | 15 | V4F | [CH32V307EVT-3.22](https://www.wch.cn/downloads/CH32V307EVT_ZIP.html) | HSI 8，仅 [V307 和 V317 的 NetX Duo 示例](../examples/single/README.md#netx-duo-直连回显) 使用 HSE 经 PLL 到 96 | SysTick | 2、3、4、5、6、7 |
+| CH32V303、CH32V305、CH32V307、CH32V317 | 15 | V4F | [CH32V307EVT-3.22](https://www.wch.cn/downloads/CH32V307EVT_ZIP.html) | 默认 HSI 8，[V307 和 V317 的 NetX Duo](../examples/single/README.md#netx-duo-直连回显) 用 HSE 倍频至 96，[CH32V317WCU6 的 USBX](../examples/single/README.md#usbx-高速虚拟串口) 用 HSE 倍频至 144 | SysTick | 2、3、4、5、6、7 |
 | CH32V407、CH32V467 | 7 | V3V | [CH32V407EVT-1.52](https://www.wch.cn/downloads/CH32V407EVT_ZIP.html) | HSI 20 | SysTick | 2、3、4、5、6、7 |
 | CH32X033、CH32X035 | 8 | V4C | [CH32X035EVT-2.32](https://www.wch.cn/downloads/CH32X035EVT_ZIP.html) | HSI 48 | SysTick | 2、3 |
 | CH32X305、CH32X315 | 4 | V3F | [CH32X315EVT-1.22](https://www.wch.cn/downloads/CH32X315EVT_ZIP.html) | 复位 HSI 20 | SysTick | 2、3、4 |
@@ -115,6 +115,8 @@ cmake --build build/examples/v307-tim7
 有些库函数会间接申请内存。例如随 WCH GCC 12.2.0 使用的 newlib nano，第一次调用 `rand()` 会申请 24 字节保存状态。零堆时申请失败，这版库接着就会向空地址写数据。用到这类函数要提前留出 C 库堆，并把分配器的管理开销一起算进去。
 
 ## 下载和 IDE 的限制
+
+CH32V317WCU6 的 [USBX 单口预设](../cmake/single/README.md#usbx-设备)可导出 MRS3 工程。双口预设需要分开编译并隔离两套 USBX 设备栈，当前请用 CMake 构建。
 
 CH581M、CH584 和 CH592 都可能返回 `0x92`，不能只凭系列号选择目标。先核对芯片丝印、容量和程序区布局，再将对应构建目录的 `single.bin` 写到程序区偏移 `0`，回读比对一致后再复位运行。操作见[原厂工具烧录](../tools/README.md#用原厂工具烧录)。
 

@@ -19,4 +19,11 @@ void wch_usbhs_clock_init(void);
 /** @brief 经 ThreadX 统一中断入口调用，只处理硬件事务和通知线程。 */
 void wch_usbhs_isr(void);
 
+#ifdef WCH_USBHS_FAST_IRQ
+/** @brief 关中断下尝试续传双缓冲整包，禁止使用任何内核服务。
+ *  @return 非零表示已处理，零表示保留现场交给 wch_usbhs_isr()。
+ */
+UINT wch_usbhs_try_advance(void);
+#endif
+
 #endif

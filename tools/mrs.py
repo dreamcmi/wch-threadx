@@ -60,11 +60,17 @@ class Build:
         self.winusb = cmake_enabled(mode)
         require(self.winusb or mode in {"OFF", "FALSE", "NO", "N", "0"}, "WCH_USBX_WINUSB 必须为布尔值")
         require(not self.winusb or self.component == "usbx", "WinUSB 仅用于 USBX 示例")
+        # 旧版单口 HS 构建没有控制器字段。双口镜像还要重命名第二套静态库，普通 MRS 工程无法复现。
+        self.usbx_port = self.options.get("WCH_USBX_PORT", "HS")
+        require(self.usbx_port != "BOTH", "双口 USBX 需要 CMake 隔离两套设备栈，暂不支持 MRS3 导出")
+        require(self.usbx_port == "HS" or (self.usbx_port == "FS" and self.component == "usbx"),
+                "WCH_USBX_PORT 与示例配置不符")
         if self.component:
             fields[self.component] = VERSIONS[key + "_TAG"]
             fields[self.component + "_commit"] = VERSIONS[key + "_REV"]
             self.version_symbol = "_" + key.lower() + "_version_id"
         if self.component == "usbx":
+            require(info.get("usbx_port", "HS") == self.usbx_port, "USBX 控制器与缓存不符，请重新配置")
             fields["usbx_mode"] = "winusb" if self.winusb else "cdc_acm"
         for key, value in fields.items():
             require(info.get(key) == value, f"{key} 与目标清单不一致，请重新配置")
@@ -292,8 +298,17 @@ def export_single(build):
     sources, commands = project_sources(build, "single")
     require(len(commands) == sum(map(len, build.units.values())), "单核工程包含未识别的编译目标")
     symbols, paths = compile_options(commands, board)
-    winusb = [s for s in symbols if s.partition("=")[0] == "WCH_USBX_WINUSB"]
-    require(winusb == (["WCH_USBX_WINUSB"] if build.winusb else []), "WinUSB 宏与构建配置不符")
+    expected_usb = {"WCH_USBX_WINUSB"} if build.winusb else set()
+    if build.usbx_port == "FS":
+        expected_usb.add("WCH_USBX_FS")
+    elif (build.component == "usbx" and build.integer and
+          cmake_enabled(build.options.get("WCH_USBHS_FAST_IRQ", "OFF")) and
+          cmake_enabled(build.options["WCH_FAST_SWITCH"]) and
+          not cmake_enabled(build.options.get("WCH_TRACE", "OFF"))):
+        expected_usb.add("WCH_USBHS_FAST_IRQ")
+    selectors = {"WCH_USBX_WINUSB", "WCH_USBX_FS", "WCH_USBX_DUAL", "WCH_USBHS_FAST_IRQ"}
+    require(sorted(s for s in symbols if s.partition("=")[0] in selectors) == sorted(expected_usb),
+            "USBX 控制器、设备类或中断入口与构建配置不符")
     series, part, flash, svd = chip(board)
     name = "ThreadX_" + board.name.upper()
     output = directory / "mrs3" / name
@@ -333,14 +348,18 @@ def export_single(build):
     elif build.component == "usbx":
         ux = ROOT / "third_party" / ("usbx-" + VERSIONS["UX_TAG"].removeprefix("v"))
         core, classes = ux / "common/core", ux / "common/usbx_device_classes"
-        dcd = ROOT / "ports/usbx/usbhs"
+        controller = "usb" + build.usbx_port.lower()
+        dcd = ROOT / "ports/usbx" / controller
+        driver = "ux_dcd_wch_usbfs" if build.usbx_port == "FS" else "ux_dcd_wch"
+        board_dir = ROOT / "boards/single" / board.soc
         headers = (core / "inc/ux_api.h", classes / "inc/ux_device_class_cdc_acm.h",
                    ux / "ports/generic/inc/ux_port.h", ROOT / "configs/single/ux_user.h",
-                   dcd / "ux_dcd_wch.h")
+                   dcd / (driver + ".h"))
         require({"WCH_USBX", "UX_INCLUDE_USER_DEFINE_FILE"} <= set(symbols) and
+                (board_dir / "usb_phy.h").is_file() and
                 all(p.parent in paths and p.is_file() for p in headers), "USBX 配置不完整，请重新配置")
-        drivers = {ROOT / "boards/single" / board.soc / "usbhs.c", dcd / "ux_dcd_wch.c",
-                   board.evt / "SRC/Peripheral/src/ch32v30x_rcc.c"}
+        drivers = {board_dir / (controller + ".c"), dcd / (driver + ".c")}
+        actual = {p for p in sources if p.name in {"usbfs.c", "usbhs.c"} or p.is_relative_to(dcd.parent)}
         required = {core / "src/ux_system_initialize.c", core / "src/ux_device_stack_initialize.c",
                     core / "src/ux_device_stack_transfer_request.c"}
         if build.winusb:
@@ -349,9 +368,10 @@ def export_single(build):
             required.update((classes / "src").glob("ux_device_class_cdc_acm_*.c"))
             required.add(classes / "src/ux_device_class_cdc_acm_entry.c")
         units = {Path(r["file"]) for r in build.units["usbx"]}
-        require(drivers <= sources and required <= units and
+        require(actual == drivers and board.evt / "SRC/Peripheral/src/ch32v30x_rcc.c" in sources and
+                required <= units and
                 {p for p in sources if p.is_relative_to(classes)} == {p for p in required if p.is_relative_to(classes)},
-                "USBX 设备栈、设备类或 USBHS 驱动与配置不符，请重新配置")
+                "USBX 设备栈、设备类或控制器驱动与配置不符，请重新配置")
     includes = list(dict.fromkeys(output / "Generated" if p in (directory, device) else p for p in paths))
     march, _ = build.abi
     base = march.split("_")[0]

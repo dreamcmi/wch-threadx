@@ -102,7 +102,9 @@ cmake --build --preset dual-release
 
 ### 用 USBX 测试 V317 高速 USB
 
-将 CH32V317WCU6 评估板的 **P4** 接到电脑。串口回显用 `single-usbx-v317`，高速批量传输用 `single-usbx-v317-winusb`。两种模式均已在 Windows 上验证枚举和双向传输。首次构建要为依赖下载命令加 `--usbx`，详见[接线、构建和回显](examples/single/README.md#usbx-高速虚拟串口)。
+CH32V317WCU6 评估板的 **P4 高速口**和 **P6 全速口**均已在 Windows 上分别验证 CDC ACM 虚拟串口和 WinUSB 批量回显。P4 默认用 `single-usbx-v317`，P6 默认用 `single-usbx-v317-fs`，预设名加 `-winusb` 即可切换为 WinUSB。首次构建先运行 `python tools/fetch.py --target ch32v317wcu6 --usbx`。
+
+`single-usbx-v317-dual` 可同时运行 P4 WinUSB 和 P6 CDC ACM。**两口 VBUS 共网，接两根线前先确认供电隔离。** 详见[评估板接线](boards/single/ch32v317/README.md#双口供电)和[构建与回显](examples/single/README.md#usbx-高速虚拟串口)。
 
 ### 用 TraceX 查看调度和中断
 

@@ -115,20 +115,28 @@ try {
 
 ## USBX 高速虚拟串口
 
-[usbx.c](usbx.c) 可构建为 CDC ACM 虚拟串口或 WinUSB 批量回显。两种镜像都使用 CH32V317WCU6 的 USBHS 设备控制器。使用带数据线的 USB 连接，把[评估板的 P4](../../boards/single/ch32v317/README.md#usbhs-高速设备)直连电脑的高速 USB 口。WCH-Link 只用于烧录和调试。P6 对应独立的 USBFS 控制器。
+[usbx.c](usbx.c) 在 CH32V317WCU6 的 P4（USBHS）和 P6（USBFS）提供独立的字节流回显。P4 使用支持高速的数据线，P6 使用全速数据线。连接双口前请先核对[评估板供电和 VBUS 隔离](../../boards/single/ch32v317/README.md#usbfs-全速设备)。WCH-Link 的调试串口与示例无关。
+
+| 预设 | P4 | P6 |
+| --- | --- | --- |
+| `single-usbx-v317` | CDC ACM | 关闭 |
+| `single-usbx-v317-winusb` | WinUSB | 关闭 |
+| `single-usbx-v317-fs` | 关闭 | CDC ACM |
+| `single-usbx-v317-fs-winusb` | 关闭 | WinUSB |
+| `single-usbx-v317-dual` | WinUSB | CDC ACM |
 
 ### 构建和烧录
 
 ```powershell
 python tools/fetch.py --target ch32v317wcu6 --usbx
-$preset = 'single-usbx-v317'          # CDC ACM
-# $preset = 'single-usbx-v317-winusb' # WinUSB，使用时取消本行注释
+$preset = 'single-usbx-v317-dual' # 单口改用表中对应预设
 cmake --preset $preset
 cmake --build --preset $preset
-python tools/mrs.py "build/examples/$preset" --target ch32v317wcu6
 ```
 
-最后一行仅在需要 MRS3 工程时执行。用[原厂工具](../../tools/README.md#用原厂工具烧录)将对应目录的 `single.bin` 写到用户 Flash 起始位置，复位运行。两种模式互斥，切换时关闭原来的电脑端程序并烧录另一份镜像。示例使用 EVT 演示标识 `1A86:FE0C`，用不同的设备版本和序列号配置区分模式。产品须使用获授权的 VID/PID 和唯一序列号。
+用[原厂工具](../../tools/README.md#用原厂工具烧录)将 `build/examples/$preset/single.bin` 写到用户 Flash 起始位置，复位运行。双口只烧录一个镜像。CMake 构建时[隔离两套 USBX](../../cmake/single/README.md#usbx-设备)，仅单口支持用 `python tools/mrs.py "build/examples/$preset" --target ch32v317wcu6` 导出 MRS3 工程。
+
+双口应同时看到 P4 的 `V317 USBX Bulk`（序列号 `V317UX0101`）和 P6 的 USB 串行设备（序列号 `V317FS0102`）。两口可各自打开，同一端口发出的内容由原端口返回。切换预设前关闭电脑端程序。示例使用 EVT 演示标识 `1A86:FE0C`，单口 P4 CDC 保留原来的无序列号配置，P6 WinUSB 使用 `V317FS0103`。产品须使用获授权的 VID/PID 和唯一序列号。
 
 ### CDC ACM
 
@@ -159,7 +167,7 @@ try {
 
 ### WinUSB 批量传输
 
-另一个预设在 Windows 上显示为 `V317 USBX Bulk`。USBX 自定义类按 [Microsoft OS 1.0 描述符说明](https://learn.microsoft.com/en-us/windows-hardware/drivers/usbcon/automatic-installation-of-winusb)提供 `WINUSB` 兼容 ID 和接口 GUID `{F7ADB823-FFAC-4625-A5EA-28D0368F363A}`。已验证 Windows 自动绑定系统 WinUSB 驱动。此配置没有 COM 口。
+P4 在 Windows 上显示为 `V317 USBX Bulk`，P6 单口 WinUSB 显示为 `V317 USBX FS Bulk`。USBX 自定义类按 [Microsoft OS 1.0 描述符说明](https://learn.microsoft.com/en-us/windows-hardware/drivers/usbcon/automatic-installation-of-winusb)提供 `WINUSB` 兼容 ID 和接口 GUID `{F7ADB823-FFAC-4625-A5EA-28D0368F363A}`。Windows 自动绑定系统 WinUSB 驱动。WinUSB 接口不分配 COM 口。
 
 电脑端用该接口 GUID 枚举设备，调用 `WinUsb_Initialize` 后在接口 0 操作下列管道。
 
@@ -173,6 +181,8 @@ try {
 ### 调试与移植
 
 - 通过 USB 集线器连接信息检查实际速度。高速时批量端点最大包为 512 B，全速为 64 B。设备描述符中的 USB 版本号不能说明当前协商速率。
-- 三块 6 KiB 缓冲在接收和发送线程之间轮换。短包立即交付，读请求在两个节拍内未填满时交付已确认的数据。调试器中的 `example_count` 按已成功发送的字节数累加，实际结果以主机逐字节比对为准。
-- 开启 [TraceX](../../docs/tracex.md) 时每块缩至 3 KiB，发送线程栈从 1 KiB 增至 1.5 KiB。可指定 `-DWCH_TRACE=ON -DWCH_TRACE_BYTES=4096 -DWCH_TRACE_OBJECTS=32`。扩大线程栈或调整缓冲容量后要重新核对 SRAM 余量。
-- [USBHS 驱动](../../ports/usbx/usbhs/README.md)只在 USBX 示例中启用。应用有自定义描述符、设备类或并发要求时，先确认端点编号和 DMA 缓冲使用约定。
+- 单口 P4 默认轮换三块 6 KiB 缓冲，单口 P6 为三块 1 KiB。双口 P4 使用两块 6 KiB，P6 使用两块 768 B。收发线程交接同一块 DMA 缓冲，短包立即交付，读请求在两个节拍内未填满时交付已确认的数据。
+- 双口关闭编译优化时（如默认 Debug），P4 每块缩至 4608 B，两口的控制、收发线程栈均增至 1536 B。
+- `example_count` 累加成功回显的字节数。双口下它只计 P4，P6 单独使用 `usbfs_example_count`。实际数据以主机逐字节比对为准。
+- 单口可用 `-DWCH_TRACE=ON -DWCH_TRACE_BYTES=4096 -DWCH_TRACE_OBJECTS=32` 开启 [TraceX](../../docs/tracex.md)。P4 此时每块缩至 3 KiB，发送线程栈增至 1.5 KiB。双口暂不支持 TraceX，扩大线程栈或调整缓冲容量前要核对 SRAM 余量。
+- 更换描述符或设备类时，按 [USBHS](../../ports/usbx/usbhs/README.md) 和 [USBFS](../../ports/usbx/usbfs/README.md) 的端点编号、DMA 对齐和缓冲区寿命要求调整配置。

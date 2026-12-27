@@ -34,11 +34,14 @@ CH564、CH581M 的启动文件目前来自 MRS3 自带的原厂模板。继续�
 
 [NetX Duo 直连回显](examples/single/README.md#netx-duo-直连回显)已在 CH32V307VCT6 片内 10M PHY 和 CH32V317WCU6 片内 10/100M PHY 上验证 IPv4、ARP、ICMP、UDP 和 TCP。V317 实测百兆全双工。两者共用 [ETH MAC 端口](ports/netxduo/eth/README.md)，DMA 直接收发连续包，只有发送多段包链时才合并载荷。
 
-[USBX 设备示例](examples/single/README.md#usbx-高速虚拟串口)已在 CH32V317WCU6 的 USBHS 口验证 Windows 高速枚举、CDC ACM 和 WinUSB 的回显及单向收发。[USBHS 端口](ports/usbx/usbhs/README.md)通过双缓冲 DMA 直接收发应用数据。两种模式都用诊断镜像验证了全速下的 64 B 端点，并在空闲和传输中复位 USBHS 协议引擎，确认设备能重新枚举并恢复收发。
+[USBX 设备示例](examples/single/README.md#usbx-高速虚拟串口)已在 CH32V317WCU6 上完成以下实板验证。
+
+- 单口分别使用 [P4 高速控制器](ports/usbx/usbhs/README.md)和 [P6 全速控制器](ports/usbx/usbfs/README.md)，两口均通过 Windows 枚举、CDC ACM 和 WinUSB 回显。P4 还验证了单向收发、强制全速下的 64 B 端点，以及空闲和传输中复位协议引擎后的重新枚举与收发。
+- 双口使用 P4 WinUSB 和 P6 CDC ACM，已同时枚举并完成并发随机回显。诊断镜像对每个端口各模拟 3 次协议引擎持续忙，触发单口复位和重新枚举，另一口始终保持原句柄并继续回显。当前[双口预设](cmake/single/README.md#usbx-设备)暂不支持 MRS3 导出和 TraceX。
 
 后续各组件配独立示例和回归用例。
 
 1. FileX + LevelX：先在 RAM 盘上跑通 FileX，再挂 LevelX 对接片上或外部 Flash，重点测擦写均衡和异常掉电恢复。
 2. NetX Duo 继续验证 V307 的连续短段收发，补充回环、网线插拔与长时间收发测试，按板型扩展其他 PHY。
-3. USBX 继续验证经全速集线器自动降速、挂起恢复和物理插拔，后续接入 MSC、HID 和 Host 模式。
+3. USBX 继续验证 P4 经全速集线器自动降速、两口的挂起恢复和物理插拔，后续接入 MSC、HID 和 Host 模式。
 4. GUIX 及无线协议栈共存：按具体板子的屏幕、RAM 和射频条件分别验证，不在小 RAM 芯片上强行集成图形库。

@@ -1,14 +1,22 @@
 <!-- SPDX-License-Identifier: Apache-2.0
      @file README.md
-     @brief CH32V317WCU6 以太网和高速 USB 板级接入。 -->
+     @brief CH32V317WCU6 以太网、USBHS 和 USBFS 板级接入。 -->
 
 # CH32V317WCU6 评估板
 
 ## USBHS 高速设备
 
-[usbhs.c](usbhs.c) 根据 CH32V307EVT-3.22 的 `USB/USBHS/DEVICE/SimulateCDC` 设置 USBHS 时钟和中断优先级。评估板的 8 MHz HSE 经二分频为片内 PHY 的独立 PLL 提供 4 MHz 参考时钟。示例使用 144 MHz 系统时钟。
+**P4** 连接 PB6（DM）和 PB7（DP）。[usbhs.c](usbhs.c) 根据 CH32V307EVT-3.22 的 `USB/USBHS/DEVICE/SimulateCDC` 初始化高速控制器时钟并设置中断优先级。WCH-Link 的调试串口独立于这两个 USB 口。
 
-使用 **P4** 上的 PB6（DM）与 PB7（DP）。P6 连接另一个全速控制器，WCH-Link 的调试串口也独立于 USBHS。接线和操作见 [USBX 高速虚拟串口](../../../examples/single/README.md#usbx-高速虚拟串口)。
+## USBFS 全速设备
+
+**P6** 连接 PA11（DM）和 PA12（DP）。[usbfs.c](usbfs.c) 为独立的全速控制器开启 AHB 时钟并设置中断优先级。两口共用 [usb_phy.h](usb_phy.h) 中的时钟配置。8 MHz HSE 经二分频为高速 PHY 的 PLL 提供 4 MHz 参考时钟，USBFS 从该 PLL 取得 48 MHz。USBX 示例的系统时钟为 144 MHz，双口运行时只初始化一次共享 PLL。
+
+调试时，建议在同一个 WCH OpenOCD 会话内复位、运行和暂停。实测在程序运行中重新连接 WCH-LinkE 调试会话后，HSE 和 USB PHY PLL 的使能位可能已清零。此时只执行 `resume` 会让两个设备都无法通信，即使 Windows 仍显示原设备。关闭主机端句柄，复位运行固件使板级时钟重新初始化，等待两口重新枚举后再打开。
+
+## 双口供电
+
+[CH32V307EVT-3.22](https://www.wch.cn/downloads/CH32V307EVT_ZIP.html) 中的 `CH32V30xSCH.pdf` 第 13 页显示，**P4 和 P6 的 VBUS 直接连在同一条 5 V 电源网上**。开关 S3 控制板上稳压器的供电，无法隔离两口 VBUS。接两根 USB 线前先核对实物与供电方案，确保两路上游电源已隔离，避免反向供电。接线和操作见 [USBX 回显示例](../../../examples/single/README.md#usbx-高速虚拟串口)。
 
 ## 内置 10/100M PHY
 

@@ -6,7 +6,7 @@
 
 每个示例可以独立构建和运行。通过 `-DWCH_EXAMPLE=<名称>` 切换示例，默认值为 `auto`。
 
-- [single/](single/README.md) 包括 `basic`（单线程休眠）、`timer`（定时器 + 信号量）、`queue`（双线程消息队列）、`user_mode`（M/U 混合态）、[`netx`（V307 和 V317 直连回显）](single/README.md#netx-duo-直连回显)和 [`usbx`（V317 高速虚拟串口）](single/README.md#usbx-高速虚拟串口)。
+- [single/](single/README.md) 包括 `basic`（单线程休眠）、`timer`（定时器 + 信号量）、`queue`（双线程消息队列）、`user_mode`（M/U 混合态）、[`netx`（V307 和 V317 直连回显）](single/README.md#netx-duo-直连回显)和 [`usbx`（CH32V317WCU6 单口或双口 CDC ACM 与 WinUSB 回显）](single/README.md#usbx-高速虚拟串口)。
 - [dual/](dual/README.md)：双核示例，拆分为 `basic`（单线程）、`timer`（定时器 + 信号量）、`queue`（双线程消息队列）、`amp`（双核 AMP 握手）以及 `user_mode`（M/U 混合态）。混合态的 AMP 镜像自动选用 `user_amp.c`。
 
 ## 共用的错误检查

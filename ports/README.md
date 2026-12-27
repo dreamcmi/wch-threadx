@@ -6,6 +6,6 @@
 
 - [ThreadX](threadx/README.md) 按处理器和 ABI 组织。青稞端口的公共调度在 [qingke/](threadx/qingke/README.md)，寄存器现场分别在 [i/](threadx/qingke/i/README.md) 和 [e/](threadx/qingke/e/README.md)。
 - [NetX Duo](netxduo/README.md) 按网络控制器 IP 组织。[ETH](netxduo/eth/README.md) 处理 MAC、链式 DMA 和 NetX 包的交接。
-- [USBX](usbx/README.md) 按 USB 控制器 IP 组织。[USBHS](usbx/usbhs/README.md) 负责设备端枚举、端点和 DMA。
+- [USBX](usbx/README.md) 按 USB 控制器 IP 组织。[USBHS](usbx/usbhs/README.md) 和 [USBFS](usbx/usbfs/README.md) 分别管理高速口和全速口的设备端枚举、端点和 DMA。
 
 芯片的定时器驱动、中断向量表和双核通信在 [soc/](../soc/README.md)。开发板时钟、串口和启动顺序在 [boards/](../boards/README.md)。

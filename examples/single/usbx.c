@@ -1,12 +1,16 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
  * @file usbx.c
- * @brief CH32V317 USBHS 设备回显，支持 USBX CDC ACM 和 WinUSB 两种独立配置。
+ * @brief CH32V317 USBX 设备回显。单口可选设备类，双口分别编译同一应用并隔离栈状态。
  */
 /* 旧 MRS3 工程链接整个示例目录，未启用 USBX 时不能引入其头文件和应用入口。 */
 #ifdef WCH_USBX
 #include "../example.h"
+#ifdef WCH_USBX_FS
+#include "ux_dcd_wch_usbfs.h"
+#else
 #include "ux_dcd_wch.h"
+#endif
 #include "ux_device_stack.h"
 #include "ux_system.h"
 
@@ -16,36 +20,68 @@
 /* 读到短包立即回送。未填满块的整包在读请求超时后交付，超时从提交时算起。 */
 #define READ_TIMEOUT 2u
 
+#ifdef WCH_USBX_FS
+static _Alignas(16) UCHAR memory[2304];
+#elif defined(WCH_USBX_DUAL)
+static _Alignas(16) UCHAR memory[2048];
+#else
 static _Alignas(16) UCHAR memory[3072];
+#endif
 static UCHAR languages[] = {9, 4};
 static volatile ULONG generation;
 static volatile UINT active;
+#if defined(WCH_USBX_DUAL) && defined(WCH_USBX_FS)
+volatile ULONG usbfs_example_count;
+#else
 volatile ULONG example_count;
+#endif
 
-#ifdef WCH_USBX_WINUSB
+/* 全速控制器只提供一套配置，不发布设备限定符或另一速度配置。 */
+#ifdef WCH_USBX_FS
+#define QUALIFIER(cls, sub)
+#define BULK_ID 3, 1
+#define CDC_ID 2, 1
+#define CDC_SERIAL 3
+#else
+#define QUALIFIER(cls, sub) 10, 6, 0, 2, cls, sub, 0, 64, 1, 0,
+#define BULK_ID 1, 1
+#define CDC_ID 0, 1
+#define CDC_SERIAL 0
+#endif
+
+#ifdef WCH_USBX_BULK
 /* 仅供 EVT 开发板试验。用独立设备版本和序列号区分 CDC，产品须换用授权标识。 */
 /* clang-format off */
 #define BULK_FRAMEWORK(lo, hi)                                                                    \
     {                                                                                             \
-        18, 1, 0, 2, 0, 0, 0, 64, 0x86, 0x1a, 0x0c, 0xfe, 1, 1, 1, 2, 3, 1, /* 设备 */              \
-        10, 6, 0, 2, 0, 0, 0, 64, 1, 0,                                   /* 限定符 */               \
+        18, 1, 0, 2, 0, 0, 0, 64, 0x86, 0x1a, 0x0c, 0xfe, BULK_ID, 1, 2, 3, 1, /* 设备 */         \
+        QUALIFIER(0, 0)                                                                              \
         9, 2, 32, 0, 1, 1, 0, 0x80, 50,                                   /* 配置 */                \
         9, 4, 0, 0, 2, 0xff, 0, 0, 0,                                     /* 厂商接口 */              \
         7, 5, 0x01, 2, lo, hi, 0,                                         /* OUT */               \
         7, 5, 0x82, 2, lo, hi, 0                                          /* IN */                \
     }
 /* clang-format on */
+#ifndef WCH_USBX_FS
 static UCHAR high_speed[] = BULK_FRAMEWORK(0, 2);
+#endif
 static UCHAR full_speed[] = BULK_FRAMEWORK(64, 0);
 static UCHAR winusb_name[] = "WinUSB";
 /* OS 1.0 的 0xEE 字符串使用 LANGID 0。USBX 将每字节展开成 UTF-16LE，最后一字节
  * 0x20 对应 bMS_VendorCode，展开后高字节恰好是保留的 0。 */
 static UCHAR strings[] = "\x09\x04\x01\x03"
                          "WCH"
+#ifdef WCH_USBX_FS
+                         "\x09\x04\x02\x11"
+                         "V317 USBX FS Bulk"
+                         "\x09\x04\x03\x0a"
+                         "V317FS0103"
+#else
                          "\x09\x04\x02\x0e"
                          "V317 USBX Bulk"
                          "\x09\x04\x03\x0a"
                          "V317UX0101"
+#endif
                          "\x00\x00\xee\x08"
                          "MSFT100\x20";
 
@@ -163,8 +199,8 @@ static UINT write_block(UCHAR *data, ULONG size, ULONG *actual)
 /* clang-format off */
 #define CDC_FRAMEWORK(lo, hi, interval)                                                           \
     {                                                                                             \
-        18, 1, 0, 2, 2, 2, 0, 64, 0x86, 0x1a, 0x0c, 0xfe, 0, 1, 1, 2, 0, 1, /* 设备 */              \
-        10, 6, 0, 2, 2, 2, 0, 64, 1, 0,                                   /* 限定符 */               \
+        18, 1, 0, 2, 2, 2, 0, 64, 0x86, 0x1a, 0x0c, 0xfe, CDC_ID, 1, 2, CDC_SERIAL, 1,            \
+        QUALIFIER(2, 2)                                                                              \
         9, 2, 75, 0, 2, 1, 0, 0x80, 50,                                   /* 配置 */                \
         8, 11, 0, 2, 2, 2, 1, 0,                                          /* IAD */               \
         9, 4, 0, 0, 1, 2, 2, 1, 0,                                        /* 通信接口 */              \
@@ -176,12 +212,21 @@ static UINT write_block(UCHAR *data, ULONG size, ULONG *actual)
         7, 5, 0x82, 2, lo, hi, 0                                          /* IN */                \
     }
 /* clang-format on */
+#ifndef WCH_USBX_FS
 static UCHAR high_speed[] = CDC_FRAMEWORK(0, 2, 8);
+#endif
 static UCHAR full_speed[] = CDC_FRAMEWORK(64, 0, 16);
 static UCHAR strings[] = "\x09\x04\x01\x03"
                          "WCH"
+#ifdef WCH_USBX_FS
+                         "\x09\x04\x02\x10"
+                         "V317 USBX FS CDC"
+                         "\x09\x04\x03\x0a"
+                         "V317FS0102";
+#else
                          "\x09\x04\x02\x0e"
                          "V317 USBX Echo";
+#endif
 static UX_SLAVE_CLASS_CDC_ACM *serial;
 
 /** @brief CDC 数据接口激活后设置同步读超时，虚拟波特率不改变 USB 总线速率。 */
@@ -217,10 +262,16 @@ static UINT write_block(UCHAR *data, ULONG size, ULONG *actual)
 static void init_device(void)
 {
     example_check(ux_system_initialize(memory, sizeof(memory), UX_NULL, 0));
+#ifdef WCH_USBX_FS
+    example_check(ux_device_stack_initialize(UX_NULL, 0, full_speed, sizeof(full_speed), strings,
+                                             sizeof(strings) - 1, languages, sizeof(languages),
+                                             UX_NULL));
+#else
     example_check(ux_device_stack_initialize(high_speed, sizeof(high_speed), full_speed,
                                              sizeof(full_speed), strings, sizeof(strings) - 1,
                                              languages, sizeof(languages), UX_NULL));
-#ifdef WCH_USBX_WINUSB
+#endif
+#ifdef WCH_USBX_BULK
     example_check(ux_device_stack_microsoft_extension_register(0x20, winusb_vendor));
     example_check(ux_device_stack_class_register(winusb_name, winusb_class, 1, 0, UX_NULL));
 #else
@@ -228,25 +279,60 @@ static void init_device(void)
     example_check(ux_device_stack_class_register(_ux_system_slave_class_cdc_acm_name,
                                                  ux_device_class_cdc_acm_entry, 1, 0, &parameters));
 #endif
+#ifdef WCH_USBX_FS
+    example_check(wch_usbfs_start());
+#else
     example_check(wch_usbhs_start());
+#endif
 }
 
-/** @brief 发送线程和接收线程共享三个槽位，用信号量交接所有权。 */
+/** @brief 收发线程通过信号量交接缓冲槽位。双口各用两块，给第二套栈留出空间。 */
 enum
 {
-#ifdef TX_ENABLE_EVENT_TRACE
+#if defined(WCH_USBX_DUAL)
+#ifdef __OPTIMIZE__
+    HS_BLOCK_SIZE = 6144,
+    RECEIVE_STACK_SIZE = 1024,
+#else
+    /* 两块高速缓冲各缩小 1536 B，给六个线程各增加 512 B 栈空间。 */
+    HS_BLOCK_SIZE = 4608,
+    RECEIVE_STACK_SIZE = 1536,
+#endif
+    SEND_STACK_SIZE = RECEIVE_STACK_SIZE,
+#ifdef WCH_USBX_FS
+    BLOCK_SIZE = 768,
+    PRIORITY = 7,
+#else
+    BLOCK_SIZE = HS_BLOCK_SIZE,
+    PRIORITY = 5,
+#endif
+    BLOCKS = 2
+#else
+#if defined(WCH_USBX_FS)
+    BLOCK_SIZE = 1024,
+    SEND_STACK_SIZE = 1536,
+#elif defined(TX_ENABLE_EVENT_TRACE)
     BLOCK_SIZE = 3072,
     SEND_STACK_SIZE = 1536,
 #else
     BLOCK_SIZE = 6144,
     SEND_STACK_SIZE = 1024,
 #endif
-    BLOCKS = 3
+    BLOCKS = 3,
+    RECEIVE_STACK_SIZE = 1536,
+    PRIORITY = 5
+#endif
 };
+#ifdef WCH_USBX_FS
+_Static_assert(BLOCK_SIZE % 64 == 0, "USBFS OUT blocks must hold full packets");
+#else
 _Static_assert(BLOCK_SIZE % 512 == 0, "USBHS OUT blocks must hold full packets");
+#endif
+_Static_assert(RECEIVE_STACK_SIZE >= TX_MINIMUM_STACK && SEND_STACK_SIZE >= TX_MINIMUM_STACK,
+               "USB threads require TX_MINIMUM_STACK");
 static TX_THREAD application, sender;
 static TX_SEMAPHORE free_blocks, ready_blocks;
-static _Alignas(16) UCHAR stack[1536], send_stack[SEND_STACK_SIZE];
+static _Alignas(16) UCHAR stack[RECEIVE_STACK_SIZE], send_stack[SEND_STACK_SIZE];
 static _Alignas(4) UCHAR buffer[BLOCKS][BLOCK_SIZE];
 static ULONG lengths[BLOCKS], generations[BLOCKS];
 
@@ -260,7 +346,11 @@ static void send_entry(ULONG input)
         ULONG sent = 0;
         if (active && generations[i] == generation &&
             write_block(buffer[i], lengths[i], &sent) == UX_SUCCESS)
+#if defined(WCH_USBX_DUAL) && defined(WCH_USBX_FS)
+            usbfs_example_count += sent;
+#else
             example_count += sent;
+#endif
         example_check(tx_semaphore_put(&free_blocks));
     }
 }
@@ -292,18 +382,38 @@ static void echo_entry(ULONG input)
     }
 }
 
-/** @brief USBX 由应用线程启动，所有对象和 DMA 缓冲区具有静态寿命。 */
+/** @brief 每个控制器各有一对收发线程，所有对象和 DMA 缓冲区具有静态寿命。 */
+static void start_echo(void)
+{
+    example_check(tx_semaphore_create(&free_blocks, "empty", BLOCKS));
+    example_check(tx_semaphore_create(&ready_blocks, "ready", 0));
+    /* 控制线程优先级为 3。收发线程进入同步 USBX 调用后，到首次阻塞前
+     * 不允许控制线程拆除端点。USB 中断仍能随时运行。 */
+    example_check(tx_thread_create(&application, "receive", echo_entry, 0, stack, sizeof(stack),
+                                   PRIORITY, 3, TX_NO_TIME_SLICE, TX_AUTO_START));
+    example_check(tx_thread_create(&sender, "send", send_entry, 0, send_stack, sizeof(send_stack),
+                                   PRIORITY + 1, 3, TX_NO_TIME_SLICE, TX_AUTO_START));
+}
+
+#ifdef WCH_USBX_DUAL
+/** @brief 由唯一的 ThreadX 应用入口启动 USBFS 的收发线程。 */
+void wch_usbfs_example_start(void);
+#endif
+
+#if defined(WCH_USBX_DUAL) && defined(WCH_USBX_FS)
+void wch_usbfs_example_start(void)
+{
+    start_echo();
+}
+#else
 void tx_application_define(void *first_unused_memory)
 {
     (void)first_unused_memory;
     example_init();
-    example_check(tx_semaphore_create(&free_blocks, "empty", BLOCKS));
-    example_check(tx_semaphore_create(&ready_blocks, "ready", 0));
-    /* 控制线程优先级为 3。收发线程进入同步 USBX 调用后，到首次阻塞前
-     * 不允许控制线程拆除端点。USBHS 中断仍能随时运行。 */
-    example_check(tx_thread_create(&application, "receive", echo_entry, 0, stack, sizeof(stack), 5,
-                                   3, TX_NO_TIME_SLICE, TX_AUTO_START));
-    example_check(tx_thread_create(&sender, "send", send_entry, 0, send_stack, sizeof(send_stack),
-                                   6, 3, TX_NO_TIME_SLICE, TX_AUTO_START));
+    start_echo();
+#ifdef WCH_USBX_DUAL
+    wch_usbfs_example_start();
+#endif
 }
+#endif
 #endif /* WCH_USBX */

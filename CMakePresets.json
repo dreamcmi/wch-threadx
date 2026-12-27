@@ -49,12 +49,29 @@
     {
       "name": "single-usbx-v317",
       "inherits": "single-release",
-      "cacheVariables": { "WCH_TARGET": "ch32v317wcu6", "WCH_EXAMPLE": "usbx", "WCH_USBX_WINUSB": "OFF" }
+      "cacheVariables": {
+        "WCH_TARGET": "ch32v317wcu6", "WCH_EXAMPLE": "usbx", "WCH_USBX_PORT": "HS", "WCH_USBX_WINUSB": "OFF"
+      }
     },
     {
       "name": "single-usbx-v317-winusb",
       "inherits": "single-usbx-v317",
       "cacheVariables": { "WCH_USBX_WINUSB": "ON" }
+    },
+    {
+      "name": "single-usbx-v317-fs",
+      "inherits": "single-usbx-v317",
+      "cacheVariables": { "WCH_USBX_PORT": "FS" }
+    },
+    {
+      "name": "single-usbx-v317-fs-winusb",
+      "inherits": "single-usbx-v317-fs",
+      "cacheVariables": { "WCH_USBX_WINUSB": "ON" }
+    },
+    {
+      "name": "single-usbx-v317-dual",
+      "inherits": "single-usbx-v317-winusb",
+      "cacheVariables": { "WCH_USBX_PORT": "BOTH" }
     },
     {
       "name": "dual-debug",
@@ -89,6 +106,9 @@
     { "name": "single-netx-v317", "configurePreset": "single-netx-v317" },
     { "name": "single-usbx-v317", "configurePreset": "single-usbx-v317" },
     { "name": "single-usbx-v317-winusb", "configurePreset": "single-usbx-v317-winusb" },
+    { "name": "single-usbx-v317-fs", "configurePreset": "single-usbx-v317-fs" },
+    { "name": "single-usbx-v317-fs-winusb", "configurePreset": "single-usbx-v317-fs-winusb" },
+    { "name": "single-usbx-v317-dual", "configurePreset": "single-usbx-v317-dual" },
     { "name": "dual-debug", "configurePreset": "dual-debug" },
     { "name": "dual-release", "configurePreset": "dual-release" },
     { "name": "dual-user", "configurePreset": "dual-user" },

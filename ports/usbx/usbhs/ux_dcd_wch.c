@@ -48,7 +48,12 @@ typedef struct
 static WCH_ENDPOINT endpoints[ENDPOINTS];
 static TX_THREAD controller;
 static TX_EVENT_FLAGS_GROUP events;
+#if defined(WCH_USBX_DUAL) && defined(__OPTIMIZE__)
+static _Alignas(16) UCHAR worker_stack[1024];
+#else
 static _Alignas(16) UCHAR worker_stack[1536];
+#endif
+_Static_assert(sizeof(worker_stack) >= TX_MINIMUM_STACK, "USB control stack too small");
 static _Alignas(4) UCHAR ep0[CONTROL_SIZE];
 /* EP0 收发共用一块硬件缓冲。把 SETUP 和数据保存到下一次请求前，允许新 SETUP 打断旧传输。 */
 static struct
@@ -590,6 +595,48 @@ static void worker(ULONG input)
     }
 }
 
+/** @brief 确认本包和已预装的下一包均为整包后，释放 INT_BUSY 并回填空闲地址。
+ *  @details 中断不嵌套，下次清标志前硬件只会使用已经预装的另一组 DMA。
+ *  再下一包即使是短包也须预装地址，发送长度留到前一包完成时修改。
+ */
+static inline void advance_pair(WCH_ENDPOINT *slot, UX_SLAVE_TRANSFER *request, ULONG length)
+{
+    USBHSD->INT_FG = USBHS_UIF_TRANSFER;
+    __asm__ volatile("" ::: "memory");
+    slot->toggle ^= TOGGLE;
+    request->ux_slave_transfer_request_actual_length += length;
+    ULONG actual = request->ux_slave_transfer_request_actual_length;
+    ULONG remaining = request->ux_slave_transfer_request_requested_length - actual;
+    slot->paired = remaining >= 2u * length;
+    if (remaining > length)
+    {
+        *slot->dma[slot->toggle == 0] =
+            (uintptr_t)(request->ux_slave_transfer_request_data_pointer + actual + length);
+        dma_fence();
+    }
+}
+
+#ifdef WCH_USBHS_FAST_IRQ
+UINT wch_usbhs_try_advance(void)
+{
+    uint8_t flags = USBHSD->INT_FG;
+    UINT number = USBHSD->INT_ST & USBHS_UIS_ENDP_MASK;
+    if ((flags & (USBHS_UIF_BUS_RST | USBHS_UIF_TRANSFER)) != USBHS_UIF_TRANSFER || !number ||
+        number >= ENDPOINTS)
+        return 0;
+    WCH_ENDPOINT *slot = &endpoints[number];
+    UX_SLAVE_TRANSFER *request = slot->active;
+    if (!slot->paired || !request || !packet_accepted(slot))
+        return 0;
+    /* OUT 短包提前结束请求。释放 INT_BUSY 前必须读完本包的 RX_LEN。 */
+    ULONG length = slot->packet_size;
+    if (!slot->in && USBHSD->RX_LEN != length)
+        return 0;
+    advance_pair(slot, request, length);
+    return 1;
+}
+#endif
+
 /** @brief 完成一个批量或中断事务。只在整个传输结束时通知 USBX。 */
 static inline void data_done(UINT number)
 {
@@ -601,28 +648,15 @@ static inline void data_done(UINT number)
         return;
     }
     ULONG length = slot->in ? slot->last : USBHSD->RX_LEN;
-    /* 两个完整包都已预装时，先释放 INT_BUSY 让硬件收发下一包。
-     * OUT 短包会提前结束请求，须在放行前读取 RX_LEN。 */
-    UINT advance = slot->paired && length == slot->packet_size;
-    if (advance)
-        USBHSD->INT_FG = USBHS_UIF_TRANSFER;
+    if (slot->paired && length == slot->packet_size)
+    {
+        advance_pair(slot, request, length);
+        return;
+    }
     slot->toggle ^= TOGGLE;
     request->ux_slave_transfer_request_actual_length += length;
     ULONG actual = request->ux_slave_transfer_request_actual_length;
     ULONG remaining = request->ux_slave_transfer_request_requested_length - actual;
-    if (advance)
-    {
-        /* 统一中断入口不嵌套，下一次清标志前一定能回填空闲的 DMA 地址。
-         * 即使再下一包是短包也要预装地址，仅发送长度需要等到前一包完成再改。 */
-        slot->paired = remaining >= 2u * length;
-        if (remaining > length)
-        {
-            *slot->dma[slot->toggle == 0] =
-                (uintptr_t)(request->ux_slave_transfer_request_data_pointer + actual + length);
-            dma_fence();
-        }
-        return;
-    }
     if (slot->in && length == slot->packet_size &&
         (remaining || request->ux_slave_transfer_request_force_zlp))
     {
