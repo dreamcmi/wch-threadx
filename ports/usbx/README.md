@@ -4,7 +4,7 @@
 
 # USBX 端口
 
-[USBHS](usbhs/README.md) 和 [USBFS](usbfs/README.md) 分别将 WCH 高速和全速设备控制器接入 Eclipse ThreadX USBX。当前实板验证目标为 CH32V317WCU6。两个控制器有各自的寄存器、DMA 和中断入口。插座、供电、时钟源和引脚见[板级说明](../../boards/single/ch32v317/README.md)。
+[USBHS](usbhs/README.md) 和 [USBFS](usbfs/README.md) 分别将 WCH 高速和全速设备控制器接入 Eclipse ThreadX USBX。当前实板验证目标为 CH32V317WCU6。两个控制器有各自的寄存器、DMA 和中断入口。整体适配情况、实测速率和移植方法见 [docs/usbx.md](../../docs/usbx.md)，插座、供电、时钟源和引脚见[板级说明](../../boards/single/ch32v317/README.md)。
 
 | 入口 | 职责 |
 | --- | --- |

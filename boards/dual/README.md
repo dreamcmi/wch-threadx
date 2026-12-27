@@ -44,4 +44,4 @@ cmake --build build/examples/h416-release
 - `wch_fault.cause`：当时的 `mcause`
 - `wch_fault.status`：纯 M 态硬件异常记录入口清除 MIE 前的 `mstatus`，软件停机记录关中断后的值
 
-常见故障码包括 `0x10`（节拍定时器分频不合法）、`0x11`（串口发送超时）、`0x20`（应用层 ThreadX API 失败，真实 `status` 在 `wch_fault_detail`，调用点在 `wch_fault_caller`）、`0xA1`（AMP 对端 5 秒无进展）、`0xE0`（`tx_kernel_enter` 意外返回）、`0xE1`（中断系统栈溢出）和 `0xF0`（HardFault 或 NMI，查看 `wch_fault.cause` 区分）。其他故障码见[移植说明的排错章节](../../docs/porting.md#九调试排错与常见故障码)。
+常见故障码包括 `0x10`（节拍定时器分频不合法）、`0x11`（串口发送超时）、`0x20`（应用层 ThreadX API 失败，真实 `status` 在 `wch_fault_detail`，调用点在 `wch_fault_caller`）、`0xA1`（AMP 对端 5 秒无进展）、`0xE0`（`tx_kernel_enter` 意外返回）、`0xE1`（中断系统栈溢出）和 `0xF0`（HardFault 或 NMI，查看 `wch_fault.cause` 区分）。其他故障码见 [ThreadX 排错速查](../../docs/threadx.md#6-双核-h417-和排错速查)。

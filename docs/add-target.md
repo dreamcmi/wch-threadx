@@ -10,7 +10,7 @@
 
 ## 1. 登记板型和依赖
 
-要补同系列的单核型号，先看[单核清单](single.md)。`targets` 允许直接填目标对象，也可以引用 `profiles` 里的配置名。内核、Flash、RAM、型号宏、SDK 和启动文件都一致时才共用配置。多种容量共用一个 EVT 时，仍按具体芯片核对定时器和分区。
+要补同系列的单核型号，先看[ThreadX 内核支持表](threadx.md#适配情况)。`targets` 允许直接填目标对象，也可以引用 `profiles` 里的配置名。内核、Flash、RAM、型号宏、SDK 和启动文件都一致时才共用配置。多种容量共用一个 EVT 时，仍按具体芯片核对定时器和分区。
 
 单核通用板不操作引脚，默认复用 `boards/single/`、`soc/single/` 和 `single-debug`、`single-release`。给新 SDK 加一条 [devices.json](../soc/single/devices.json) 记录，在 [prepare.py](../tools/single/prepare.py) 中核对启动文件、内存分区和可用时基。
 
@@ -47,7 +47,7 @@ python tools/fetch.py --target ch32h417qeu6
 
 ## 3. 准备烧录镜像和移植验收
 
-单核构建直接生成 `single.bin`。双核芯片需要合并镜像时，参考 [H4 构建规则](../cmake/dual/images.cmake)和[镜像布局](porting.md#1-五个-elf-与两个组合-bin)，按新芯片的启动核和分区安排每份 BIN 的 Flash 偏移。
+单核构建直接生成 `single.bin`。双核芯片需要合并镜像时，参考 [H4 构建规则](../cmake/dual/images.cmake)和[双核说明](threadx.md#6-双核-h417-和排错速查)，按新芯片的启动核和分区安排每份 BIN 的 Flash 偏移。
 
 在仓库外的移植验收工具中补齐新目标的检查。根据数据手册、原厂启动文件和已确认的芯片分区确定 RAM 上界和中断号，不能从待测 ELF 反推。逐个核对 ELF 的入口、ABI、加载地址、向量、栈、堆和版本串，逐段比对 BIN，再检查组合镜像的偏移和填充。
 

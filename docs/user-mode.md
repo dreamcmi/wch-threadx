@@ -1,100 +1,73 @@
 <!-- SPDX-License-Identifier: Apache-2.0
      @file user-mode.md
-     @brief 双核与单核青稞的用户线程接口、授权、栈、核级能力矩阵和 PMP 范围速查。 -->
+     @brief 青稞 M/U 混合特权级与 PMP 内存保护的支持范围、接口用法和移植要点。 -->
 
-# 青稞 M/U 与 PMP 接口速查
+# 青稞 M/U 用户态与 PMP 指南
 
-默认固件里所有线程都在 M 态（`WCH_USER_MODE=OFF`、`WCH_PMP=OFF`）。开启混合运行后，ThreadX、驱动、定时器回调和中断仍在 M 态。应用可以逐个选择哪些线程进入 U 态。线程优先级、时间片和阻塞规则仍由 ThreadX 管理。
+默认情况下 ThreadX 和所有业务线程都在机器态（M 态）运行（`WCH_USER_MODE=OFF`、`WCH_PMP=OFF`）。打开混合态后，内核、驱动、中断和定时器回调留在 M 态，应用可以逐个把业务线程放到用户态（U 态）。硬件内存隔离需要同时打开 `WCH_PMP`。
 
-要看完整代码和换栈过程，跟着 [M/U 移植教程](user-mode-porting.md) 走一遍。写应用时，先看下面的核级支持范围、创建参数和[可用服务](#用户线程可以调用哪些服务)。
+当前只支持静态链接的用户线程，未接入 ThreadX Modules 动态加载。同一核上的多个 U 线程共享同一块用户数据区，彼此之间可以互相读写，PMP 隔开的是 U 态和内核/外设。
 
-## 构建开关
+## 哪些内核支持
 
-[dual-user](../examples/dual/README.md#体验-mu-混合态与-pmp) 与 [single-user](../examples/single/README.md) 预设分别用于双核和单核的 M/U + PMP 示例。只启用 `WCH_USER_MODE` 时可以调试换栈，硬件内存隔离还需要 `WCH_PMP`。
-
-| CMake 选项 | 默认 | 打开后的作用 |
-| --- | --- | --- |
-| `WCH_USER_MODE` | OFF | 编入用户线程、双栈切换、ECALL 和用户故障处理 |
-| `WCH_PMP` | OFF | 给 U 态划定能读、写、执行的物理地址范围。必须先开 `WCH_USER_MODE` |
-| `WCH_FAST_ECALL` | ON | 只在混合态生效。允许中断打断部分寄存器的保存和恢复。关掉后使用原来的完整路径 |
-| `WCH_USER_CODE_SIZE` | `auto` | 单核专用：Flash 中 U 代码区字节数（`auto` 或 2 的幂，默认 4 KiB，32 KiB Flash 为 2 KiB） |
-| `WCH_USER_DATA_SIZE` | `auto` | 单核专用：SRAM 中 U 数据区字节数（`auto` 或 2 的幂，开启 PMP 时按 RAM 分档 1/2/4/8 KiB） |
-
-## 各内核 M/U 与 PMP 支持矩阵
-
-| 内核 | 涵盖芯片 | M/U 切换 | 硬件 PMP | 实测 / 当前状态 |
+| 内核 | 芯片系列 | M/U 切换 | 硬件 PMP | 当前状态 |
 | --- | --- | --- | --- | --- |
-| **V3F + V5F（双核）** | CH32H415 / H416 / H417 | 支持 | 4 区域 | **已实板验证**（`CH32H417QEU6`） |
-| **V4F** | CH32V303 / V305 / V307 / V317 | 支持 | 4 区域 | **已实板验证**（`CH32V307VCT6`，整数 + 硬浮点 FPU） |
-| **V4C** | CH32L103 / M103 / V208 / X033 / X035 / CH591 / CH592 / CH643 | 支持 | 4 区域 | 离线编译与仿真通过，待实板核对 CSR 与 PMP |
-| **V4A** | CH582 / CH583 | 支持 | 4 区域 | 离线编译与仿真通过，待实板核对 CSR 与 PMP |
-| **V3C** | CH570 / CH572 / CH581 / CH584 / CH585 / CH586 / CH587 / CH595 / CH596 | 支持 | 4 区域 | 离线编译与仿真通过，待实板核对 CSR 与 PMP |
-| **V3F（单核）** | CH32X305 / X315 | 支持 | 4 区域 | 离线编译与仿真通过（含 FPU 与向量表 X 槽），待实板核对 |
-| **V3V** | CH32V407 / V467 | 支持 | 4 区域 | 离线编译与仿真通过，待实板核对 CSR 与 PMP |
-| **V4B** | CH32V203（除 CCT6） | 支持 | 无（硬件 0 区域，配置期拒绝 `WCH_PMP`） | 离线编译与仿真通过（含 10 KiB RAM） |
-| **V3B** | CH32M030 / V203CCT6 / V205 | 支持 | 无（硬件 0 区域，配置期拒绝 `WCH_PMP`） | 离线编译与仿真通过（含 12 KiB RAM） |
-| **V4J** | CH564 | **TBD** | **TBD** | 原厂启动锁占 `pmp0/1` 且异常符号非标，暂不开放 |
-| **V2A / V2C / V3A** | CH32V003 / V006 / V103 / CH569 / CH573 / CH641 等 | 不支持 | 无 | 硬件仅支持 M 态，配置期拒绝 |
+| V3F + V5F（双核） | CH32H415 / H416 / H417 | 支持 | 4 区域 | **已实板验证**（`CH32H417QEU6`） |
+| V4F | CH32V303 / V305 / V307 / V317 | 支持 | 4 区域 | **已实板验证**（`CH32V307VCT6`，整数 + 硬浮点） |
+| V4C / V4A / V3C / V3F / V3V | CH32L103 / M103 / V208 / X033 / X035 / X305 / X315 / V407 / V467 / CH570～CH596 等 | 支持 | 4 区域 | 离线编译与仿真通过，待实板核对 CSR 和 PMP |
+| V4B / V3B | CH32V203 / V205 / M030 | 支持 | 无（配置期拒开 `WCH_PMP`） | 离线编译与仿真通过（含 10～12 KiB RAM） |
+| V4J | CH564 | 暂不开放 | 暂不开放 | 原厂启动锁占了 `pmp0/1` 且异常符号非标 |
+| V2A / V2C / V3A | CH32V003 / V006 / V103 / CH569 / CH573 / CH641 等 | 不支持 | 无 | 硬件只有 M 态，配置期拒绝 |
 
-> [!NOTE]
-> **单核与双核的硬件 CSR 差异**：
-> - 青稞 V4（经 `CH32V307VCT6` `V4F` 真机实测）：`0xBC0` bit 5 置 `1` 屏蔽 U 态 `0x800`（`gintenr`）中断映射（U 态读回 0 且无法通过 `0x800` 关断全局中断）；`0x804`（`INTSYSCR`）高 16 位为保留只读 0，硬件未提供 bit 31 锁定；U 态响应中断不经 PMP 检查向量表，Slot 2 关闭（`pmpcfg0 = 0x18001B1D`）。
-> - 单核 U 代码与常量统一放在 **Flash XIP**（`_etext` 之前，零 SRAM 占用），U 数据与用户栈放在 SRAM `.bss (NOLOAD)` 内；关闭 `WCH_PMP` 时不做 NAPOT 尺寸补齐以节省小 RAM 空间；≤12 KiB RAM 开启 `WCH_USER_MODE` 时自动启用 `TX_TIMER_PROCESS_IN_ISR`。
+## 构建开关与预设
 
-## 怎样加一个用户线程
+仓库提供了 `dual-user`（H417）和 `single-user`（单核，无 PMP 的 V4B / V3B 追加 `-DWCH_PMP=OFF`）两个预设。相关 CMake 选项如下：
 
-在 M 态先创建通信对象，再按[双核混合态示例](../examples/dual/user_mode.c)或[单核混合态示例](../examples/single/user_mode.c)填好 `wch_user_config`，调用 `wch_user_thread_create()`。普通 `tx_thread_create()` 仍创建 M 线程。定义见 [wch_user.h](../ports/threadx/qingke/i/wch_user.h)。
-
-| 参数 | 放哪里 | 怎么填 |
+| 选项 | 默认值 | 作用 |
 | --- | --- | --- |
-| `thread`、`name`、`config` | M 区 | 线程控制块、名称和配置要在线程运行及挂起期间一直有效 |
-| `config.entry`、`config.input` | 入口函数在 U 代码区 | `config.input` 会传给 `void entry(ULONG)`。用 `WCH_USER_CODE` 标记入口和它调用的用户函数，显式常量用 `WCH_USER_CONST` |
-| `config.stack`、`config.stack_size` | U 数据区 | 用户栈用 `WCH_USER_DATA` 声明，至少 128 字节，大小取 16 的倍数 |
-| `kernel_stack`、`kernel_size` | M 区 | 内核栈给 ThreadX 和系统调用使用，至少 2048 字节 |
-| `config.grants`、`config.grant_count` | M 区 | 传授权表和条目数。对象控制块和队列底层存储也放在 M 区 |
-| `priority`、`threshold`、`time_slice`、`auto_start` | 创建参数 | 沿用 ThreadX 的优先级、抢占阈值、时间片和启动设置 |
+| `WCH_USER_MODE` | `OFF` | 编入用户线程、双栈换栈、ECALL 分发和用户故障处理 |
+| `WCH_PMP` | `OFF` | 开启硬件 PMP 隔离（必须先开 `WCH_USER_MODE`） |
+| `WCH_FAST_ECALL` | `ON` | 同步 `ecall` 跳过 callee-saved 寄存器保存，缩短关中断时间；调试汇编时可关掉对照 |
+| `WCH_USER_CODE_SIZE` / `WCH_USER_DATA_SIZE` | `auto` | 单核专用：U 代码区（Flash XIP）和 U 数据区（SRAM）大小，必须为 2 的幂 |
 
-两块栈的起始地址都要按 16 字节对齐，每个线程独占自己的两块栈。示例各分 2 KiB。ThreadX 栈检查覆盖内核栈，端口在异常入口检查用户 `sp`。内核栈还得容纳两份完整帧和 16 字节扩展槽，单精度共 560 字节，纯整数共 304 字节。内核调用和异步中断需要另留空间。
+## 怎么把一个线程放到 U 态
 
-## 用户线程可以调用哪些服务
+先在 M 态建好队列、信号量等对象，再按 [wch_user.h](../ports/threadx/qingke/i/wch_user.h) 填好只读授权表和 `wch_user_config`，调用 `wch_user_thread_create()` 创建（完整示例见 [examples/single/user_mode.c](../examples/single/user_mode.c) 和 [examples/dual/user_mode.c](../examples/dual/user_mode.c)）。
 
-每个授权项只允许一种操作。例如 `{WCH_U_QUEUE_SEND, &messages}` 只允许发送。U 线程传入这项在本线程授权表里的下标。拿同一个下标去收消息会返回 `TX_CALLER_ERROR`。
+`TX_THREAD` 控制块、内核栈（`>= 2048 B`，16 字节对齐）、`wch_user_config`、授权表 `grants[]` 以及所有被授权的内核对象都要放在 M 区，且声明为静态或全局变量，不能落在 U 数据区。用户入口和它调用的函数加 `WCH_USER_CODE`，显式常量加 `WCH_USER_CONST`，用户栈（`>= 128 B`，16 字节对齐）和无初值变量加 `WCH_USER_DATA`（带初值的数据由 M 态在线程启动前写入）。
 
-用户线程使用 [wch_user.h](../ports/threadx/qingke/i/wch_user.h) 的内联函数。直接调用普通 `tx_*`、串口打印、外设驱动或未放进用户区的库函数，可能在取指或读写时触发异常。编译器生成的跳转表、字符串常量和辅助函数也要检查链接映射。
+句柄按“线程 + 动作”逐项授权。例如 `{WCH_U_QUEUE_SEND, &messages}` 只允许发送，不允许接收；U 态只传授权表下标，拿不到内核对象指针，越权调用会返回 `TX_CALLER_ERROR`。
 
-| 服务 | U 态入口 | 说明 |
-| --- | --- | --- |
-| 线程和时间 | `wch_u_sleep`、`wch_u_relinquish`、`wch_u_time_get` | 不需要对象句柄 |
-| 信号量 | `wch_u_semaphore_get`、`wch_u_semaphore_put` | 取得和释放分别授权 |
-| 队列 | `wch_u_queue_send`、`wch_u_queue_receive` | 消息缓冲区放在用户栈或 `WCH_USER_DATA`，按 4 字节对齐，大小由建队时的字数决定 |
-| 互斥锁 | `wch_u_mutex_get`、`wch_u_mutex_put` | 沿用 ThreadX 的所有权和优先级继承 |
-| 事件标志 | `wch_u_flags_get`、`wch_u_flags_set` | 支持等待和按选项清除。没有等到事件也会返回当前标志 |
+U 态只能调用 `wch_user.h` 里的封装接口：
 
-等待期间，队列收发和事件等待使用内核栈上的中转变量。线程醒来先继续 M 态调用，结束后再回到 U 态。具体看[阻塞和唤醒过程](user-mode-porting.md#五等一次信号量为什么要两次-mret)。
+- 线程与时间：`wch_u_sleep`、`wch_u_relinquish`、`wch_u_time_get`（无需授权）
+- 信号量：`wch_u_semaphore_get`、`wch_u_semaphore_put`
+- 队列：`wch_u_queue_send`、`wch_u_queue_receive`（消息缓冲必须在用户栈或 `WCH_USER_DATA` 中，4 字节对齐）
+- 互斥锁：`wch_u_mutex_get`、`wch_u_mutex_put`
+- 事件标志：`wch_u_flags_get`、`wch_u_flags_set`
 
-## PMP 的实际范围
+U 态不能直接调用普通 `tx_*`、串口打印或外设驱动，需要输出时通过队列发给 M 线程。还要留意编译器自动引入的辅助函数和只读表（如 64 位除法、大结构体 `memcpy` 或 `switch` 跳转表），它们若落在内核区，开启 PMP 后会触发取指或读异常。
 
-[链接布局](../cmake/dual/user-mode.cmake) 使用代码的 SRAM 运行地址。用户代码和常量随 EVT 的 `.highcode` 一起搬运，用户零初始化数据和栈随 `.bss` 清零。[硬件初始化](../soc/dual/user_memory.c) 在每个核运行调度器前执行一次，读回不一致就停机。V5F 单核运行时的 V3F 引导镜像不启用混合态。
+## 底层原理与 PMP 布局要点
 
-| 编号 | V3F | V5F |
-| --- | --- | --- |
-| 0 | 4 KiB 用户代码和常量，读、执行 | 同左 |
-| 1 | 8 KiB 用户数据和栈，读、写 | 同左 |
-| 2 | 向量表独占的 1 KiB，只允许取指 | 关闭 |
-| 3 | 拒绝其他地址 | 同左 |
+每个用户线程独占一块 U 栈和一块 M 内核栈。跑 U 态时 `mscratch` 指向内核栈上的扩展槽，在 M 态时 `mscratch` 为 0。一进入异常或中断，入口汇编（[user_irq.h](../ports/threadx/qingke/i/user_irq.h)）先关中断并执行 `csrrw sp, mscratch, sp` 切回可信内核栈，即便 U 态把自己的 `sp` 改坏也不会踩到内核。驱动和调试代码不能借用 `mscratch`。内核栈固定开销为单精度 560 B、纯整数 304 B，下面还要留出系统调用和中断帧空间。
 
-区域按自身大小对齐。增加用户线程时，先算清所有用户栈和数据能否放进 8 KiB。需要扩容可在链接布局中修改二次幂大小，重新构建后核对 map 文件里的区域大小和起始地址对齐情况。内核内存、外设、AMP 控制区都不对 U 线程直接开放。
+一次阻塞式 `ecall` 会经过两次 `mret`：陷入异常并换到内核栈后，先用第 1 次 `mret` 退出异常态但留在 M 态开中断，以普通线程身份调用 ThreadX 阻塞等待；唤醒后把返回码写入用户帧 `a0`，再用第 2 次 `mret` 切回 U 态。队列收发会在内核栈上做一次 `memcpy` 中转，避免挂起期间缓冲被同核其他 U 线程改写。
 
-[H417 应用手册](https://www.wch.cn/downloads/CH32H417RM_PDF.html) 第 4.3 节列出了两个核的 PMP。[CH32H417EVT-1.81](https://www.wch.cn/downloads/CH32H417EVT_ZIP.html) 的 `EXAM/CPU/PMP/Common/hardware.c` 示例会在 V3F 上提前停机。在本仓库打开 `WCH_PMP` 后，V3F 和 V5F 都支持这套保护。V3F 从 U 态响应中断时还会检查向量表项的取指权限，因此要给向量表单独留出 1 KiB。具体地址和排查方法见[移植教程](user-mode-porting.md#4-pmp-寄存器的编码和差异)。
+PMP 使用 NAPOT 模式（区域大小必须为 2 的幂且自然对齐），前面几项放行，最后一项兜底拒绝其余 4 GiB。软件检查按实际已用边界 `__wch_user_*_used` 拦截，硬件按对齐后的 `__wch_user_*_end` 生效：
 
-**同一核内的 U 线程共享用户区，可以互相读写数据和栈。** PMP 控制 CPU 访问，DMA 和跨核共享内存由 M 态驱动管理。两核各有自己的 ThreadX 实例和授权表。当前支持静态链接的用户线程，尚未接入 ThreadX Modules 动态装载。
+- H417：槽 0 为 4 KiB 代码/常量（RX，`0x1D`），槽 1 为 8 KiB 数据/栈（RW，`0x1B`），槽 3 拒绝其余地址（`0x18`）。V3F 在 U 态响应中断时会检查向量表的取指权限，因此 V3F 的槽 2 给向量表单独留 1 KiB 只执行权限（`0x1C`）；V5F 和 V4F 不查这项，槽 2 关闭。
+- 单核：U 代码和常量放 Flash XIP（不占 SRAM），U 数据放 SRAM `.bss (NOLOAD)`；RAM `<= 12 KiB` 开启 M/U 时自动启用 `TX_TIMER_PROCESS_IN_ISR`。
+- 青稞专用控制位：H417 清 `0xBC0` bit 5 并锁 `0x804` bit 31；V4F（CH32V307 实测）则是 `0xBC0` bit 5 置 1 才屏蔽 U 态 `0x800` 中断映射，且 `0x804` 无 bit 31 锁定。
 
-## 用户线程停止时查哪里
+只要某个外设中断有可能在 U 线程运行时触发，哪怕中断里完全不调用 ThreadX，也必须经过 `WCH_THREADX_IRQ` 换栈，不能写成普通 C 中断函数。
 
-| 现象 | 先看哪里 |
+## 出错先查哪里
+
+| 现象 | 原因和查法 |
 | --- | --- |
-| 创建或调用返回 `TX_PTR_ERROR`、`TX_SIZE_ERROR` | 检查入口、两块栈和缓冲区的范围、大小和对齐。配置检查见 [user.c](../ports/threadx/qingke/i/user.c) |
-| 返回 `TX_CALLER_ERROR` | 检查句柄下标及其授权的操作是否匹配 |
-| 线程状态为 `TX_COMPLETED` | 用户入口已经返回。示例遇到 API 错误也会主动返回，先查最后一次调用的结果 |
-| 线程状态为 `TX_TERMINATED` 且 `wch_user_fault.count` 增加 | 看本核最近一次用户异常的 `thread`、`cause`、`pc`、`address` 和 `sp` |
-| 内核停在 `wch_panic` | 查 [wch_fault.code](porting.md#九调试排错与常见故障码) |
+| 创建或调用返回 `TX_PTR_ERROR` / `TX_SIZE_ERROR` | 入口、两块栈或消息缓冲越界、未对齐或大小不够，对照 [user.c](../ports/threadx/qingke/i/user.c) 核对参数 |
+| 返回 `TX_CALLER_ERROR` | 授权表下标和调用的操作不匹配 |
+| 线程变 `TX_COMPLETED` 且 `wch_user_fault.count == 0` | 用户入口函数自己返回（常见于接口报错后主动退出） |
+| 线程变 `TX_TERMINATED` 且 `wch_user_fault.count > 0` | 查本核 `wch_user_fault` 的 `cause`、`pc`、`address`、`sp`：`1` 取指越界、`2` 非法或特权指令、`5` 读越界、`7` 写越界、`0xFFFFFFFF` 用户栈越界或未 16 字节对齐，其他线程照常运行 |
+| 整核停机（`wch_fault != 0`） | 查 [ThreadX 故障码表](threadx.md#6-双核-h417-和排错速查)（`0xE2` CSR 校验失败、`0xE3` PMP 读回不一致、`0xE6` 内核栈溢出） |

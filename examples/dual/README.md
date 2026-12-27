@@ -24,7 +24,7 @@ cmake --preset dual-release -B build/examples/dual-queue -DWCH_EXAMPLE=queue
 cmake --build build/examples/dual-queue
 ```
 
-构建时会自动生成[组合镜像](../../docs/porting.md#1-五个-elf-与两个组合-bin)。V3F 单核用 `v3f.bin`，V5F 单核用 `v5f_pair.bin`，双核 AMP 用 `amp_pair.bin`。三种镜像都从程序区偏移 `0` 写入，写完回读比对，详见[原厂工具烧录](../../tools/README.md#用原厂工具烧录)。
+构建时会自动生成[组合镜像](../../docs/threadx.md#6-双核-h417-和排错速查)。V3F 单核用 `v3f.bin`，V5F 单核用 `v5f_pair.bin`，双核 AMP 用 `amp_pair.bin`。三种镜像都从程序区偏移 `0` 写入，写完回读比对，详见[原厂工具烧录](../../tools/README.md#用原厂工具烧录)。
 
 烧录后接好 USART2（PA2 接串口模块 RX，115200 8N1）。输出第一列为核编号（`3` 为 V3F，`5` 为 V5F），中间为事件名，末尾为 8 位十六进制数：
 
@@ -51,15 +51,15 @@ cmake --build --preset dual-user
 
 - 单核镜像（`v3f` / `v5f`）编译 [user_mode.c](user_mode.c)：U 态线程 `count_samples` 每秒调用 `wch_u_sleep` 和 `wch_u_queue_send` 向队列发送计数，M 态线程 `print_count` 取出并从串口打印。
 - 双核 AMP 镜像（`amp_v3f` / `amp_v5f`）编译 [user_amp.c](user_amp.c)。U 态线程每 10 ms 上报序号，M 态线程每次收消息推进一次 `amp_poll()`，每满 100 条输出 `count` 和 `peer`。
-- 两种示例的 U 态线程都只持有 `SEND_COUNT`（下标 0）一个句柄。用户函数标记为 `WCH_USER_CODE`，`user_stack` 和 `producer_stack` 分别为 2 KiB 的 U 栈和内核栈。开启 PMP 后，U 态不能直接访问串口、AMP 或内核对象。同核 U 线程共享的代码区和数据区大小见[混合态速查](../../docs/user-mode.md#pmp-的实际范围)。
+- 两种示例的 U 态线程都只持有 `SEND_COUNT`（下标 0）一个句柄。用户函数标记为 `WCH_USER_CODE`，`user_stack` 和 `producer_stack` 分别为 2 KiB 的 U 栈和内核栈。开启 PMP 后，U 态不能直接访问串口、AMP 或内核对象。同核 U 线程共享的代码区和数据区大小见 [M/U 与 PMP 指南](../../docs/user-mode.md#底层原理与-pmp-布局要点)。
 
 ### 计数停止时的 AMP 握手
 
 `user_amp.c` 的 M 线程每次最多等队列 1 秒。若返回 `TX_QUEUE_EMPTY`，它仍调用 `amp_poll()`，再记录 `counter stopped` 和本核最近的 `wch_user_fault.cause`。因此单侧 U 线程退出或异常终止后，M 线程仍可回应对核。若对核确实停止应答，超过 5 秒仍会报 `0xA1`。
 
-官方板 AMP 模式只有 V3F 发送串口日志。V5F 计数停止时，用调试器查看 V5F 的 `producer` 和 `wch_user_fault`。单核运行的 `user_mode.c` 一直等待队列，计数停止时也需用调试器检查。具体见[按线程状态排查](../../docs/user-mode-porting.md#2-线程停住时按三类情况排查)。
+官方板 AMP 模式只有 V3F 发送串口日志。V5F 计数停止时，用调试器查看 V5F 的 `producer` 和 `wch_user_fault`。单核运行的 `user_mode.c` 一直等待队列，计数停止时也需用调试器检查。具体见[出错先查哪里](../../docs/user-mode.md#出错先查哪里)。
 
 ## 改成自己的应用
 
-- 接入外设中断时，不要直接写 `__attribute__((interrupt))` 函数，请按[移植说明](../../docs/porting.md#2-给自己的应用接入外设中断)用 `WCH_THREADX_IRQ` 把向量绑到普通 C 回调，在回调里以 `TX_NO_WAIT` 唤醒线程。
+- 接入外设中断时，不要直接写 `__attribute__((interrupt))` 函数，请按 [ThreadX 移植文档](../../docs/threadx.md#5-接节拍和自己的外设中断)用 `WCH_THREADX_IRQ` 把向量绑到普通 C 回调，在回调里以 `TX_NO_WAIT` 唤醒线程。
 - 双核应用若沿用 `amp.c` 心跳通道，请保持高频调用 `amp_poll()`（避免触发 5 秒对端超时 `0xA1`）；不需要该通道时可直接以 [basic.c](basic.c) / [queue.c](queue.c) 为起点，替换成自己的 IPC 或共享内存协议。

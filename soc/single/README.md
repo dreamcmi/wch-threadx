@@ -11,4 +11,4 @@
 - [fault.S](fault.S) 提供纯 M 态下的 `NMI_Handler` / `HardFault_Handler`，只用寄存器记录 `mepc` 和 `mcause`，避免在坏栈上调用 C。
 - [user_mode.c](user_mode.c)、[pmp.c](pmp.c) 与 [pmp_stub.c](pmp_stub.c) 仅在启用 `WCH_USER_MODE` 时由 CMake 按模块装配：负责核级 CSR 加固（`0xBC0` / `0x804`）与 4 区域静态 NAPOT PMP 配置，无硬件 PMP 或关闭 `WCH_PMP` 时链接空桩，不往纯 M 态文件中叠条件编译宏。
 
-修改定时器或增加中断前先看[单核移植说明](../../docs/single.md)。
+修改定时器或增加中断前先看 [ThreadX 内核文档](../../docs/threadx.md)。

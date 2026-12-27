@@ -16,4 +16,4 @@
 
 默认跑纯 M 态。启用 `WCH_USER_MODE` 才链接 `user.c`。`WCH_FAST_SWITCH` 控制主动切换，`WCH_FAST_ECALL` 控制同步系统调用。手写汇编必须遵守当前 ABI，保留 s0～s11 和硬浮点下的 fs0～fs11。异步中断和用户故障仍用完整帧。
 
-改栈帧时一起核对 [公共调度](../dispatch.c) 和 `user.c` 的静态断言。各条路径的栈预算见[移植详解](../../../../docs/porting.md#五栈帧布局与上下文切换)，用户线程的双栈、抢占和故障处理见 [M/U 移植](../../../../docs/user-mode-porting.md)。
+改栈帧时一起核对 [公共调度](../dispatch.c) 和 `user.c` 的静态断言。各条路径的栈预算见 [ThreadX 内核文档](../../../../docs/threadx.md#适配效果)，用户线程的双栈、抢占和故障处理见 [M/U 与 PMP 指南](../../../../docs/user-mode.md)。

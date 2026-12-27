@@ -4,7 +4,7 @@
 
 # NetX Duo 网络端口
 
-按 MAC 寄存器和 DMA 描述符格式选择端口。CH32V307 和 CH32V317 使用同一套 [ETH MAC](eth/README.md)，分别连接片内 10M 和 10/100M PHY。两种速率共用一份 `wch_netx_driver()`。
+按 MAC 寄存器和 DMA 描述符格式选择端口。CH32V307 和 CH32V317 使用同一套 [ETH MAC](eth/README.md)，分别连接片内 10M 和 10/100M PHY。两种速率共用一份 `wch_netx_driver()`。整体适配情况、实测速率和移植方法见 [docs/netxduo.md](../../docs/netxduo.md)。
 
 | 改动对象 | 入口 |
 | --- | --- |

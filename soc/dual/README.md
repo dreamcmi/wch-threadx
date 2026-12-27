@@ -20,4 +20,4 @@
 
 - 换节拍源直接改 [configs/dual/wch_timers.h](../../configs/dual/wch_timers.h) 或在 CMake 传 `-DWCH_V3F_TIM=.. -DWCH_V5F_TIM=..`（`systick` 或 `2`～`7`），不要手改 `vectors.S` 里的向量名。使用 SysTick 时禁止在内核启动后调用原厂 SDK 的 `Delay_Init` / `Delay_Us` / `Delay_Ms`。
 - `tick.c` 里不操作 `RCC`。所有定时器的时钟使能和 `NVIC_SetAllocateIRQ` 都在 V3F 唤醒 V5F 前由 `boot.c` 的 `route_timers()` 一次性完成，避免两核并发读改写 RCC。
-- 接入自己的外设中断时，不要往 `vectors.S` 里塞业务代码，在应用目录另建 `.S` 文件用 `WCH_THREADX_IRQ` 绑定即可，写法见[移植说明](../../docs/porting.md#2-给自己的应用接入外设中断)。
+- 接入自己的外设中断时，不要往 `vectors.S` 里塞业务代码，在应用目录另建 `.S` 文件用 `WCH_THREADX_IRQ` 绑定即可，写法见 [ThreadX 外设中断接入](../../docs/threadx.md#5-接节拍和自己的外设中断)。

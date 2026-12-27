@@ -61,7 +61,7 @@ clang-format --style=file --dry-run --Werror examples/dual/basic.c
 
 ## 新芯片移植顺序
 
-先按[新增目标](docs/add-target.md)核对手册和 EVT，在 [targets.json](manifests/targets.json) 登记板型。参考 [H417 基础移植](docs/porting.md) 和 [M/U 移植教程](docs/user-mode-porting.md)决定哪些代码能复用。芯片地址、向量号、镜像名和运行模式留在系列实现里，公共命令从构建目录核对目标，不能遇到未知板型就套用默认板。
+先按[新增目标](docs/add-target.md)核对手册和 EVT，在 [targets.json](manifests/targets.json) 登记板型。参考 [ThreadX 移植文档](docs/threadx.md) 和 [M/U 指南](docs/user-mode.md)决定哪些代码能复用。芯片地址、向量号、镜像名和运行模式留在系列实现里，公共命令从构建目录核对目标，不能遇到未知板型就套用默认板。
 
 1. **先核对硬件。** 确认完整料号、板型、时钟、Flash/SRAM、启动核、调试口和串口。核对通用寄存器数量、指令集、浮点能力、ABI、PFIC、CSR、向量表、硬件压栈和异常返回方式。不要照搬 H417 的寄存器值、中断号、内存地址或双核布局。
 2. **选处理器端口。** 只有上下文和异常约定兼容时才复用 [qingke](ports/threadx/qingke/README.md)。调度和中断绑定放在公共目录，栈帧和切换汇编按 ABI 放在 `i/`（32 个通用寄存器）或 `e/`（16 个通用寄存器）。每个镜像只引入一套。纯整数构建须确认应用、内核、ISR 和链接库都不使用硬件浮点，才能省略浮点现场。带 FPU 的目标也按实际编译和运行配置选帧。
@@ -73,7 +73,7 @@ clang-format --style=file --dry-run --Werror examples/dual/basic.c
 ### 青稞端口的中断、用户态和双核约定
 
 - 使用现有端口时，调用 ThreadX 或可能打断 U 线程的外设中断通过 `WCH_THREADX_IRQ` 进入统一汇编入口。C 回调用普通函数，及时确认并清除中断源，只使用允许在 ISR 调用的 API，等待参数用 `TX_NO_WAIT`。不要叠加 `interrupt` 属性或自行开启嵌套。
-- 默认运行在纯 M 态，`WCH_USER_MODE` 和 `WCH_PMP` 默认关闭。按目标能力分别验证，PMP 依赖 M/U。每个用户线程独占两块栈，异常入口写栈前切换到可信 M 栈。M 态检查句柄、权限和缓冲区，退出异常后再以线程身份执行可阻塞服务。保留官方线程外壳和退出语义。仅切换特权级不能保证内存隔离。H417 同核的 U 线程共享[静态 PMP 用户区](docs/user-mode.md#pmp-的实际范围)。
+- 默认运行在纯 M 态，`WCH_USER_MODE` 和 `WCH_PMP` 默认关闭。按目标能力分别验证，PMP 依赖 M/U。每个用户线程独占两块栈，异常入口写栈前切换到可信 M 栈。M 态检查句柄、权限和缓冲区，退出异常后再以线程身份执行可阻塞服务。保留官方线程外壳和退出语义。仅切换特权级不能保证内存隔离。H417 同核的 U 线程共享[静态 PMP 用户区](docs/user-mode.md#底层原理与-pmp-布局要点)。
 - AMP 每个核独立链接和运行一套 ThreadX，各自管理调度、栈、节拍和内核对象。跨核用明确的共享内存协议、同步和内存屏障，不直接传递 ThreadX 对象指针或本核句柄。H417 分别验证 V3F 单核、含 V3F 引导的 V5F 单核、双核 AMP。
 
 ## 测试与验收

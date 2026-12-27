@@ -15,7 +15,7 @@
 
 ## 升级 EVT 或 Eclipse ThreadX 组件版本
 
-单核系列对照见[使用说明](../docs/single.md)。CH564 和 CH581M 走本机原厂 MRS3 模板，`mrs://` 只定位到安装目录，查找路径见[工具说明](../tools/README.md)。修改这些包时也要更新摘要，并核实版本号来源。
+单核系列对照见 [ThreadX 内核文档](../docs/threadx.md#适配情况)。CH564 和 CH581M 走本机原厂 MRS3 模板，`mrs://` 只定位到安装目录，查找路径见[工具说明](../tools/README.md)。修改这些包时也要更新摘要，并核实版本号来源。
 
 1. 核实新版本包的官方来源，算好压缩包 SHA-256（Eclipse 组件同时核对 ZIP 注释里的 Git 提交号），更新 `versions.cmake`。NetX Duo 升级时还须检查 [GNU 端口头](../cmake/single/netx.cmake)的实现和摘要。USBX 升级时核对 [Generic 端口和设备栈源文件](../cmake/single/usbx.cmake)。
 2. 运行 `python tools/fetch.py --target ch32h417qeu6` 校验缓存并按需解压到 `third_party/`。其他板换成相应的目录名。发现本地改过的原厂文件时会停止。

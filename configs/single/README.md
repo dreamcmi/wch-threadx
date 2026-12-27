@@ -19,4 +19,4 @@
 
 在支持 M/U 的型号上，启用 `WCH_USER_MODE` 且 RAM 不超过 12 KiB 时，[单核构建配置](../../cmake/single/user-mode.cmake) 会定义 `TX_TIMER_PROCESS_IN_ISR`，省去定时器线程。此时和 2～8 KiB 的配置一样，回调使用中断栈，只能调用允许在 ISR 中使用的服务，不能等待。用户线程的两块栈另见 [M/U 与 PMP 速查](../../docs/user-mode.md)。
 
-独立启动栈在 [memory()](../../tools/single/prepare.py) 划分。切换 `WCH_TIM` 见[节拍选择](../../docs/single.md#定时器怎么换)。加回调、用大局部变量或接入库后，都要重新检查栈余量。
+独立启动栈在 [memory()](../../tools/single/prepare.py) 划分。切换 `WCH_TIM` 见[节拍选择](../../docs/threadx.md#5-接节拍和自己的外设中断)。加回调、用大局部变量或接入库后，都要重新检查栈余量。

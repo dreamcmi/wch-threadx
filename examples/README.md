@@ -14,5 +14,5 @@
 所有示例都包含 [example.h](example.h)。`tx_application_define()` 先调用 `example_init()`，在创建应用对象前用 `tx_thread_stack_error_notify()` 注册本核的线程栈错误通知。复制示例时请保留这个头文件及其相对路径。
 
 - M 态调用预期成功的 API 时用 `example_check()` 核对结果。注册通知或其他调用失败会以 `0x20` 停机，`wch_fault_detail` 保存原始返回值。允许超时的调用先单独处理预期的超时状态。
-- ThreadX 发现线程栈异常时，回调以 `0xE6` 停机，`wch_fault_detail` 保存出错的 `TX_THREAD` 地址。中断栈哨兵损坏由端口单独报告 `0xE1`。混合态下 ThreadX 检查的是线程的内核栈，U 栈异常另查 [wch_user_fault](../docs/user-mode.md#用户线程停止时查哪里)。
+- ThreadX 发现线程栈异常时，回调以 `0xE6` 停机，`wch_fault_detail` 保存出错的 `TX_THREAD` 地址。中断栈哨兵损坏由端口单独报告 `0xE1`。混合态下 ThreadX 检查的是线程的内核栈，U 栈异常另查 [wch_user_fault](../docs/user-mode.md#出错先查哪里)。
 - U 态示例检查 `wch_u_sleep()` 和 `wch_u_queue_send()` 的返回值。调用失败时计数线程直接返回，由 ThreadX 线程外壳完成退出。
