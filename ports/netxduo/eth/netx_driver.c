@@ -4,12 +4,35 @@
  * @brief WCH ETH MAC 的 NetX Duo IPv4 驱动，链式 DMA 直接读写包池。
  */
 #include "netx_driver.h"
+#include "nx_packet.h"
 #include "ethernet.h"
 #include <string.h>
 
+#ifndef WCH_ETH_RX_COUNT
+#define WCH_ETH_RX_COUNT 4
+#endif
+
+#ifndef WCH_ETH_TX_CHECKSUM
+#define WCH_ETH_TX_CHECKSUM 0
+#endif
+
 #if WCH_ETH_RX_CHECKSUM
-#define MAC_CHECKSUM_CAPS                                                                          \
+#define MAC_RX_CAPS                                                                                \
     (NX_INTERFACE_CAPABILITY_TCP_RX_CHECKSUM | NX_INTERFACE_CAPABILITY_UDP_RX_CHECKSUM)
+#else
+#define MAC_RX_CAPS 0u
+#endif
+
+#if WCH_ETH_TX_CHECKSUM
+#define MAC_TX_CAPS                                                                                \
+    (NX_INTERFACE_CAPABILITY_IPV4_TX_CHECKSUM | NX_INTERFACE_CAPABILITY_TCP_TX_CHECKSUM |          \
+     NX_INTERFACE_CAPABILITY_UDP_TX_CHECKSUM | NX_INTERFACE_CAPABILITY_ICMPV4_TX_CHECKSUM)
+#else
+#define MAC_TX_CAPS 0u
+#endif
+
+#if WCH_ETH_RX_CHECKSUM || WCH_ETH_TX_CHECKSUM
+#define MAC_CHECKSUM_CAPS (MAC_RX_CAPS | MAC_TX_CAPS)
 #endif
 
 #ifndef WCH_ETH_RX_BYTES
@@ -26,7 +49,7 @@
 
 enum
 {
-    RX_COUNT = 4,
+    RX_COUNT = WCH_ETH_RX_COUNT,
     TX_COUNT = WCH_ETH_TX_COUNT,
     MTU = 1500,
     HEADER = 14,
@@ -38,7 +61,7 @@ enum
     ARP = 0x0806,
     RARP = 0x8035,
     DMA_IRQ = ETH_DMA_IT_NIS | ETH_DMA_IT_AIS | ETH_DMA_IT_R | ETH_DMA_IT_T | ETH_DMA_IT_RBU |
-              ETH_DMA_IT_FBE | ETH_DMA_IT_TU,
+        ETH_DMA_IT_FBE | ETH_DMA_IT_TU,
     IRQ_MASK = DMA_IRQ | WCH_ETH_PHY_IRQ
 };
 
@@ -56,6 +79,7 @@ static NX_IP *owner;
 static NX_INTERFACE *interface;
 static UCHAR mac[6];
 static UINT rx_head, tx_head, tx_tail, tx_used, enabled, ready;
+static ULONG tx_tail_since;
 static volatile UINT bus_error;
 static volatile ULONG rx_interrupts, rx_unavailable;
 static volatile UINT resume_rx;
@@ -171,6 +195,49 @@ static void stop_mac(void)
     }
 }
 
+#if WCH_ETH_TX_ALIGN_4
+/** @brief 与 nx_packet_transmit_release 一致，判断包是否仍挂在 TCP 重传队列上。
+ *  @param packet 在 IP 保护锁下检查的发送包。
+ *  @return 非零表示 NetX 仍需保留此包以处理 ACK 或重传。
+ */
+static int tcp_queued(const NX_PACKET *packet)
+{
+    const NX_PACKET *next = packet->nx_packet_union_next.nx_packet_tcp_queue_next;
+    return next != (NX_PACKET *)NX_PACKET_ALLOCATED && next != (NX_PACKET *)NX_PACKET_FREE;
+}
+#endif
+
+/** @brief 仅回收 DMA 已交还 OWN 的发送槽，按需归还关联的原包。
+ *  @param force 非零时也归还尚未确认的 TCP 包。平时等 ACK，避免同批旧 ACK 触发
+ *               虚假快速重传。队头停留满 50 ms 后由下一次 poll_link 强制回收。
+ */
+static void reclaim_tx(int force)
+{
+    while (tx_used && !(tx[tx_tail].Status & ETH_DMATxDesc_OWN))
+    {
+#if WCH_ETH_TX_ALIGN_4
+        NX_PACKET *p = tx_packet[tx_tail];
+        if (!force && p && tcp_queued(p))
+            break;
+#else
+        (void)force;
+#endif
+        dma_fence();
+        if (tx[tx_tail].Status & ETH_DMATxDesc_ES)
+            ++stats.errors;
+        else
+            ++stats.sent;
+        if (tx_packet[tx_tail])
+        {
+            nx_packet_transmit_release(tx_packet[tx_tail]);
+            tx_packet[tx_tail] = NX_NULL;
+        }
+        tx_tail = (tx_tail + 1) % TX_COUNT;
+        --tx_used;
+        tx_tail_since = tx_time_get();
+    }
+}
+
 /** @brief 重试间隔留给 PHY 完成关闭，等待期间不阻塞 IP 线程。 */
 static void poll_link(void)
 {
@@ -206,25 +273,11 @@ static void poll_link(void)
         interface->nx_interface_link_up = NX_TRUE;
         _nx_ip_driver_link_status_event(owner, interface->nx_interface_index);
     }
-}
-
-/** @brief DMA 交还 OWN 后才能归还包，TCP 重传队列的包由协议栈决定何时释放。 */
-static void reclaim_tx(void)
-{
-    while (tx_used && !(tx[tx_tail].Status & ETH_DMATxDesc_OWN))
+    else if (link)
     {
-        dma_fence();
-        if (tx[tx_tail].Status & ETH_DMATxDesc_ES)
-            ++stats.errors;
-        else
-            ++stats.sent;
-        if (tx_packet[tx_tail])
-        {
-            nx_packet_transmit_release(tx_packet[tx_tail]);
-            tx_packet[tx_tail] = NX_NULL;
-        }
-        tx_tail = (tx_tail + 1) % TX_COUNT;
-        --tx_used;
+        reclaim_tx(0);
+        if (tx_used && tx_time_get() - tx_tail_since >= TX_TIMER_TICKS_PER_SECOND / 20)
+            reclaim_tx(1);
     }
 }
 
@@ -244,11 +297,64 @@ static void write_eth_header(UCHAR *header, const NX_IP_DRIVER *request, UINT ty
     header[13] = type;
 }
 
+#if WCH_ETH_TX_ALIGN_4
+/** @brief 将 4 字节对齐的载荷快速复制到 2 mod 4 的以太帧载荷区，全程保持 32 位对齐访存。
+ *  @param dst 对齐发送槽的载荷起点（frame + 14，即 2 mod 4）。
+ *  @param src 源载荷起点。
+ *  @param length 载荷字节数。
+ */
+static void copy_aligned_payload(UCHAR *dst, const UCHAR *src, ULONG length)
+{
+    if ((((uintptr_t)src & 3u) != 0u) || length < 4u)
+    {
+        memcpy(dst, src, length);
+        return;
+    }
+    const uint32_t *s = (const uint32_t *)src;
+    uint32_t *d = (uint32_t *)(dst + 2u);
+    uint32_t cur = *s++;
+    dst[0] = (UCHAR)cur;
+    dst[1] = (UCHAR)(cur >> 8);
+    uint32_t carry = cur >> 16;
+    ULONG words = (length - 4u) >> 2;
+    while (words >= 4u)
+    {
+        uint32_t w0 = s[0], w1 = s[1], w2 = s[2], w3 = s[3];
+        s += 4;
+        d[0] = carry | (w0 << 16);
+        d[1] = (w0 >> 16) | (w1 << 16);
+        d[2] = (w1 >> 16) | (w2 << 16);
+        d[3] = (w2 >> 16) | (w3 << 16);
+        carry = w3 >> 16;
+        d += 4;
+        words -= 4u;
+    }
+    while (words--)
+    {
+        uint32_t next = *s++;
+        *d++ = carry | (next << 16);
+        carry = next >> 16;
+    }
+    UCHAR *tail = (UCHAR *)d;
+    tail[0] = (UCHAR)carry;
+    tail[1] = (UCHAR)(carry >> 8);
+    ULONG rem = length & 3u;
+    if (rem)
+    {
+        const UCHAR *src_tail = (const UCHAR *)s;
+        for (ULONG i = 0; i < rem; ++i)
+            tail[2u + i] = src_tail[i];
+    }
+}
+#endif
+
 /** @brief 使用现有头部预留区或对齐发送槽发送单帧，不移动 NetX 的 IP 指针。 */
 static UINT send_frame(NX_IP_DRIVER *request, UINT type)
 {
     NX_PACKET *packet = request->nx_ip_driver_packet;
-    reclaim_tx();
+    reclaim_tx(0);
+    if (tx_used == TX_COUNT)
+        reclaim_tx(1);
     if (!interface->nx_interface_link_up || tx_used == TX_COUNT || packet->nx_packet_length > MTU ||
         (!WCH_ETH_TX_ALIGN_4 &&
          packet->nx_packet_prepend_ptr - packet->nx_packet_data_start < HEADER))
@@ -257,9 +363,23 @@ static UINT send_frame(NX_IP_DRIVER *request, UINT type)
         nx_packet_transmit_release(packet);
         return NX_NOT_SUCCESSFUL;
     }
+    uint32_t desc_flags =
+        ETH_DMATxDesc_TCH | ETH_DMATxDesc_FS | ETH_DMATxDesc_LS | ETH_DMATxDesc_OWN;
+#if WCH_ETH_TX_CHECKSUM
+    if (type == IPV4)
+    {
+        ULONG cap = packet->nx_packet_interface_capability_flag;
+        if (cap &
+            (NX_INTERFACE_CAPABILITY_TCP_TX_CHECKSUM | NX_INTERFACE_CAPABILITY_UDP_TX_CHECKSUM |
+             NX_INTERFACE_CAPABILITY_ICMPV4_TX_CHECKSUM))
+            desc_flags |= ETH_DMATxDesc_CIC_TCPUDPICMP_Full;
+        else if (cap & NX_INTERFACE_CAPABILITY_IPV4_TX_CHECKSUM)
+            desc_flags |= ETH_DMATxDesc_CIC_IPV4Header;
+    }
+#endif
 #if WCH_ETH_TX_ALIGN_4
     /* 部分芯片（如 CH32H417）的 ETH TX DMA 忽略 Buffer1Addr 低 2 位，要求 4 字节对齐。
-       以太头 14 字节使 NetX 原地帧头位于 2 mod 4，因此复制到对齐发送槽并立即归还包。 */
+       以太头 14 字节使 NetX 原地帧头位于 2 mod 4，因此复制到对齐发送槽。 */
     UCHAR *frame = tx_bounce[tx_head];
     write_eth_header(frame, request, type);
     ULONG copied = packet->nx_packet_length;
@@ -268,22 +388,29 @@ static UINT send_frame(NX_IP_DRIVER *request, UINT type)
         UINT status = nx_packet_data_extract_offset(packet, 0, frame + HEADER,
                                                     packet->nx_packet_length, &copied);
         ULONG expected = packet->nx_packet_length;
-        nx_packet_transmit_release(packet);
         if (status || copied != expected)
         {
             ++stats.errors;
+            nx_packet_transmit_release(packet);
             return NX_INVALID_PACKET;
         }
         ++stats.copied_chains;
     }
     else
+        copy_aligned_payload(frame + HEADER, packet->nx_packet_prepend_ptr, copied);
+    /* DMA 只读发送槽。UDP 和控制包复制后立即归还，给 RX 换包留出主池余量。
+       TCP 数据包仍交由 reclaim_tx 处理，避免提前标记 NX_DRIVER_TX_DONE。 */
+    if (tcp_queued(packet))
+        tx_packet[tx_head] = packet;
+    else
     {
-        memcpy(frame + HEADER, packet->nx_packet_prepend_ptr, copied);
+        tx_packet[tx_head] = NX_NULL;
         nx_packet_transmit_release(packet);
     }
-    tx_packet[tx_head] = NX_NULL;
     tx[tx_head].Buffer1Addr = (uintptr_t)frame;
     tx[tx_head].ControlBufferSize = copied + HEADER;
+    if (tx_used + 4u >= TX_COUNT)
+        desc_flags |= ETH_DMATxDesc_IC;
 #else
     /* CH32FV2x_V3xRM 27.1.6.4.1 要求一帧只用一个描述符和一个缓冲区。 */
     if (packet->nx_packet_next)
@@ -317,11 +444,13 @@ static UINT send_frame(NX_IP_DRIVER *request, UINT type)
     tx_packet[tx_head] = packet;
     tx[tx_head].Buffer1Addr = (uintptr_t)header;
     tx[tx_head].ControlBufferSize = packet->nx_packet_length + HEADER;
+    desc_flags |= ETH_DMATxDesc_IC;
 #endif
     dma_fence();
-    tx[tx_head].Status = ETH_DMATxDesc_TCH | ETH_DMATxDesc_FS | ETH_DMATxDesc_LS |
-                         ETH_DMATxDesc_IC | ETH_DMATxDesc_OWN;
+    tx[tx_head].Status = desc_flags;
     tx_head = (tx_head + 1) % TX_COUNT;
+    if (!tx_used)
+        tx_tail_since = tx_time_get();
     ++tx_used;
     dma_fence();
     ETH->DMASR = ETH_DMASR_TBUS;
@@ -394,7 +523,7 @@ static void receive_frames(void)
             /* 扫描本轮 RX 期间，前面发出的 ACK 可能已经完成。换包前先归还这些包。 */
             NX_PACKET_POOL *pool = owner->nx_ip_default_packet_pool;
             if (tx_used && pool->nx_packet_pool_available <= pool->nx_packet_pool_low_watermark)
-                reclaim_tx();
+                reclaim_tx(1);
             if (nx_packet_allocate(pool, &replacement, NX_RECEIVE_PACKET, NX_NO_WAIT) == NX_SUCCESS)
             {
                 arm_rx(slot, replacement);
@@ -453,7 +582,7 @@ static UINT initialize(NX_IP_DRIVER *request)
     ULONG low = ((ULONG)mac[2] << 24) | ((ULONG)mac[3] << 16) | ((ULONG)mac[4] << 8) | mac[5];
     if (owner->nx_ip_default_packet_pool->nx_packet_pool_payload_size < WCH_NETX_PAYLOAD ||
         owner->nx_ip_default_packet_pool->nx_packet_pool_total <= RX_COUNT ||
-#if WCH_ETH_RX_CHECKSUM
+#if WCH_ETH_RX_CHECKSUM || WCH_ETH_TX_CHECKSUM
         nx_ip_interface_capability_set(owner, index, MAC_CHECKSUM_CAPS) ||
 #endif
         nx_ip_interface_mtu_set(owner, index, MTU) ||
@@ -508,8 +637,14 @@ static UINT handle_request(NX_IP_DRIVER *request)
     case NX_LINK_DEFERRED_PROCESSING:
         if (ready && interface->nx_interface_link_up)
         {
-            reclaim_tx();
+#if WCH_ETH_TX_ALIGN_4
+            /* 先收完本轮突发帧再回收已完成且无需保留的发送包，避免触发 NetX 虚假快速重传。 */
             receive_frames();
+            reclaim_tx(0);
+#else
+            reclaim_tx(1);
+            receive_frames();
+#endif
         }
         return NX_SUCCESS;
     case NX_LINK_PACKET_SEND:
@@ -523,7 +658,7 @@ static UINT handle_request(NX_IP_DRIVER *request)
     case NX_LINK_GET_STATUS:
         *request->nx_ip_driver_return_ptr = interface->nx_interface_link_up;
         return NX_SUCCESS;
-#if WCH_ETH_RX_CHECKSUM
+#if WCH_ETH_RX_CHECKSUM || WCH_ETH_TX_CHECKSUM
     case NX_INTERFACE_CAPABILITY_GET:
         *request->nx_ip_driver_return_ptr = MAC_CHECKSUM_CAPS;
         return NX_SUCCESS;

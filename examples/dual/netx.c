@@ -9,10 +9,12 @@
 
 #define WCH_NETX_NAME "H417"
 #define WCH_NETX_DEFAULT_IP IP_ADDRESS(169, 254, 41, 7)
-/* H417 每核拥有 256 KiB 以上 SRAM，提供 16 个主池包和 8 段 TCP 窗口。 */
-#define PACKET_COUNT 16u
-#define TCP_WINDOW (8u * 1460u)
-#define UDP_DEPTH 8u
+/* H417 每核拥有 256 KiB 以上 SRAM，配 64 包主池、36 段 TCP 窗口（51 KiB）与 32 槽 UDP，
+ * 在对端开启中断聚合的链路上也能维持 100 Mbps 全双工线速。 */
+#define PACKET_COUNT 64u
+#define CONTROL_COUNT 8u
+#define TCP_WINDOW (36u * 1460u)
+#define UDP_DEPTH 32u
 #define ARP_COUNT 8u
 #define APP_STACK_BYTES 2048u
 #define IP_STACK_BYTES 3072u

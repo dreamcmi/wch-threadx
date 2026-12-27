@@ -8,16 +8,18 @@
 
 #include "ch32h417_eth.h"
 
-/* 芯片层为共用 ETH MAC 驱动选择发送槽、直接递交和硬件接收校验和。
+/* 芯片层为共用 ETH MAC 驱动选择收发槽、直接递交和硬件接收校验和。
  * 实板确认 CH32H417 ETH TX DMA 忽略 Buffer1Addr 低 2 位，需 4 字节对齐发送槽；
  * RX DMA 结束时可写至下一个 32 字节边界，须预留 32 字节尾余量防止覆写相邻 NX_PACKET 头。
- * 400 MHz V5F 突发发送 8 个满长 TCP 段加 ACK 时可瞬间占满 8 槽，取 12 槽避免满队丢包。 */
-#define WCH_ETH_TX_COUNT 12
+ * 直连主机允许 64 个 UDP 满帧同时在途。每帧独占一个对齐发送槽，避免发满后丢包。 */
+#define WCH_ETH_RX_COUNT 16
+#define WCH_ETH_TX_COUNT 64
 #define WCH_ETH_RX_BYTES 1524u
 #define WCH_ETH_RX_TAIL_PAD 32u
 #define WCH_ETH_TX_ALIGN_4 1
 #define WCH_ETH_DIRECT_RX 1
 #define WCH_ETH_RX_CHECKSUM 1
+#define WCH_ETH_TX_CHECKSUM 0
 #define WCH_ETH_HAS_100M 1
 #define WCH_ETH_PHY_IRQ 0u
 

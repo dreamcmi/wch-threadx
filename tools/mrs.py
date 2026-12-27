@@ -470,7 +470,8 @@ def export_core(build, folder, target, core, mode):
         nx_required = {"WCH_NETX", "WCH_NETX_PAYLOAD=1568u", "NX_DISABLE_IPV6",
                        "NX_DRIVER_DEFERRED_PROCESSING", "NX_ENABLE_LOW_WATERMARK",
                        "NX_ENABLE_DUAL_PACKET_POOL", "NX_ENABLE_INTERFACE_CAPABILITY",
-                       "NX_TCP_MAXIMUM_TX_QUEUE=8", "NX_IP_PERIODIC_RATE=TX_TIMER_TICKS_PER_SECOND"}
+                       "NX_TCP_MAXIMUM_TX_QUEUE=36", "NX_TCP_MAXIMUM_RX_QUEUE=40",
+                       "NX_IP_PERIODIC_RATE=TX_TIMER_TICKS_PER_SECOND"}
         drivers = {groups["Board"] / "ethernet.c", groups["SoC"] / "ethernet.c", mac / "netx_driver.c"}
         require(nx_required <= set(defines) and (directory / "nx_port.h").is_file() and
                 drivers <= sources and "ch32h417_eth.c" in {p.name for p in sources},

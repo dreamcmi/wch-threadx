@@ -17,7 +17,7 @@
 | ThreadX 内核 | [docs/threadx.md](docs/threadx.md) | 164 个料号通过历史离线构建和仿真，13 块实板（含双核 H417、2 KiB RAM V003）主回归通过；另见 [M/U 与 PMP 指南](docs/user-mode.md) |
 | TraceX | [docs/tracex.md](docs/tracex.md) | 已接入单核、双核及中间件，支持节拍计数器与序号两种时间戳，离线 TML 解析和 V317 实板抓取通过 |
 | FileX | [docs/filex.md](docs/filex.md) | V317 的 8 KiB FAT12 RAM 盘已上板验证读写和重挂载，V203 的 4 KiB 盘已通过离线仿真 |
-| NetX Duo | [docs/netxduo.md](docs/netxduo.md) | CH32V307（10M）、CH32V317（100M）与双核 CH32H417（100M，V3F/V5F/AMP）共用驱动，V317 实测 TCP 92.9 Mbps / UDP 94.8 Mbps，H417 V5F 实测 TCP 61.7 Mbps |
+| NetX Duo | [docs/netxduo.md](docs/netxduo.md) | CH32V307（10M）、CH32V317（100M）与双核 CH32H417（100M，V3F/V5F/AMP）共用驱动，V317 实测 TCP 92.9 Mbps / UDP 94.8 Mbps，H417 双核 AMP 长流回显实测 TCP 93.9 Mbps / UDP 94.8 Mbps |
 | USBX | [docs/usbx.md](docs/usbx.md) | CH32V317 P4 高速口 + P6 全速口（CDC ACM / WinUSB / 双口并发），P4 写 39.1 MB/s、三管读 325.7 Mbps |
 
 ## 内核支持进度

@@ -61,9 +61,9 @@ int wch_eth_configure_mac(const unsigned char mac[6])
     mode |= WCH_ETH_RX_CHECKSUM ? ETH_ChecksumOffload_Enable : ETH_ChecksumOffload_Disable;
     ETH->MACCR = mode;
     ETH->MACFFR = ETH_PassControlFrames_BlockAll | ETH_BroadcastFramesReception_Enable;
-    /* 只卸载接收校验和，发送沿用原厂 eth_driver_100M.c 的存储转发模式。 */
+    /* 只卸载接收校验和。关闭发送存储转发并启用第二帧操作，FIFO 达阈值即上链并流水发送。 */
     ETH->DMAOMR = ETH_ForwardErrorFrames_Enable | ETH_ForwardUndersizedGoodFrames_Enable |
-                  ETH_TransmitStoreForward_Enable;
+                  ETH_TransmitStoreForward_Disable | ETH_SecondFrameOperate_Enable;
     ETH->MACA0HR = ((uint32_t)mac[5] << 8) | mac[4];
     ETH->MACA0LR =
         ((uint32_t)mac[3] << 24) | ((uint32_t)mac[2] << 16) | ((uint32_t)mac[1] << 8) | mac[0];

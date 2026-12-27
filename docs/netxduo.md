@@ -24,13 +24,13 @@ V307 与 V317 都按 32 KiB RAM 布局，包池容量很紧：主池每包 1536 
 
 V317 与 H417 的百兆模式均开启 IPv4 延后线程直递（`_nx_ip_packet_receive()`）与 TCP/UDP 硬件接收校验（按 RFC 768 兼容零校验和的未分片 UDP），发送校验和交给 NetX 计算。此外两类芯片存在三处硬件差异：
 
-- **发送对齐与缓冲**：V307/V317 支持 2 字节对齐的发送缓冲区；实板确认 H417 ETH TX DMA 会忽略 `Buffer1Addr` 低 2 位，因此 H417 启用 `WCH_ETH_TX_ALIGN_4=1`，使用 12 个 32 字节对齐的发送缓冲槽，拷贝或提取载荷提交后立即调用 `nx_packet_transmit_release()` 归还包（多段包链不再占用包池），并按原厂例程启用 `ETH_TransmitStoreForward_Enable`。
-- **接收尾余量**：实板确认 H417 RX DMA 结束时可写至下一个 32 字节边界，因此设置 `WCH_ETH_RX_BYTES=1524u`、`WCH_ETH_RX_TAIL_PAD=32u` 与 `WCH_NETX_PAYLOAD=1568u`（编译期静态断言保护，防止覆写相邻 `NX_PACKET` 头）；受益于 H417 每核超过 256 KiB SRAM，主池扩至 16 包、TCP 窗口 8 段、ARP 表 8 项。
+- **发送对齐与缓冲**。V307/V317 支持 2 字节对齐的发送缓冲区。H417 ETH TX DMA 忽略 `Buffer1Addr` 低 2 位，因此开启 `WCH_ETH_TX_ALIGN_4=1`，用 64 个独立发送槽吸收突发流量。UDP 和控制包复制后即可归还原包，TCP 数据包的回收规则见[包和 DMA](../ports/netxduo/eth/README.md#包和-dma)。H417 关闭发送存储转发，启用第二帧操作。
+- **接收尾余量**。H417 RX DMA 结束时可能写至下一个 32 字节边界。设置 `WCH_ETH_RX_BYTES=1524u`、`WCH_ETH_RX_TAIL_PAD=32u` 与 `WCH_NETX_PAYLOAD=1568u`，用编译期静态断言防止覆写相邻 `NX_PACKET` 头。主池有 64 包，16 个接收槽常驻，TCP 窗口为 36 × 1460 字节，UDP 队列深度为 32，ARP 表有 8 项。
 - **空闲 `wfi` 行为**：实板测到 V307 片内 PHY 在 CPU 空闲执行 `wfi` 时会丢收包进度，因此单核网络示例固定定义 `TX_NO_WFI`；H417 在默认 SysTick0/SysTick1 与 `wfi` 空闲下 DMA 和中断唤醒均稳定工作，无需 `TX_NO_WFI`。
 
 ## 适配效果
 
-以下数据全部来自实板网线直连 Windows 电脑有线口（自动协商），使用 WCH GCC 12.2.0、Release `-O3`、`rv32imac/ilp32`、96 MHz HCLK、32 KiB RAM。速率按单向有效载荷计算（收发只计一次），主机逐字节核对。
+以下数据来自实板网线直连 Windows 电脑有线口（自动协商），使用 WCH GCC 12.2.0、Release `-O3`。V307 和 V317 用 `rv32imac/ilp32`、96 MHz HCLK、32 KiB RAM。速率按单向有效载荷计算（收发只计一次），主机逐字节核对。
 
 CH32V307VCT6（片内 10M PHY）直连通过了 ICMP 禁分片 1～1472 B（10/10）、UDP 混合 5000 包加满载 5000 包（满载逐包回显 4.358 Mbps）、TCP 64 次短连接和 4 MiB 连续回显（6.116 Mbps），TCP 空闲 30 s 自动断连与重连正常。向驱动 RAM 注入 2 次 DMA 总线错误后，均能停 MAC、收回在途包并重新协商恢复，包池无泄漏。
 
@@ -48,7 +48,11 @@ CH32V317WCU6（片内 RMII，协商 100 Mbps 全双工）的实测结果如下�
 
 短包突发虽然不再提前断连，仍会触发零窗口和重传，8 KiB 分块写入在 10.5～13.3 Mbps 之间波动，不能拿 92.8 Mbps 的大流速率代表小块收发。
 
-CH32H417QEU6（片内 10/100M PHY，协商 100 Mbps 全双工，Release `-O3`，`rv32imafc/ilp32f`，100 MHz HCLK，默认 SysTick 与 `wfi` 空闲）三种模式均已烧录回读校验并完成直连回归，覆盖 ICMP（64 B / 1472 B）、UDP 5007（1～1472 B、200×64 B 突发与 RFC 768 零校验和）及 TCP 5007（多连接、100×32 B 流水线短段与 512 KiB 全双工逐字节核对）：
+**CH32H417QEU6 双核 AMP** 使用 V3F 维持心跳，V5F 运行 NetX Duo。片内 PHY 协商 100 Mbps 全双工，`rv32imafc/ilp32f`，100 MHz HCLK，默认 SysTick 与 `wfi` 空闲。64 个发送槽配置下，单连接 TCP 回显中位数为 **93.90 Mbps**（64 MiB × 3），UDP 回显中位数为 **94.78 Mbps**（1472 B，64 包在途，10 万包 × 3）。三轮 TCP 均未重传，三轮 UDP 均无丢包、重复或乱序。MTU 1500 时，计入帧头、FCS、前导码和帧间隙，TCP 和 UDP 的单向有效载荷上限分别约为 94.93 和 95.71 Mbps。
+
+复测时把主机套接字绑定到直连网卡的 IPv4 地址。先确认一次 Ping 或单包回显成功，等主机完成 ARP 解析再发 UDP 突发流量。TCP 用两个线程同时发送和接收，主机收发缓冲各 1 MiB，每次写 4 MiB。小块写入或逐包等待回显会明显降低吞吐。
+
+下表保留早期固件的 512 KiB 短流测试，三种模式均已烧录回读校验并完成直连回归，覆盖 ICMP（64 B / 1472 B）、UDP 5007（1～1472 B、200×64 B 突发与 RFC 768 零校验和）及 TCP 5007（多连接、100×32 B 流水线短段与 512 KiB 全双工逐字节核对）。测试长度和主机写入方式与上面的长流测试不同。
 
 | 运行模式（镜像） | 实测轮次 | TCP 512 KiB 全双工峰值（单向 / 双向） | 状态与栈水位 |
 | --- | --- | --- | --- |
@@ -100,7 +104,7 @@ cmake --build --preset dual-netx
 
 - 所有目标共用：`NX_DISABLE_IPV6`、`NX_DRIVER_DEFERRED_PROCESSING`、`NX_ENABLE_LOW_WATERMARK`、`NX_ENABLE_DUAL_PACKET_POOL`、`NX_IP_PERIODIC_RATE=TX_TIMER_TICKS_PER_SECOND`
 - V307 与 V317 额外增加：`TX_NO_WFI`（关掉空闲 `wfi`，防止 V307/V317 内置 PHY 停收）；V317 再加 `WCH_NETX_V317`、`NX_TCP_MAXIMUM_TX_QUEUE=4`、`NX_ENABLE_INTERFACE_CAPABILITY`
-- H417 额外增加：`WCH_NETX_PAYLOAD=1568u`、`NX_TCP_MAXIMUM_TX_QUEUE=8`、`NX_ENABLE_INTERFACE_CAPABILITY`（无需 `TX_NO_WFI`）
+- H417 额外定义 `WCH_NETX_PAYLOAD=1568u`、`NX_TCP_MAXIMUM_TX_QUEUE=36`、`NX_TCP_MAXIMUM_RX_QUEUE=40`、`NX_ENABLE_INTERFACE_CAPABILITY`（无需 `TX_NO_WFI`）
 
 #### 第三步：绑定 ETH 中断
 
@@ -116,7 +120,7 @@ cmake --build --preset dual-netx
 初始化顺序照 [examples/netx_echo.h](../examples/netx_echo.h)（被 [examples/single/netx.c](../examples/single/netx.c) 与 [examples/dual/netx.c](../examples/dual/netx.c) 共用）来：
 
 1. 在 `tx_application_define()` 中先调 `nx_system_initialize()`，创建网络线程。
-2. 在网络线程里建主包池（每包载荷用 `WCH_NETX_PAYLOAD`，V307/V317 为 1536 B，H417 为 1568 B，缓冲 `_Alignas(16)`），紧接着调 `nx_packet_pool_low_watermark_set(&pool, 2)`；再建辅助控制包池（4 × 80 B）。
+2. 在网络线程里建主包池（每包载荷用 `WCH_NETX_PAYLOAD`，V307/V317 为 1536 B，H417 为 1568 B，缓冲 `_Alignas(16)`），紧接着调 `nx_packet_pool_low_watermark_set(&pool, 2)`。再建辅助控制包池（V307/V317 为 4 × 80 B，H417 为 8 × 80 B）。
 3. 调 `nx_ip_create(&ip, "net", IP地址, 子网掩码, &pool, wch_netx_driver, ip_stack, sizeof(ip_stack), 3)`，随后调 `nx_ip_auxiliary_packet_pool_set(&ip, &control_pool)`，再按需启用 ARP、ICMP、UDP、TCP。
 4. 在应用线程里每隔约 10 ms 调用一次链路维护命令：
 
