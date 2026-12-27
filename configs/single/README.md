@@ -6,7 +6,9 @@
 
 [tx_user.h](tx_user.h) 设置 1000 Hz 系统节拍，所有档位都保留 `TX_ENABLE_STACK_CHECKING`。`WCH_RAM_KB` 来自料号清单。
 
-[ux_user.h](ux_user.h) 只由 [USBX 构建入口](../../cmake/single/usbx.cmake) 启用。CDC ACM 使用同步零拷贝接口，缓冲由应用提供。双口模式下，USBHS 使用 WinUSB，USBFS 使用 CDC ACM，两套设备栈各有独立的 USBX 内存池。每套栈最多一个类、两个接口、三个非控制端点，EP0 数据阶段最多 256 B。修改描述符或设备类时须核对上述上限、[控制器能力](../../ports/usbx/README.md)和内存池容量。
+[ux_user.h](ux_user.h) 只由 [USBX 构建入口](../../cmake/single/usbx.cmake) 启用。CDC ACM 使用同步零拷贝接口，缓冲由应用提供。双口模式下，USBHS 使用 WinUSB，USBFS 使用 CDC ACM，两套设备栈各有独立的 USBX 内存池。
+
+每套栈默认支持一个类、两个接口和三个非控制端点，EP0 数据阶段最多 256 B。USBHS 可通过 `UX_MAX_DEVICE_ENDPOINTS` 调整端点上限，详见[并行读取](../../ports/usbx/usbhs/README.md#并行读取)。[USBFS 驱动](../../ports/usbx/usbfs/README.md)仍只使用 EP1 至 EP3。修改描述符或设备类时须同时核对端点编号和内存池容量。
 
 | RAM 容量 | 中断栈 | 空闲栈 | `TX_MINIMUM_STACK` | 纯 M 态软件定时器回调 |
 | --- | ---: | ---: | ---: | --- |

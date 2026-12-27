@@ -15,7 +15,7 @@
 #if defined(__riscv_flen) || defined(WCH_USER_MODE) || defined(__riscv_32e)
 #error "USBHS direct continuation requires RV32I integer-only machine mode"
 #endif
-    /* 只预处理无需内核服务的 USBHS 中间整包。纯 M 态可使用当前栈，
+    /* 预处理 USBHS 整包，末包仍须交给统一入口唤醒线程。纯 M 态可使用当前栈，
      * 依照 ILP32 保存 ra、t0-t6、a0-a7，保持栈 16 字节对齐。
      * 不改 gp、tp、mepc，不开嵌套，s0-s11 由普通 C 调用约定保护。 */
     .pushsection .text.USBHS_IRQHandler,"ax",@progbits

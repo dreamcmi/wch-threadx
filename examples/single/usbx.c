@@ -20,13 +20,66 @@
 /* 读到短包立即回送。未填满块的整包在读请求超时后交付，超时从提交时算起。 */
 #define READ_TIMEOUT 2u
 
-#ifdef WCH_USBX_FS
-static _Alignas(16) UCHAR memory[2304];
-#elif defined(WCH_USBX_DUAL)
-static _Alignas(16) UCHAR memory[2048];
+/** @brief 每个控制器独立分配 USBX 内存池、DMA 缓冲和收发线程栈。尺寸单位为字节。 */
+enum
+{
+#ifdef WCH_USBX_DUAL
+    BLOCKS = 2,
+#ifdef __OPTIMIZE__
+    HS_BLOCK_SIZE = 6144,
+    RECEIVE_STACK_SIZE = 1024,
 #else
-static _Alignas(16) UCHAR memory[3072];
+    /* 两块高速缓冲各缩小 1536 B，给六个线程各增加 512 B 栈空间。 */
+    HS_BLOCK_SIZE = 4608,
+    RECEIVE_STACK_SIZE = 1536,
 #endif
+    SEND_STACK_SIZE = RECEIVE_STACK_SIZE,
+#ifdef WCH_USBX_FS
+    POOL_SIZE = 2304,
+    BLOCK_SIZE = 768,
+    PRIORITY = 7
+#else
+    POOL_SIZE = 2048,
+    BLOCK_SIZE = HS_BLOCK_SIZE,
+    PRIORITY = 5
+#endif
+#elif defined(WCH_USBX_FS) || defined(TX_ENABLE_EVENT_TRACE)
+    PRIORITY = 5,
+    BLOCKS = 3,
+    RECEIVE_STACK_SIZE = 1536,
+    SEND_STACK_SIZE = RECEIVE_STACK_SIZE,
+#ifdef WCH_USBX_FS
+    POOL_SIZE = 2304,
+    BLOCK_SIZE = 1024
+#else
+    POOL_SIZE = 3072,
+    BLOCK_SIZE = 3072
+#endif
+#else
+    /* 单口高速模式用较长的请求减少线程切换。优化后的 WinUSB 可留出两块 10 KiB。 */
+    PRIORITY = 5,
+    BLOCKS = 2,
+    SEND_STACK_SIZE = 1024,
+#if defined(WCH_USBX_BULK) && defined(__OPTIMIZE__)
+    POOL_SIZE = 2048,
+    BLOCK_SIZE = 10240,
+    RECEIVE_STACK_SIZE = 1024
+#else
+    POOL_SIZE = 3072,
+    BLOCK_SIZE = 9216,
+    RECEIVE_STACK_SIZE = 1536
+#endif
+#endif
+};
+#ifdef WCH_USBX_FS
+_Static_assert(BLOCK_SIZE % 64 == 0, "USBFS OUT blocks must hold full packets");
+#else
+_Static_assert(BLOCK_SIZE % 512 == 0, "USBHS OUT blocks must hold full packets");
+#endif
+_Static_assert(RECEIVE_STACK_SIZE >= TX_MINIMUM_STACK && SEND_STACK_SIZE >= TX_MINIMUM_STACK,
+               "USB threads require TX_MINIMUM_STACK");
+
+static _Alignas(16) UCHAR memory[POOL_SIZE];
 static UCHAR languages[] = {9, 4};
 static volatile ULONG generation;
 static volatile UINT active;
@@ -85,8 +138,8 @@ static UCHAR strings[] = "\x09\x04\x01\x03"
                          "\x00\x00\xee\x08"
                          "MSFT100\x20";
 
-static const UCHAR compatible[40] = {
-    40, 0, 0, 0, 0, 1, 4, 0, 1, [16] = 0, 1, 'W', 'I', 'N', 'U', 'S', 'B'};
+static const UCHAR compatible[40] = {40,       0, 0,   0,   0,   1,   4,   0,  1,
+                                     [16] = 0, 1, 'W', 'I', 'N', 'U', 'S', 'B'};
 static const struct
 {
     UCHAR header[20];
@@ -286,50 +339,6 @@ static void init_device(void)
 #endif
 }
 
-/** @brief 收发线程通过信号量交接缓冲槽位。双口各用两块，给第二套栈留出空间。 */
-enum
-{
-#if defined(WCH_USBX_DUAL)
-#ifdef __OPTIMIZE__
-    HS_BLOCK_SIZE = 6144,
-    RECEIVE_STACK_SIZE = 1024,
-#else
-    /* 两块高速缓冲各缩小 1536 B，给六个线程各增加 512 B 栈空间。 */
-    HS_BLOCK_SIZE = 4608,
-    RECEIVE_STACK_SIZE = 1536,
-#endif
-    SEND_STACK_SIZE = RECEIVE_STACK_SIZE,
-#ifdef WCH_USBX_FS
-    BLOCK_SIZE = 768,
-    PRIORITY = 7,
-#else
-    BLOCK_SIZE = HS_BLOCK_SIZE,
-    PRIORITY = 5,
-#endif
-    BLOCKS = 2
-#else
-#if defined(WCH_USBX_FS)
-    BLOCK_SIZE = 1024,
-    SEND_STACK_SIZE = 1536,
-#elif defined(TX_ENABLE_EVENT_TRACE)
-    BLOCK_SIZE = 3072,
-    SEND_STACK_SIZE = 1536,
-#else
-    BLOCK_SIZE = 6144,
-    SEND_STACK_SIZE = 1024,
-#endif
-    BLOCKS = 3,
-    RECEIVE_STACK_SIZE = 1536,
-    PRIORITY = 5
-#endif
-};
-#ifdef WCH_USBX_FS
-_Static_assert(BLOCK_SIZE % 64 == 0, "USBFS OUT blocks must hold full packets");
-#else
-_Static_assert(BLOCK_SIZE % 512 == 0, "USBHS OUT blocks must hold full packets");
-#endif
-_Static_assert(RECEIVE_STACK_SIZE >= TX_MINIMUM_STACK && SEND_STACK_SIZE >= TX_MINIMUM_STACK,
-               "USB threads require TX_MINIMUM_STACK");
 static TX_THREAD application, sender;
 static TX_SEMAPHORE free_blocks, ready_blocks;
 static _Alignas(16) UCHAR stack[RECEIVE_STACK_SIZE], send_stack[SEND_STACK_SIZE];

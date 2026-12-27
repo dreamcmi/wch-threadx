@@ -20,8 +20,8 @@ void wch_usbhs_clock_init(void);
 void wch_usbhs_isr(void);
 
 #ifdef WCH_USBHS_FAST_IRQ
-/** @brief 关中断下尝试续传双缓冲整包，禁止使用任何内核服务。
- *  @return 非零表示已处理，零表示保留现场交给 wch_usbhs_isr()。
+/** @brief 关中断下尝试续传整包或暂停已传完的 IN 端点，禁止使用内核服务。
+ *  @return 非零表示已处理。返回零时须在本次中断内保持关中断并进入 wch_usbhs_isr()。
  */
 UINT wch_usbhs_try_advance(void);
 #endif

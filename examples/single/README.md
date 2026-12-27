@@ -178,11 +178,22 @@ P4 在 Windows 上显示为 `V317 USBX Bulk`，P6 单口 WinUSB 显示为 `V317 
 
 主机应预先排入异步读取，再交叠写入。高速模式下可从每次 64 KiB、每个方向 8 笔在途请求开始。整包结尾不补零长度包，最后一笔读取长度不能超过剩余期望长度，短包返回后须继续读取未收齐的部分。
 
+默认回显使用一对批量端点。应用改为单向连续写入时，可让主机每笔请求与设备接收块等长，再按实际负载调整队列深度。多路独立上行数据可参考 [USBHS 并行读取](../../ports/usbx/usbhs/README.md#并行读取)扩展接口。
+
 ### 调试与移植
 
+收发线程交接同一块 DMA 缓冲。短包立即交付，读请求在两个节拍内未填满时交付已确认的数据。[示例源码](usbx.c)按运行模式分配缓冲，表中列出块数和每块容量。
+
+| 模式 | P4 USBHS | P6 USBFS |
+| --- | --- | --- |
+| 单口 WinUSB，开启编译优化 | 2 × 10 KiB | 3 × 1 KiB |
+| 单口 WinUSB，关闭编译优化，或单口 CDC ACM | 2 × 9 KiB | 3 × 1 KiB |
+| 单口开启 TraceX，任一设备类 | 3 × 3 KiB | 3 × 1 KiB |
+| 双口，开启编译优化 | 2 × 6 KiB | 2 × 768 B |
+| 双口，关闭编译优化 | 2 × 4608 B | 2 × 768 B |
+
 - 通过 USB 集线器连接信息检查实际速度。高速时批量端点最大包为 512 B，全速为 64 B。设备描述符中的 USB 版本号不能说明当前协商速率。
-- 单口 P4 默认轮换三块 6 KiB 缓冲，单口 P6 为三块 1 KiB。双口 P4 使用两块 6 KiB，P6 使用两块 768 B。收发线程交接同一块 DMA 缓冲，短包立即交付，读请求在两个节拍内未填满时交付已确认的数据。
-- 双口关闭编译优化时（如默认 Debug），P4 每块缩至 4608 B，两口的控制、收发线程栈均增至 1536 B。
+- P4 使用 10 KiB 块时，USBX 内存池为 2 KiB，接收栈为 1 KiB。双口关闭编译优化时（如默认 Debug），两口的控制、收发线程栈均增至 1536 B。
 - `example_count` 累加成功回显的字节数。双口下它只计 P4，P6 单独使用 `usbfs_example_count`。实际数据以主机逐字节比对为准。
-- 单口可用 `-DWCH_TRACE=ON -DWCH_TRACE_BYTES=4096 -DWCH_TRACE_OBJECTS=32` 开启 [TraceX](../../docs/tracex.md)。P4 此时每块缩至 3 KiB，发送线程栈增至 1.5 KiB。双口暂不支持 TraceX，扩大线程栈或调整缓冲容量前要核对 SRAM 余量。
+- 单口可用 `-DWCH_TRACE=ON -DWCH_TRACE_BYTES=4096 -DWCH_TRACE_OBJECTS=32` 开启 [TraceX](../../docs/tracex.md)。此时按表中 TraceX 行分配缓冲，P4 发送线程栈增至 1.5 KiB。双口暂不支持 TraceX，扩大线程栈或调整缓冲容量前要核对 SRAM 余量。
 - 更换描述符或设备类时，按 [USBHS](../../ports/usbx/usbhs/README.md) 和 [USBFS](../../ports/usbx/usbfs/README.md) 的端点编号、DMA 对齐和缓冲区寿命要求调整配置。

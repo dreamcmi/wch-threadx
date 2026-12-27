@@ -19,7 +19,8 @@ enum
     BUS_RESET = 1,
     SIE_RECOVERY = 2,
     CONTROL_SIZE = 64,
-    ENDPOINTS = 4,
+    /* USBX 的数据端点预算不含 EP0。双缓冲模式下一个编号只分配给一个方向。 */
+    ENDPOINTS = UX_MAX_DEVICE_ENDPOINTS + 1,
     DIRECTION = 0x80,
     TOGGLE = USBHS_UEP_T_TOG_DATA1,
     AUTO_TOGGLE = USBHS_UEP_T_TOG_AUTO,
@@ -27,6 +28,8 @@ enum
     STALL = USBHS_UEP_T_RES_STALL
 };
 
+_Static_assert(UX_MAX_DEVICE_ENDPOINTS > 0 && UX_MAX_DEVICE_ENDPOINTS <= USBHS_UIS_ENDP_MASK,
+               "USBHS supports endpoint numbers 1 to 15");
 _Static_assert(TOGGLE == USBHS_UEP_R_TOG_DATA1 && AUTO_TOGGLE == USBHS_UEP_R_TOG_AUTO &&
                    NAK == USBHS_UEP_R_RES_NAK && STALL == USBHS_UEP_R_RES_STALL,
                "USBHS IN/OUT control bits must match");
@@ -73,6 +76,12 @@ static inline void dma_fence(void)
     __asm__ volatile("fence iorw, iorw" ::: "memory");
 }
 
+/** @brief 计算端点使能位。接收端点 15 使用位 31，移位前先转为无符号数。 */
+static inline uint32_t endpoint_mask(const WCH_ENDPOINT *slot, UINT number)
+{
+    return (uint32_t)(slot->in ? USBHS_UEP0_T_EN : USBHS_UEP0_R_EN) << number;
+}
+
 /** @brief 只允许一个方向占用同一端点号。硬件每个端点的寄存器间隔为 4 字节。 */
 static UINT create_endpoint(UX_SLAVE_ENDPOINT *ep)
 {
@@ -106,7 +115,7 @@ static UINT create_endpoint(UX_SLAVE_ENDPOINT *ep)
         USBHSD->BUF_MODE |= USBHS_UEP0_BUF_MOD << number;
         *(volatile uint16_t *)((uintptr_t)&USBHSD->UEP0_MAX_LEN + offset) = size;
         *slot->response = NAK;
-        USBHSD->ENDP_CONFIG |= (slot->in ? USBHS_UEP0_T_EN : USBHS_UEP0_R_EN) << number;
+        USBHSD->ENDP_CONFIG |= endpoint_mask(slot, number);
     }
     return UX_SUCCESS;
 }
@@ -373,8 +382,7 @@ static UINT dispatch(UX_SLAVE_DCD *dcd, UINT command, VOID *arg)
             {
                 cancel(slot);
                 USBHSD->BUF_MODE &= ~(USBHS_UEP0_BUF_MOD << (slot - endpoints));
-                USBHSD->ENDP_CONFIG &=
-                    ~((slot->in ? USBHS_UEP0_T_EN : USBHS_UEP0_R_EN) << (slot - endpoints));
+                USBHSD->ENDP_CONFIG &= ~endpoint_mask(slot, slot - endpoints);
             }
             slot->endpoint = UX_NULL;
             ep->ux_slave_endpoint_ed = UX_NULL;
@@ -617,6 +625,9 @@ static inline void advance_pair(WCH_ENDPOINT *slot, UX_SLAVE_TRANSFER *request, 
 }
 
 #ifdef WCH_USBHS_FAST_IRQ
+/* 仅在同一次、不可嵌套的 USBHS 中断内，从快速入口交给完整入口。 */
+static WCH_ENDPOINT *volatile finished_in;
+
 UINT wch_usbhs_try_advance(void)
 {
     uint8_t flags = USBHSD->INT_FG;
@@ -626,10 +637,26 @@ UINT wch_usbhs_try_advance(void)
         return 0;
     WCH_ENDPOINT *slot = &endpoints[number];
     UX_SLAVE_TRANSFER *request = slot->active;
-    if (!slot->paired || !request || !packet_accepted(slot))
+    if (!request || !packet_accepted(slot))
         return 0;
-    /* OUT 短包提前结束请求。释放 INT_BUSY 前必须读完本包的 RX_LEN。 */
     ULONG length = slot->packet_size;
+    if (!slot->paired)
+    {
+        /* 最后一个 IN 整包已获 ACK。先让本端点返回 NAK，再放行其他端点，
+         * 使下一笔 DMA 与完整入口保存现场重叠。短包和 ZLP 仍走原路径。 */
+        ULONG remaining = request->ux_slave_transfer_request_requested_length -
+                          request->ux_slave_transfer_request_actual_length;
+        if (slot->in && slot->last == length && remaining == length &&
+            !request->ux_slave_transfer_request_force_zlp)
+        {
+            slot->toggle ^= TOGGLE;
+            *slot->response = slot->toggle | NAK;
+            USBHSD->INT_FG = USBHS_UIF_TRANSFER;
+            finished_in = slot;
+        }
+        return 0;
+    }
+    /* OUT 短包提前结束请求。释放 INT_BUSY 前必须读完本包的 RX_LEN。 */
     if (!slot->in && USBHSD->RX_LEN != length)
         return 0;
     advance_pair(slot, request, length);
@@ -786,6 +813,21 @@ static __attribute__((noinline)) void control_irq(uint8_t flags, uint8_t status)
 void wch_usbhs_isr(void)
 {
     uint8_t flags = USBHSD->INT_FG;
+#ifdef WCH_USBHS_FAST_IRQ
+    WCH_ENDPOINT *slot = finished_in;
+    if (slot)
+    {
+        /* 复位优先撤销旧请求。INT_ST 可能已属于下一次传输，不再清标志。 */
+        finished_in = UX_NULL;
+        if (!(flags & USBHS_UIF_BUS_RST))
+        {
+            UX_SLAVE_TRANSFER *request = slot->active;
+            request->ux_slave_transfer_request_actual_length += slot->last;
+            complete(slot, request);
+            return;
+        }
+    }
+#endif
     uint8_t status = USBHSD->INT_ST;
     UINT number = status & USBHS_UIS_ENDP_MASK;
     if ((flags & (USBHS_UIF_BUS_RST | USBHS_UIF_TRANSFER)) == USBHS_UIF_TRANSFER && number &&
