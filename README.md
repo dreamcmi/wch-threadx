@@ -96,6 +96,8 @@ NetX Duo 以太网先运行 `python tools/fetch.py --target <料号> --netx`，�
 
 TraceX 事件追踪直接编 `single-trace`（V307）或 `dual-trace`（H417），或在已有配置加 `-DWCH_TRACE=ON`，导出 `.trx` 方法见 [docs/tracex.md](docs/tracex.md)。
 
+H417 还提供[直连协议示例](examples/dual/README.md#直连协议示例)，包括 DHCPv6 与 IPv6 业务、文件服务、HTTPS、WS/WSS、CoAP/CoAPS、网络管理、邮件、媒体传输和 PPPoE。SSH/SFTP 预设单独使用 wolfSSH 与 wolfCrypt。
+
 ## 目录一览
 
 | 目录 | 说明 |
@@ -112,3 +114,4 @@ TraceX 事件追踪直接编 `single-trace`（V307）或 `dual-trace`（H417）�
 ## 开源协议
 
 仓库自写代码采用 [Apache-2.0](LICENSE) 协议。`third_party/` 下由脚本拉取的 Eclipse ThreadX、FileX、NetX Duo、USBX 及沁恒原厂 EVT、MRS3 模板沿用各自原有许可。
+可选的 [wolfSSH](https://github.com/wolfSSL/wolfssh/releases/tag/v1.6.0-stable) 和 [wolfSSL](https://github.com/wolfSSL/wolfssl/releases/tag/v5.9.6-stable) 上游源码标明 GPL-3.0-or-later，仅 `dual-netx-ssh` 引入。

@@ -48,6 +48,14 @@ H417 的状态页仅接受 GET 和 HEAD。其他已处理的方法返回 405，�
 
 [构建脚本](../cmake/netx.cmake) 核验文件摘要和唯一替换位置，在构建目录生成 `nx_secure_tls_session_receive_records.c` 副本。仅当握手已完成且收到警告级 `close_notify` 时保留状态。接收接口仍返回 `NX_SECURE_TLS_ALERT_RECEIVED`，应用核对告警后立即结束会话，交由库回送告警并清理密钥。其他错误仍走上游路径。手动移植时要用这一副本替代同名上游文件，MRS3 导出会自动选择。升级依赖后应复核上游行为。
 
+## 直连应用的协议边界
+
+[直连协议示例](../examples/dual/README.md#直连协议示例)按镜像分配 V5F 代码区和线程栈。IPv6 示例等待 DHCPv6 绑定后再用 `nxd_ipv6_address_get` 确认地址已通过重复地址检测。组播同时依赖 IP 层加入组和 MAC 层的组播过滤。
+
+RTSP 的 `SETUP` 携带两个 16 位客户端端口。锁定版本将端口指针转成 `UINT *` 交给整数解析函数，32 位写操作可能覆盖相邻字段，也可能引起未对齐异常。[H417 构建适配](../cmake/netx-addons.cmake)先核对官方源文件的 SHA-256，再用对齐的 32 位局部变量接收结果、检查上界并赋给各自的 16 位端口。CMake 和 MRS3 均使用该副本。
+
+NetX Secure 负责 TLS 1.3 和 DTLS 1.2，WebSocket 客户端使用官方 Addon，服务器在 NetX TCP 或 TLS 上处理升级和帧。CoAP/CoAPS 资源服务同时接受普通 UDP 和 DTLS 请求，限制报文长度和资源范围。SSH 与 SFTP 单独选用 [wolfSSH](../configs/dual/ssh/README.md)，只复用 NetX 的 TCP 连接和主包池。各示例的测试身份、演示账号和软件时钟仅适用于隔离的直连环境。
+
 ## 直连回显的驱动和缓冲区
 
 收包走 DMA 零拷贝，V307 / V317 使用链式描述符，H417 使用[连续接收环](../ports/netxduo/eth/README.md#h417-接收游标恢复)。DMA 直接写到 `NX_PACKET` 数据区偏移 +2 字节处，越过 14 字节以太头刚好让 IP / ARP 首地址 4 字节对齐。ETH 中断（V307/V317 为 IRQ77，H417 为 IRQ110）经 `WCH_THREADX_IRQ` 进 `wch_eth_isr()`，由 IP 线程延后处理收发。

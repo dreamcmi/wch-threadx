@@ -17,6 +17,8 @@ from target import ROOT, TARGETS, VERSIONS, add_target, select, require
 MRS_ROOT = Path(os.environ.get("WCH_MRS_ROOT",
                 "C:/MounRiver/MounRiver_Studio3/resources/app/resources/win32/components/WCH"))
 ECLIPSE_PACKAGES = {"TX": "threadx", "NX": "netxduo", "UX": "usbx", "FX": "filex", "LX": "levelx"}
+SSH_PACKAGES = {"WS": "wolfssh", "WC": "wolfssl"}
+PACKAGES = ECLIPSE_PACKAGES | SSH_PACKAGES
 
 
 @contextmanager
@@ -34,7 +36,7 @@ def verified_zip(path, expected_sha):
 @contextmanager
 def package_zip(key, lock, root=ROOT):
     """@brief 按锁定来源补齐缓存，校验后交给解包或 MRS3 模板读取流程。"""
-    label = lock["WCH_LABEL"] if key == "WCH" else ECLIPSE_PACKAGES[key]
+    label = lock["WCH_LABEL"] if key == "WCH" else PACKAGES[key]
     url = lock[key + "_URL"]
     source = urlsplit(url)
     local = key == "WCH" and source.scheme == "mrs"
@@ -46,6 +48,9 @@ def package_zip(key, lock, root=ROOT):
                 "只允许使用清单锁定的 WCH 原厂模板")
     elif key == "WCH":
         require(source.scheme == "https" and source.netloc == "file.wch.cn", "请使用沁恒官网文件地址")
+    elif key in SSH_PACKAGES:
+        require(url == f"https://codeload.github.com/wolfSSL/{label}/zip/refs/tags/" + lock[key + "_TAG"],
+                f"{label} 地址与发布标签不一致")
     else:
         require(url == f"https://codeload.github.com/eclipse-threadx/{label}/zip/" + lock[key + "_TAG"],
                 f"{label} 地址与发布标签不一致")
@@ -108,7 +113,7 @@ def levelx_sources():
 
 def prepare(key, lock, root=ROOT):
     """@brief 按清单前缀解包，缺少任何一组都要报错。"""
-    label = lock["WCH_LABEL"] if key == "WCH" else ECLIPSE_PACKAGES[key]
+    label = lock["WCH_LABEL"] if key == "WCH" else PACKAGES[key]
     include = tuple(lock[key + "_INCLUDE"].split(";"))
     require(all(include), f"{label}: 空的解压前缀")
     with package_zip(key, lock, root) as z:
@@ -145,6 +150,7 @@ def main():
     group.add_argument("--all", action="store_true", help="按 SDK 去重，准备全部目标的依赖")
     group.add_argument("--list-targets", action="store_true", help="列出已登记板型及对应的 SDK")
     parser.add_argument("--netx", action="store_true", help="同时准备 NetX Duo 协议栈")
+    parser.add_argument("--ssh", action="store_true", help="准备 NetX Duo 及可选的 wolfSSH 和 wolfSSL")
     parser.add_argument("--usbx", action="store_true", help="同时准备 USBX 设备栈")
     parser.add_argument("--filex", action="store_true", help="同时准备 FileX 文件系统")
     parser.add_argument("--levelx", action="store_true", help="同时准备 FileX 和 LevelX")
@@ -162,8 +168,11 @@ def main():
     for item in sorted(packages.values(), key=lambda item: item.lock["WCH_URL"]):
         prepare("WCH", item.lock)
     prepare("TX", board.lock)
-    if args.netx:
+    if args.netx or args.ssh:
         prepare("NX", VERSIONS)
+    if args.ssh:
+        for key in SSH_PACKAGES:
+            prepare(key, VERSIONS)
     if args.usbx:
         prepare("UX", VERSIONS)
     if args.filex or args.levelx:

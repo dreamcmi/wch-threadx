@@ -36,6 +36,7 @@ FX = ROOT / "third_party" / ("filex-" + VERSIONS["FX_TAG"].removeprefix("v"))
 LX = ROOT / "third_party" / ("levelx-" + VERSIONS["LX_TAG"].removeprefix("v"))
 # 仅对应示例替换指定源码。普通 NetX 和 TLS 示例选用 Web 时仍编译上游 HTTP 服务端。
 NETX_COPIES = {
+    "rtsp": (NX / "addons/rtsp/nx_rtsp_server.c", b"/* WCH NetX Duo: aligned RTSP ports */"),
     "netx_secure": (NX / "nx_secure/src/nx_secure_tls_session_receive_records.c",
                     b"/* WCH NetX Secure: TLS 1.2 close_notify */"),
     "netx_addons": (NX / "addons/web/nx_web_http_server.c", b"/* WCH NetX Duo: HTTP callback response */"),
@@ -74,7 +75,7 @@ class Build:
         self.example = self.options["WCH_EXAMPLE"]
         self.network = self.example in NETX_NETWORK
         self.netx_app = self.options.get("WCH_NETX_APP", "default") if self.network else "default"
-        self.peer_trust = self.netx_app in ("tls13", "dtls")
+        self.peer_trust = self.netx_app in ("tls13", "dtls", "wss")
         self.service = self.example in NETX_SERVICES
         # 旧版 V317 单口 HS 构建没有控制器字段，H417 须显式选择，镜像清单也随控制器变化。
         self.usbx_port = self.options.get("WCH_USBX_PORT", "HS")
@@ -110,8 +111,23 @@ class Build:
                     "双栈客户端缺少必要组件")
         elif self.peer_trust:
             require(self.example == "netx_secure", "加密客户端需要 NetX Secure")
+        elif self.netx_app in ("websecure", "datagrams", "ssh"):
+            require(self.example == "netx_secure", "安全协议示例的构建类型不符")
+            if self.netx_app == "websecure":
+                require("websocket" in self.addons, "缺少 WebSocket 组件")
         elif self.example == "netx_addons":
-            require({"web", "mqtt", "dns", "sntp"} <= set(self.addons), "NetX Addons 示例缺少必要组件")
+            required = {
+                "default": {"web", "mqtt", "dns", "sntp"},
+                "v6": {"dhcpv6", "mqtt"},
+                "files": {"dhcp", "ftp", "tftp"},
+                "dispatch": {"auto_ip", "bsd", "smtp", "pop3", "telnet", "snmp"},
+                "media": {"rtp", "rtsp", "ptp"},
+                "access": {"ppp", "pppoe"},
+            }
+            require(self.netx_app in required and required[self.netx_app] <= set(self.addons),
+                    "NetX Addons 示例缺少必要组件")
+            if self.netx_app == "v6":
+                require({"web", "web_client"}.intersection(self.addons), "缺少 IPv6 Web 客户端")
         if self.service or self.example == "netx_crypto":
             fields["netx_example"] = self.example
         self.pppoe = self.options.get("WCH_NETX_PPPOE_ROLE", "OFF")
@@ -271,6 +287,7 @@ class Build:
         """@brief 按 CMake 已选组件核对源文件和公共头，独立 Crypto 不引入网络栈。"""
         standalone = self.example == "netx_crypto"
         secure = self.example == "netx_secure"
+        ssh = self.netx_app == "ssh"
         crypto_rng = standalone and self.board.name == "ch32h417qeu6"
         symbols, paths = compile_options(self.units["netxduo"], self.board)
         require(("NX_CRYPTO_STANDALONE_ENABLE" in symbols) == standalone and
@@ -288,7 +305,7 @@ class Build:
         if self.network:
             self.netx_groups["NetX"] = NX / "common/src"
             headers.append(NX / "common/inc/nx_api.h")
-        if standalone or secure:
+        if standalone or (secure and not ssh):
             crypto = NX / "crypto_libraries"
             self.netx_groups["Crypto"] = crypto / "src"
             crypto_port = crypto / "ports/cortex_m3/gnu/inc/nx_crypto_port.h"
@@ -299,7 +316,7 @@ class Build:
             headers.extend((crypto / "inc/nx_crypto.h", crypto_port))
             require("NX_SECURE_KEY_CLEAR" in symbols and (not standalone or "ALIGN_TYPE=ULONG" in symbols),
                     "NetX Crypto 配置不完整，请重新配置")
-        if secure:
+        if secure and not ssh:
             tls = NX / "nx_secure"
             self.netx_groups["Secure"] = tls / "src"
             headers.extend((tls / "inc/nx_secure_tls_api.h", tls / "ports/nx_secure_port.h"))
@@ -318,26 +335,49 @@ class Build:
                     f'缺少 NetX Secure 凭据，请先执行 cmake --build "{self.directory}" --target netx_credentials')
         if self.example == "netx_addons":
             peer = IPv4Address(self.options["WCH_NETX_PEER_IP"])
-            addon = "DHCP" if self.netx_app == "client" else "DNS"
-            require(f"WCH_NETX_PEER_IP={int(peer):#x}UL" in symbols and
-                    f"NX_{addon}_CLIENT_USER_CREATE_PACKET_POOL" in symbols,
-                    f"NetX Addons 主机地址或 {addon} 配置不符，请重新配置")
+            require(f"WCH_NETX_PEER_IP={int(peer):#x}UL" in symbols, "NetX Addons 主机地址不符")
+            if self.netx_app in ("client", "default"):
+                addon = "DHCP" if self.netx_app == "client" else "DNS"
+                require(f"NX_{addon}_CLIENT_USER_CREATE_PACKET_POOL" in symbols,
+                        f"NetX Addons {addon} 配置不符，请重新配置")
         sources = {p for folder in self.netx_groups.values() for p in folder.glob("*.c")}
+        extra = []
+        if ssh:
+            require("WOLFSSL_USER_SETTINGS" in symbols and (self.directory / "ssh_client.h").is_file(),
+                    "缺少 SSH 配置或凭据，请先构建 SSH 镜像")
+            extra.append(ROOT / "configs/dual/ssh")
+            for name, prefix, folder, units in (
+                    ("wolfssh", "WS", "src", "ssh internal io log port ossh wolfsftp"),
+                    ("wolfssl", "WC", "wolfcrypt/src",
+                     "aes asn coding ecc hash hmac memory random sha256 signature sp_c32 sp_int wc_port wolfmath")):
+                root = ROOT / "third_party" / (name + "-" + VERSIONS[prefix + "_TAG"].removeprefix("v"))
+                self.netx_groups[name] = root / folder
+                sources.update(root / folder / (u + ".c") for u in units.split())
+                extra.append(root)
+            require(set(extra) <= set(paths), "SSH 端口和依赖的头文件路径不完整")
         for addon in self.addons:
-            folder = NX / "addons" / ("BSD" if addon == "bsd" else addon.removesuffix("_client"))
+            subdir = {"bsd": "BSD", "dhcpv6": "dhcp"}.get(addon, addon.removesuffix("_client"))
+            folder = NX / "addons" / subdir
             self.netx_groups["Addon_" + addon] = folder
             # 同一目录可单独选用客户端。跳过 IPv6 和 SNMP 已经提供的同名源文件。
             selected = set(folder.glob("*_client.c" if addon.endswith("_client") else "*.c"))
             if addon == "dhcp":
                 selected = {p for p in selected if "dhcpv6" not in p.name}
+            if addon == "dhcpv6":
+                selected = {p for p in selected if "dhcpv6" in p.name}
             if addon == "websocket" and "snmp" in self.addons:
                 selected.discard(folder / "nx_sha1.c")
             require(selected, f"NetX Addons 组件 {addon} 缺少源码，请重新配置")
             sources.update(selected)
             headers.extend(p.with_suffix(".h") for p in selected)
         self.netx_generated = {}
-        if self.example in NETX_COPIES and (self.example != "netx_addons" or "web" in self.addons):
-            original, marker = NETX_COPIES[self.example]
+        copies = []
+        if not ssh and self.example in NETX_COPIES and (self.example != "netx_addons" or "web" in self.addons):
+            copies.append(self.example)
+        if "rtsp" in self.addons and self.board.series == "dual":
+            copies.append("rtsp")
+        for copy in copies:
+            original, marker = NETX_COPIES[copy]
             replacement = self.directory / original.name
             require(original in sources, f"NetX 上游缺少 {original.name}，请重新配置")
             check_netx_copy(replacement, marker)
@@ -353,7 +393,7 @@ class Build:
                     "FileX 编译单元与官方源码清单不符，请重新配置")
         require(all(p.parent in paths and p.is_file() for p in headers), "NetX 头文件不完整，请重新配置")
         # 按原来的 -I 顺序导出，避免同名头文件的优先级改变。
-        self.netx_includes = [p for p in paths if p.is_relative_to(NX) or p.is_relative_to(FX)]
+        self.netx_includes = [p for p in paths if p.is_relative_to(NX) or p.is_relative_to(FX) or p in extra]
 
 
 def relative(path, base):
@@ -459,7 +499,9 @@ def write_project(build, output, proj, *, sources, groups, generated, includes, 
     folder.mkdir(parents=True, exist_ok=True)
     if board.series == "dual":
         secure = build.example == "netx_secure" and "WCH_NETX" in defines
-        sync_credentials(build.directory, folder, secure and not build.peer_trust)
+        ssh = build.netx_app == "ssh"
+        sync_credentials(build.directory, folder, secure and ssh, "ssh_client.h")
+        sync_credentials(build.directory, folder, secure and not ssh and not build.peer_trust)
         sync_credentials(build.directory, folder, secure and build.peer_trust, "netx_trust.h")
         # Generated 优先于上游头路径。复用目录切换示例时只清理与构建副本一致的端口头。
         port = folder / "nx_crypto_port.h"
@@ -817,8 +859,9 @@ def export_core(build, folder, target, core, mode):
                        "NX_ENABLE_DUAL_PACKET_POOL", "NX_ENABLE_INTERFACE_CAPABILITY",
                        "NX_TCP_MAXIMUM_TX_QUEUE=36", "NX_TCP_MAXIMUM_RX_QUEUE=40",
                        "NX_IP_PERIODIC_RATE=TX_TIMER_TICKS_PER_SECOND"}
-        if build.netx_app == "client":
-            nx_required.update(("WCH_NETX_MULTICAST", "WCH_NETX_DHCP"))
+        if build.netx_app in ("client", "v6"):
+            nx_required.update(("WCH_NETX_MULTICAST", "WCH_NETX_DHCP" if build.netx_app == "client"
+                                else "WCH_NETX_DHCPV6"))
             require("NX_DISABLE_IPV6" not in defines, "双栈客户端不能关闭 IPv6")
         else:
             nx_required.add("NX_DISABLE_IPV6")
@@ -833,13 +876,13 @@ def export_core(build, folder, target, core, mode):
         includes.append(mac)
     if uses_network or uses_usbx:
         config, = proj["buildConfig"]["configurations"]
-        tls13 = uses_network and build.netx_app == "tls13"
-        if tls13:
+        use_lto = uses_network and build.netx_app in ("tls13", "websecure", "ssh", "wss")
+        if use_lto:
             config["optimization"]["link_time_optimizer"] = True
         for kind in ("clinker", "cpplinker"):
             misc = config[kind]["miscellaneous"]
             extra = misc.get("other_linker_flags", "")
-            if tls13:
+            if use_lto:
                 extra += " -flto -flto-partition=one -Os -msave-restore"
             misc["other_linker_flags"] = (extra + " -Wl," + build.version_flags).strip()
     project = write_project(build, output, proj, sources=sources, groups=groups, generated=generated,
@@ -850,7 +893,9 @@ def export_core(build, folder, target, core, mode):
 def export_dual(build):
     """@brief 分开生成已配置的模式，保持 Run_Core 与原厂枚举一致。"""
     template = (build.board.evt / "GPIO/GPIO_Toggle/GPIO_Toggle.wvsln").read_text(encoding="utf-8-sig")
-    if build.example == "netx_secure" and not build.peer_trust:
+    if build.netx_app == "ssh":
+        print("注意：Generated/ssh_client.h 和固件含临时测试凭据，请勿提交或分发。")
+    elif build.example == "netx_secure" and not build.peer_trust:
         print("注意：V5F 工程的 Generated/netx_credentials.h 和固件含测试私钥，请勿提交或分发。")
     for mode, (name, targets) in enumerate(H4.items()):
         if targets[0] not in build.images:

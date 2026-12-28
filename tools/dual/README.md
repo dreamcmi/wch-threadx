@@ -30,6 +30,12 @@ cmake --build --preset dual-netx-secure
 **只用测试私钥。** 将原始私钥、生成头文件、目标文件、固件和 MRS3 导出工程保存在仅本人
 可访问的位置。不要提交或分发这些文件，也不要把生产密钥写进示例固件。
 
+## 直连服务器与 SSH
+
+`dual-netx-websecure` 和 `dual-netx-datagrams` 通过 `--server-ca` 为 H417 生成测试身份。服务器包含 `netx_credentials.h`，对端使用 `netx_trust.h`。WSS 客户端预设 `dual-netx-wss` 与 HTTPS 客户端使用相同的 `--peer` 流程，每个预设各自生成一套证书。
+
+[netx_ssh.py](netx_ssh.py) 为 `dual-netx-ssh` 单独生成 `ssh_client.h` 和 `ssh_peer.h`。前者含主机公钥和演示口令，后者含对端私钥和相同口令。两者均不得提交或对外分发。重新生成后须同步重建两端。MRS3 只导出 H417 对应的头文件。
+
 ## 使用自己的测试证书
 
 同时设置 `WCH_NETX_CERTIFICATE` 和 `WCH_NETX_KEY`，传入两份位于仓库外的 PEM 文件路径。

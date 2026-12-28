@@ -21,6 +21,11 @@
 | `dual-netx-client` | [netx_client.c](netx_client.c) 和 [netx_requests.h](netx_requests.h) | 双栈、DHCPv4、HTTP、FTP、TFTP、WebSocket、MQTT 客户端 |
 | `dual-netx-tls13` | [netx_tls13.c](netx_tls13.c) 和 [netx_requests.h](netx_requests.h) | 通过 TLS 1.3 访问 HTTPS 和 MQTTS |
 | `dual-netx-dtls` | [netx_dtls.c](netx_dtls.c) | DTLS 1.2 数据报回显客户端 |
+| `dual-netx-v6`、`dual-netx-upload` | [netx_v6.c](netx_v6.c)、[netx_client.c](netx_client.c) | DHCPv6 和组播、IPv6 应用、FTP/TFTP 上传 |
+| `dual-netx-files`、`dual-netx-dispatch` | [netx_files.c](netx_files.c)、[netx_dispatch.c](netx_dispatch.c) | DHCPv4 和文件服务、自动地址、管理与邮件 |
+| `dual-netx-media`、`dual-netx-access` | [netx_media.c](netx_media.c)、[netx_access.c](netx_access.c) | PTP、RTSP 与 RTP、PPP over Ethernet |
+| `dual-netx-websecure`、`dual-netx-wss` | [netx_websecure.c](netx_websecure.c)、[netx_wss.c](netx_wss.c) | HTTPS、WS 和 WSS 服务端及 WSS 客户端 |
+| `dual-netx-datagrams`、`dual-netx-ssh` | [netx_datagrams.c](netx_datagrams.c)、[netx_ssh.c](netx_ssh.c) | CoAP/CoAPS 资源服务、SSH 与 SFTP 客户端 |
 | `usbx` | [usbx/echo.c](../usbx/echo.c) | H417 纯 M 态 CDC ACM 或 WinUSB 回显。[P1 全速](#usbx-全速设备)用 V3F，[P2 高速](#usbx-高速设备)可选 V3F 或 V5F |
 
 ## 构建与串口输出
@@ -171,9 +176,39 @@ cmake --build --preset dual-netx-dtls
 
 通过调试器查看 `client_status`、`secure_status` 或 `dtls_status`。等待 `rounds` 增加后再读各项状态，成功码为 0。DTLS 用 `attempts` 和 `received` 区分发起次数与收到正确回显的次数。AMP 下可从 V5F 读取这些变量。单项出错后会重试，启动时的零值不代表通过。
 
-IPv6 用于邻居发现和 ICMPv6，应用层连接使用 IPv4。DHCP 服务器需要接收以太网广播，若开启 IPv6 后无法获取地址，先检查对端 MAC 的广播过滤位。双栈时要按 `NX_IP_PACKET` 计算 TCP 控制包空间，沿用固定 80 字节可能使 SYN 无法发出。DTLS 握手包会借用传输队列字段，驱动在复制 UDP 报文后需要及时通知 NetX 发送完成。
+`dual-netx-client` 中的 IPv6 用于邻居发现和 ICMPv6，应用层连接使用 IPv4。要在 IPv6 上收发应用数据，请选择下节的 `dual-netx-v6`。DHCP 服务器需要接收以太网广播，若开启 IPv6 后无法获取地址，先检查对端 MAC 的广播过滤位。双栈时要按 `NX_IP_PACKET` 计算 TCP 控制包空间，沿用固定 80 字节可能使 SYN 无法发出。DTLS 握手包会借用传输队列字段，驱动在复制 UDP 报文后需要及时通知 NetX 发送完成。
 
 两个加密预设分别生成自己的测试身份。将对应构建目录的 `netx_credentials.h` 仅用于对端服务器，H417 只包含 `netx_trust.h`。重新生成证书后要同步重建两端。[netx_suites.h](netx_suites.h) 选择官方 P-256、ECDSA 和 AES-128-GCM 方法，[netx_peer.h](netx_peer.h) 配置信任、核对完整叶证书并以构建时间加开机节拍估算 UTC。示例限隔离网络使用，部署前替换为可信时钟和实际的证书管理流程。详见[凭据说明](../../tools/dual/README.md)。
+
+### 直连协议示例
+
+用网线直连两块板，按下表选择一个预设。除单独注明的配置外，H417 使用 `192.168.41.7/24`，对端使用 `192.168.41.8/24`。这些示例只用于隔离网络，尤其不要把 DHCP 服务、匿名文件写入、明文管理或演示信箱接入办公网络。
+
+```powershell
+python tools/fetch.py --target ch32h417qeu6 --netx --filex
+$preset = "dual-netx-files"
+cmake --preset $preset
+cmake --build --preset $preset
+```
+
+各预设在 `build/examples/<预设>/` 下独立生成 `v5f_pair.bin` 与 `amp_pair.bin`。AMP 下由 V3F 维持心跳，在 V5F 的调试器中查看 `app_status`。先观察连接数、轮次或报文计数增长，再检查返回码。上传版本沿用 `client_status`。两块板应分别运行一对互补的程序。
+
+| 预设 | H417 行为 | 对端配置与预期结果 |
+| --- | --- | --- |
+| `dual-netx-v6` | 申请 DHCPv6 非临时地址，通过 IPv6 运行 UDP、HTTP 和 MQTT，参加 IGMP 和 MLD 组 | IPv6 地址为 `fd00:41::8/64`，分配 `fd00:41::7`。按上节提供 HTTP、MQTT。在 UDP 4178 接收单播及 `239.41.0.7`、`ff02::417` 的组播，回送到 4177，组播回到原组。查看 `echo`、`igmp`、`mld`、`http`、`mqtt` |
+| `dual-netx-files` | 开启 DHCPv4，给唯一对端分配 `192.168.41.8`。FTP 和 TFTP 共用 32 KiB FileX 内存盘 | 对端先申请租约，再通过匿名 FTP、TFTP 上传和交叉下载。重启后文件消失。网关和 DNS 选项为本机地址，示例不向外转发 |
+| `dual-netx-upload` | 在上节双栈客户端基础上开启 `WCH_NETX_UPLOAD`，读完后分别写入 `H417F.BIN` 和 `H417T.BIN` | 对端须开放 FTP 和 TFTP 写权限。两份文件各 1301 字节，均为从 A 开始循环的英文字母。检查 `ftp_put`、`tftp_put`。普通客户端预设默认关闭写入 |
+| `dual-netx-websecure` | TLS 1.3 端口 443 上 `GET /` 返回 `H417`。在 8080 和 443 的 `/echo` 分别处理 WS 和 WSS | 依次发起 HTTPS、WS、WSS 请求。文本和二进制消息限制为 1024 字节。两个端口串行服务，关闭一条连接后再测下一条 |
+| `dual-netx-wss` | 校验服务器证书，升级至 WSS 并收发 257 字节二进制消息 | 对端在 TLS 1.3 的 443 端口提供 `/echo`，客户端成功后 `checks`、`upgrades`、`echoes` 递增 |
+| `dual-netx-datagrams` | UDP 5683 提供 CoAP，DTLS 1.2 的 5684 提供 CoAPS，每次处理一个安全会话 | `GET /status` 返回 2.05 和文本 `H417`，未知路径返回 4.04。支持确认型和非确认型请求，未实现观察和分块传输 |
+| `dual-netx-dispatch` | AutoIP 首选 `169.254.41.7`，提供只读 SNMP、Telnet 文本回显、BSD UDP 回显和 SMTP/POP3 客户端 | 对端使用 `169.254.41.8/16`。用 `public` 读取 `sysDescr.0`，预期 `CH32H417`。TCP 23 和 UDP 7417 返回原文。SMTP 25 接收消息并放入 POP3 110 的本地信箱，演示账号 `h417` 和口令 `demo`。检查正文 `H417 online` |
+| `dual-netx-media` | 使用 NetX PTP 软件时钟，RTSP 服务监听 TCP 554。收到 PLAY 后按每包 160 个采样发送 PCMU 静音流 | 对端提供 UDP PTPv2 主钟，域号 0。通过 `rtsp://192.168.41.7:554/live` 查询 SDP、协商单播端口并播放，再发 TEARDOWN。检查 `syncs`、`frames` 和 `stops`。软件授时只能验证协议功能 |
+| `dual-netx-access` | 物理接口 0 发起 PPPoE 发现，建立会话后附加 PPP 逻辑接口 | 对端提供 PPPoE 接入服务和 PPP 地址分配，无 PAP/CHAP。LCP、IPCP 完成后查看会话 ID、分配的 IPv4 地址和 `replies`。此示例经网线运行 PPP |
+| `dual-netx-ssh` | 使用 NetX TCP 连接 22 端口，校验 SSH 主机密钥，依次打开 `echo` 和 `sftp` 子系统 | 对端使用生成的主机私钥，接受演示用户 `h417`。回显 `NetX H417`，支持 SFTP v3 对 `/h417.bin` 的打开、写入、关闭和读回。数据为 513 字节。未提供交互式终端 |
+
+TLS 和 DTLS 预设需要 Python 的 `cryptography>=42`。[netx_identity.h](netx_identity.h) 为服务器加载证书。H417 用作服务器时，对端使用同目录的 `netx_trust.h`。作为 WSS 客户端时，H417 使用该信任头，对端使用 `netx_credentials.h`。WS 服务端处理 HTTP 升级、分片和控制帧，CoAP 提供单个资源，两者共用官方 NetX 传输层和安全会话。
+
+SSH 另需执行 `python tools/fetch.py --target ch32h417qeu6 --ssh`。该版本的 NetX Secure 提供 TLS、DTLS、证书服务。SSH 与 SFTP 使用独立的 wolfSSH 及 wolfCrypt，见[配置及许可](../../configs/dual/ssh/README.md)。[netx_ssh_io.h](netx_ssh_io.h) 包装 NetX TCP 读写和硬件熵。用构建生成的 `ssh_peer.h` 配置对端，H417 仅包含 `ssh_client.h`。两端不得混用不同构建目录的凭据，生成文件与镜像仅供台架使用。详见[凭据说明](../../tools/dual/README.md)。
 
 ### Addons 状态页和客户端
 

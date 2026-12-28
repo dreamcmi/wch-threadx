@@ -25,6 +25,8 @@
 
 `--netx` 从同一个官方发布包准备 NetX Duo、Addons、NetX Secure 和 NetX Crypto。以前只准备过核心协议栈的工作区需重新运行对应的 `fetch.py` 命令。通过 `WCH_NETX_ADDONS` 选用 `web`、`http`、`ftp`、`tftp` 或 `all` 时追加 `--filex`。仅使用相应的客户端时见[组件选择说明](../cmake/README.md#选择-netx-duo-addons)。
 
+`python tools/fetch.py --target ch32h417qeu6 --ssh` 额外准备可选的 wolfSSH 与 wolfSSL，并同时准备 NetX Duo。只运行其他协议时无需选择该选项。凭据生成见[双核工具说明](dual/README.md)。
+
 准备 FileX 依赖、配置构建目录和导出 MRS3 工程时，工具会按 `.cache/filex.zip` 核对 `common/src` 下的 C 文件清单。选择 LevelX 时还会按 `.cache/levelx.zip` 核对 LevelX 的完整清单。NOR 驱动只编译 `lx_nor_flash_*.c`，排除模拟器 `lx_nor_flash_simulator.c`。缺文件时重新运行上表对应的依赖准备命令。如果多了文件，先把本地源码移出原厂目录，工具会保留原件并列出文件名。
 
 [target.py](target.py) 统一读取板型、SDK 和 ABI。[单核构建](single/README.md)由 CMake 调用 `single/prepare.py` 准备启动、链接和时基配置。[双核构建](../cmake/dual/README.md)自动合并 BIN。移植验收时，另用仓库外的测试工具复核 ELF、BIN 与编译配置。

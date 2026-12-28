@@ -149,6 +149,56 @@
       "cacheVariables": { "WCH_NETX_APP": "dtls" }
     },
     {
+      "name": "dual-netx-v6",
+      "inherits": "dual-netx-addons",
+      "cacheVariables": { "WCH_NETX_APP": "v6", "WCH_NETX_PEER_IP": "192.168.41.8" }
+    },
+    {
+      "name": "dual-netx-files",
+      "inherits": "dual-netx-addons",
+      "cacheVariables": { "WCH_NETX_APP": "files", "WCH_NETX_PEER_IP": "192.168.41.8" }
+    },
+    {
+      "name": "dual-netx-dispatch",
+      "inherits": "dual-netx-addons",
+      "cacheVariables": { "WCH_NETX_APP": "dispatch", "WCH_NETX_PEER_IP": "192.168.41.8" }
+    },
+    {
+      "name": "dual-netx-media",
+      "inherits": "dual-netx-addons",
+      "cacheVariables": { "WCH_NETX_APP": "media", "WCH_NETX_PEER_IP": "192.168.41.8" }
+    },
+    {
+      "name": "dual-netx-access",
+      "inherits": "dual-netx-addons",
+      "cacheVariables": { "WCH_NETX_APP": "access", "WCH_NETX_PEER_IP": "192.168.41.8", "WCH_NETX_PPPOE_ROLE": "CLIENT" }
+    },
+    {
+      "name": "dual-netx-upload",
+      "inherits": "dual-netx-client",
+      "cacheVariables": { "WCH_NETX_UPLOAD": "ON" }
+    },
+    {
+      "name": "dual-netx-wss",
+      "inherits": "dual-netx-secure",
+      "cacheVariables": { "WCH_NETX_APP": "wss" }
+    },
+    {
+      "name": "dual-netx-websecure",
+      "inherits": "dual-netx-secure",
+      "cacheVariables": { "WCH_NETX_APP": "websecure" }
+    },
+    {
+      "name": "dual-netx-datagrams",
+      "inherits": "dual-netx-secure",
+      "cacheVariables": { "WCH_NETX_APP": "datagrams" }
+    },
+    {
+      "name": "dual-netx-ssh",
+      "inherits": "dual-netx-secure",
+      "cacheVariables": { "WCH_NETX_APP": "ssh", "WCH_LIBC_HEAP_SIZE": "98304" }
+    },
+    {
       "name": "dual-netx-secure-mdns",
       "inherits": "dual-netx-secure",
       "cacheVariables": { "WCH_NETX_TLS_MDNS": "ON" }
@@ -200,6 +250,16 @@
     { "name": "dual-netx", "configurePreset": "dual-netx" },
     { "name": "dual-netx-crypto", "configurePreset": "dual-netx-crypto" },
     { "name": "dual-netx-addons", "configurePreset": "dual-netx-addons" },
+    { "name": "dual-netx-v6", "configurePreset": "dual-netx-v6" },
+    { "name": "dual-netx-files", "configurePreset": "dual-netx-files" },
+    { "name": "dual-netx-dispatch", "configurePreset": "dual-netx-dispatch" },
+    { "name": "dual-netx-media", "configurePreset": "dual-netx-media" },
+    { "name": "dual-netx-access", "configurePreset": "dual-netx-access" },
+    { "name": "dual-netx-websecure", "configurePreset": "dual-netx-websecure" },
+    { "name": "dual-netx-datagrams", "configurePreset": "dual-netx-datagrams" },
+    { "name": "dual-netx-ssh", "configurePreset": "dual-netx-ssh" },
+    { "name": "dual-netx-wss", "configurePreset": "dual-netx-wss" },
+    { "name": "dual-netx-upload", "configurePreset": "dual-netx-upload" },
     { "name": "dual-netx-client", "configurePreset": "dual-netx-client" },
     { "name": "dual-netx-tls13", "configurePreset": "dual-netx-tls13" },
     { "name": "dual-netx-dtls", "configurePreset": "dual-netx-dtls" },

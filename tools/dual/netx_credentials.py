@@ -36,17 +36,19 @@ def demo_authority(now):
     return cert, key
 
 
-def demo_identity(now, peer=False):
+def demo_identity(now, peer=False, server_ca=False):
     """@brief 新建 P-256 测试身份。直连对端由临时 CA 签发，原回显服务仍使用自签名。"""
     key = ec.generate_private_key(ec.SECP256R1())
     host, ip = ("h563.local", "192.168.41.8") if peer else ("h417.local", "169.254.41.7")
+    if server_ca:
+        ip = "192.168.41.7"
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, host)])
-    ca, signer = demo_authority(now) if peer else (None, key)
+    ca, signer = demo_authority(now) if peer or server_ca else (None, key)
     names = x509.SubjectAlternativeName([
         x509.DNSName(host), x509.IPAddress(IPv4Address(ip))
     ])
     cert = (x509.CertificateBuilder()
-            .subject_name(name).issuer_name(ca.subject if peer else name).public_key(key.public_key())
+            .subject_name(name).issuer_name(ca.subject if ca is not None else name).public_key(key.public_key())
             .serial_number(x509.random_serial_number())
             .not_valid_before(now - timedelta(minutes=5)).not_valid_after(now + timedelta(days=30))
             .add_extension(names, critical=False)
@@ -113,14 +115,17 @@ def main():
     """@brief 仅在构建目录生成 netx_credentials.h 和供主机信任的 netx_server.pem。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True, help="构建目录")
-    parser.add_argument("--peer", action="store_true", help="为直连对端生成服务器凭据及客户端信任头")
+    role = parser.add_mutually_exclusive_group()
+    role.add_argument("--peer", action="store_true", help="为直连对端生成服务器凭据及客户端信任头")
+    role.add_argument("--server-ca", action="store_true", help="为 H417 生成 CA 签发的身份和对端信任头")
     parser.add_argument("--ca", type=Path, help="直接签发对端测试证书的 P-256 CA 公有证书（PEM）")
     parser.add_argument("--certificate", type=Path, help="单个服务器叶证书（PEM）")
     parser.add_argument("--key", type=Path, help="配套的 P-256 测试私钥（PEM）")
     args = parser.parse_args()
     if bool(args.certificate) != bool(args.key):
         parser.error("--certificate 和 --key 必须成对指定")
-    if bool(args.ca) != bool(args.peer and args.certificate):
+    with_ca = args.peer or args.server_ca
+    if bool(args.ca) != bool(with_ca and args.certificate):
         parser.error("直连客户端指定服务器凭据时还需 --ca，其余模式不使用此参数")
     if not hasattr(x509.Certificate, "not_valid_after_utc"):
         parser.error('请运行 python -m pip install "cryptography>=42"')
@@ -136,7 +141,7 @@ def main():
     now = datetime.now(timezone.utc)
     if args.certificate:
         cert, key = load_identity(args.certificate, args.key, now)
-        if args.peer:
+        if with_ca:
             try:
                 ca, = x509.load_pem_x509_certificates(args.ca.read_bytes())
                 if not ca.extensions.get_extension_for_class(x509.BasicConstraints).value.ca:
@@ -150,7 +155,7 @@ def main():
             except (ValueError, TypeError, x509.ExtensionNotFound, InvalidSignature, UnsupportedAlgorithm):
                 parser.error("请提供直接签发对端叶证书的单个 CA 公有证书")
     else:
-        cert, key, ca = demo_identity(now, args.peer)
+        cert, key, ca = demo_identity(now, args.peer, args.server_ca)
     der = serialization.Encoding.DER
     private = key.private_bytes(der, serialization.PrivateFormat.TraditionalOpenSSL,
                                 serialization.NoEncryption())
@@ -165,7 +170,7 @@ def main():
     contents += byte_array("netx_server_cert", cert.public_bytes(der))
     contents += byte_array("netx_server_key", private, "const ")
     output.mkdir(parents=True, exist_ok=True)
-    if args.peer:
+    if with_ca:
         client = """/**
  * SPDX-License-Identifier: Apache-2.0
  * @file netx_trust.h

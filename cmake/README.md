@@ -51,6 +51,8 @@ cmake --build build/examples/dual-netx-client
 | `mdns`、`ptp` | mDNS 和默认 UDP 模式的 PTP 客户端需要 IPv4 组播。两者都会为[以太网驱动](../ports/netxduo/eth/README.md)开启 `WCH_NETX_MULTICAST` |
 | `nat`、`ppp`、`pppoe` | NAT 预留两个接口，需另接第二个驱动。PPP 需应用提供链路收发。PPPoE 的发现和会话帧按下文选择接收角色 |
 
-`WCH_NETX_PPPOE_ROLE` 默认为 `OFF`。设为 `CLIENT` 或 `SERVER` 时自动包含 `pppoe`，为二层头预留 24 字节并启用对应的[驱动分发](../ports/netxduo/eth/README.md)。同选 `ppp` 时启用 `NX_PPP_PPPOE_ENABLE` 并预留第二个接口。应用仍需创建协议对象、挂接 PPP 接口和会话收发，示例不会发起拨号。选择 `pppoe` 的库统一把发现命令改为 53，避免与链路轮询的 51 冲突。
+`WCH_NETX_PPPOE_ROLE` 默认为 `OFF`。设为 `CLIENT` 或 `SERVER` 时自动包含 `pppoe`，为二层头预留 24 字节并启用对应的[驱动分发](../ports/netxduo/eth/README.md)。同选 `ppp` 时启用 `NX_PPP_PPPOE_ENABLE` 并预留第二个接口。[dual-netx-access](../examples/dual/netx_access.c) 展示拨号、挂接 PPP 接口和会话收发。选择 `pppoe` 的库统一把发现命令改为 53，避免与链路轮询的 51 冲突。
 
-`all` 编译表中的全部组件，需 `--filex`。各组件的运行条件仍需逐项满足。当前网络示例关闭 IPv6，未接入 DHCPv6。Azure IoT 另需依赖清单之外的 `azure-sdk-for-c`，选择 `azure_iot` 会在配置阶段报错。
+`all` 编译表中的全部组件，需 `--filex`。各组件的运行条件仍需逐项满足。H417 的双栈客户端单独开启 IPv6，[dual-netx-v6](../examples/dual/netx_v6.c) 选入 DHCPv6、IGMP 和 MLD。Azure IoT 另需依赖清单之外的 `azure-sdk-for-c`，选择 `azure_iot` 会在配置阶段报错。
+
+H417 的 RTSP 构建校验上游摘要后生成端口解析副本，详见[协议适配](../docs/netxduo.md#直连应用的协议边界)。

@@ -211,6 +211,19 @@ set(NX_CRYPTO_PORT_SHA "6e3842d4821160ec76c902f578c317f907e53e8572592ec535300e43
 set(NX_SECURE_PORT_SHA "83920f4c3d89abe722de20cf3b5e7e47089bd6bb1907015e2b4952a09ab10875")
 set(NX_SECURE_RECEIVE_SHA "a4dd3f1d6a6e227ec7c8a5680f350ddd6f7e1a165e42d89a9c58e59066afc4bb")
 set(NX_WEB_SERVER_SHA "ea02b98fb47083b3c5b5215b7639f1960d96cf482390488c0ec34da5b5f77ec4")
+set(NX_RTSP_SERVER_SHA "e793164ac4440f67ea255248f42dd31c57a9e01613a685a2202a62f2c4bea1aa")
+
+# 仅 dual-netx-ssh 需要，使用各自的上游许可。
+set(WS_TAG "v1.6.0-stable")
+set(WS_REV "8221e4ee48c93da6cea3325a91de2ecc00ae5f56")
+set(WS_SHA "615426aeba67e53d5e401de031496c0af8988930c285682ad4ce343041e5a0b5")
+set(WS_URL "https://codeload.github.com/wolfSSL/wolfssh/zip/refs/tags/v1.6.0-stable")
+set(WS_INCLUDE "src/;wolfssh/;README")
+set(WC_TAG "v5.9.6-stable")
+set(WC_REV "e45c9bb894c69176b7c1b8c45aa04fbe258a3370")
+set(WC_SHA "79d8cb36d9a55967b16f740f1cdeb7ea1e74d4349c123d161a1a190001d5eaed")
+set(WC_URL "https://codeload.github.com/wolfSSL/wolfssl/zip/refs/tags/v5.9.6-stable")
+set(WC_INCLUDE "wolfcrypt/src/;wolfssl/;COPYING;README")
 
 # @brief 可选的 USBX 设备栈。同期 USBX 正式标签没有 ThreadX 的 b 后缀。
 set(UX_TAG "v6.5.2.202603_rel")

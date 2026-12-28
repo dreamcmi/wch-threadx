@@ -22,6 +22,9 @@ static volatile struct
     ULONG leases, address, rounds, http, mqtt, ftp, tftp, websocket, ping6;
     ULONG http_bytes, ftp_bytes, tftp_bytes;
     ULONG http_checksum, ftp_checksum, tftp_checksum;
+#ifdef WCH_NETX_UPLOAD
+    ULONG ftp_put, tftp_put;
+#endif
 } client_status;
 
 /** @brief 链路断开时保留 DHCP 对象，由官方客户端续租或重新获取地址。 */
@@ -127,6 +130,47 @@ static UINT websocket(NX_IP *ip, NX_PACKET_POOL *pool)
     return status;
 }
 
+#ifdef WCH_NETX_UPLOAD
+/** @brief 仅在可写演示环境启用。各写一个独立文件，最后一包不足一个 TFTP 块。 */
+static UINT upload(NX_PACKET_POOL *pool, NX_FTP_CLIENT *ftp, NX_TFTP_CLIENT *tftp, UINT datagram)
+{
+    UINT status = datagram ? nx_tftp_client_file_open(tftp, "H417T.BIN", WCH_NETX_PEER_IP,
+                                                      NX_TFTP_OPEN_FOR_WRITE, REQUEST_TIMEOUT)
+                           : nx_ftp_client_file_open(ftp, "H417F.BIN", NX_FTP_OPEN_FOR_WRITE,
+                                                     REQUEST_TIMEOUT);
+    if (status)
+        return status;
+    UCHAR data[512];
+    for (UINT start = 0; start < 1301 && !status; start += sizeof(data))
+    {
+        UINT n = 1301 - start;
+        if (n > sizeof(data))
+            n = sizeof(data);
+        for (UINT i = 0; i < n; ++i)
+            data[i] = (UCHAR)('A' + (start + i) % 26);
+        NX_PACKET *p;
+        status = datagram ? nx_tftp_client_packet_allocate(pool, &p, REQUEST_TIMEOUT)
+                          : nx_packet_allocate(pool, &p, NX_TCP_PACKET, REQUEST_TIMEOUT);
+        if (status)
+            break;
+        status = nx_packet_data_append(p, data, n, pool, REQUEST_TIMEOUT);
+        if (!status && datagram)
+        {
+            /* 已打开的 TFTP 写操作会接管数据包，等待 ACK 超时也不能再次释放。 */
+            status = nx_tftp_client_file_write(tftp, p, REQUEST_TIMEOUT);
+            continue;
+        }
+        if (!status)
+            status = nx_ftp_client_file_write(ftp, p, REQUEST_TIMEOUT);
+        if (status)
+            nx_packet_release(p);
+    }
+    UINT close =
+        datagram ? nx_tftp_client_file_close(tftp) : nx_ftp_client_file_close(ftp, REQUEST_TIMEOUT);
+    return status ? status : close;
+}
+#endif
+
 /** @brief 读取远端文件并逐包释放，仅保留长度和内容校验值。 */
 static UINT download(NX_IP *ip, NX_PACKET_POOL *pool, UINT datagram)
 {
@@ -172,6 +216,13 @@ static UINT download(NX_IP *ip, NX_PACKET_POOL *pool, UINT datagram)
         if (status == (datagram ? NX_TFTP_END_OF_FILE : NX_FTP_END_OF_FILE))
             status = close;
     }
+#ifdef WCH_NETX_UPLOAD
+    UINT write = status ? status : upload(pool, &ftp, &tftp, datagram);
+    if (datagram)
+        client_status.tftp_put = write;
+    else
+        client_status.ftp_put = write;
+#endif
     if (datagram)
     {
         client_status.tftp_bytes = length;

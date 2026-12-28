@@ -27,6 +27,8 @@
 
 [netx.cmake](netx.cmake) 由 `WCH_NETX_APP` 选择[客户端预设](../../examples/dual/README.md#双栈和加密客户端)。`client` 在同一接口启用 IPv4 和 IPv6，`tls13` 和 `dtls` 使用各自的 NetX Secure 配置。TLS 1.3 版本只给协议库开启跨文件优化，保留 V5F 的 128 KiB 代码区。网络库与应用必须共用同一组协议宏，不能跨预设复用目标文件。
 
+[直连协议示例](../../examples/dual/README.md#直连协议示例)按功能选择 Addons 和 Secure。仅 `ssh` 调用 [netx-ssh.cmake](netx-ssh.cmake)，给服务线程分配 32 KiB 栈，预设为 C 库预留 96 KiB 堆。该镜像使用 NetX Duo TCP 和硬件 RNG，SSH 握手与 SFTP 由独立的 wolfSSH 库提供。
+
 在 V5F 单核和 AMP 模式下，[netx.cmake](netx.cmake) 为以太网 DMA 单独划出系统 SRAM。回显示例使用 `[0x2014A000, 0x2017E000)`，共 208 KiB。服务示例的包池和收发槽较小，使用 `[0x20166000, 0x2017E000)`，共 96 KiB。两种配置都在 V3F 启动栈下方，避开 `0x2017F000` 起的共享区。
 
 V3F 引导和 AMP 心跳镜像把 `__tx_free_memory_end` 限制在 DMA 区起点。链接脚本检查 C 库堆和启动栈边界，V5F 的 `.eth_dma` 段超出容量时链接失败。此段为 `NOLOAD`，包池创建和 MAC 初始化各自建立元数据。修改池大小或槽数后须同时重建两核镜像，检查各自的 map。V3F 独立运行时仍用本核原有布局。

@@ -13,6 +13,8 @@
 
 [CMake](../cmake/dependencies.cmake) 和 [Python](../tools/target.py) 读取相同清单。运行 `python tools/fetch.py --list-targets` 可以查看板型与实际版本，不会下载。
 
+[versions.cmake](versions.cmake) 中的 `WS_*` 和 `WC_*` 分别锁定可选的 wolfSSH 和 wolfSSL。升级时同步核对 [SSH 编译单元](../cmake/dual/netx-ssh.cmake)、[配置头](../configs/dual/ssh/README.md)和 [MRS3 导出](../tools/mrs.py)。
+
 ## 升级 EVT 或 Eclipse ThreadX 组件版本
 
 单核系列对照见 [ThreadX 内核文档](../docs/threadx.md#适配情况)。CH564 和 CH581M 走本机原厂 MRS3 模板，`mrs://` 只定位到安装目录，查找路径见[工具说明](../tools/README.md)。修改这些包时也要更新摘要，并核实版本号来源。

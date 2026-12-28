@@ -16,6 +16,10 @@ V3F 和 V5F 两个调度器共用这两个头文件，但编出来的镜像各�
   - 默认使用各核自带的 SysTick，释放全部硬件 TIM 给应用外设。
   - **注意**：使用 SysTick 作为 RTOS 时基时，内核启动后严禁调用原厂 SDK 的 `Delay_Init` / `Delay_Us` / `Delay_Ms`（会改写 SysTick 寄存器导致 RTOS 节拍停振或异常），任务内延时请使用 `tx_thread_sleep()`。
 
+## H417 SSH 客户端
+
+[ssh/user_settings.h](ssh/README.md) 配置可选的 wolfSSH 和 wolfCrypt。只给 SSH 预设添加该目录的头文件路径。
+
 ## H417 USBX 设备
 
 [ux_user.h](ux_user.h) 由 `UX_INCLUDE_USER_DEFINE_FILE` 引入。设备栈只注册一个类，允许两个接口、三个非控制端点和 256 B 的控制请求。CDC ACM 使用同步零拷贝读写，开启写入自动补零长度包。`WCH_USBX_WINUSB` 改用示例的自定义批量类。两种设备类都由应用提供数据缓冲区。

@@ -25,7 +25,11 @@ static NX_PACKET_POOL pool, control_pool;
 static NX_IP ip;
 static NX_ARP arp_cache[8];
 static TX_THREAD manager, worker;
-static _Alignas(16) UCHAR manager_stack[3072], ip_stack[4096], service_stack[16384];
+#ifndef WCH_NETX_SERVICE_STACK
+#define WCH_NETX_SERVICE_STACK 16384
+#endif
+static _Alignas(16) UCHAR manager_stack[3072], ip_stack[4096],
+    service_stack[WCH_NETX_SERVICE_STACK];
 static _Alignas(16) WCH_NETX_DMA UCHAR packets[40 * (sizeof(NX_PACKET) + WCH_NETX_PAYLOAD)];
 /* 双栈下 NX_IP_PACKET 按 IPv6 预留，SYN 的 TCP 选项和尾余量也要放得下。 */
 enum
@@ -91,9 +95,13 @@ static void manager_entry(ULONG input)
     example_check(nxd_ipv6_enable(&ip));
     example_check(nxd_icmp_enable(&ip));
     example_check(nxd_ipv6_address_set(&ip, 0, NX_NULL, 10, NX_NULL));
+#ifdef WCH_NETX_DHCPV6
+    example_check(nx_igmp_enable(&ip));
+#else
     NXD_ADDRESS address = {.nxd_ip_version = NX_IP_VERSION_V6,
                            .nxd_ip_address.v6 = {0xfd000041, 0, 0, 7}};
     example_check(nxd_ipv6_address_set(&ip, 0, &address, 64, NX_NULL));
+#endif
 #else
     example_check(nx_icmp_enable(&ip));
 #endif
