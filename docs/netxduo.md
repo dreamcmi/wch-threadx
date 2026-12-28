@@ -6,7 +6,7 @@
 
 ## 适配情况
 
-当前适配 Eclipse ThreadX NetX Duo `v6.5.2.202603b_rel`，运行在纯 M 态，支持三块带片内 PHY 的开发板：单核 `CH32V307VCT6`（片内 10M PHY，8 MHz HSE / 96 MHz HCLK / 60 MHz PLL3）、单核 `CH32V317WCU6`（片内 RMII 10/100M PHY，8 MHz HSE / 96 MHz HCLK / 100 MHz PLL3）以及双核 `CH32H417QEU6`（片内 10/100M PHY，25 MHz HSE / 100 MHz HCLK / V3F 100 MHz / V5F 400 MHz，覆盖 V3F 单核、V5F 单核与双核 AMP 三种模式）。默认回显使用单接口静态 IPv4（ARP、ICMP Ping、UDP、TCP）。组播和 DHCP 可按组件选择，当前示例未启用 IPv6 或 VLAN。
+当前适配 Eclipse ThreadX NetX Duo `v6.5.2.202603b_rel`，运行在纯 M 态，支持三块带片内 PHY 的开发板：单核 `CH32V307VCT6`（片内 10M PHY，8 MHz HSE / 96 MHz HCLK / 60 MHz PLL3）、单核 `CH32V317WCU6`（片内 RMII 10/100M PHY，8 MHz HSE / 96 MHz HCLK / 100 MHz PLL3）以及双核 `CH32H417QEU6`（片内 10/100M PHY，25 MHz HSE / 100 MHz HCLK / V3F 100 MHz / V5F 400 MHz，覆盖 V3F 单核、V5F 单核与双核 AMP 三种模式）。默认回显使用单接口静态 IPv4（ARP、ICMP Ping、UDP、TCP）。[H417 双栈客户端](../examples/dual/README.md#双栈和加密客户端)另启用 IPv6、邻居发现、ICMPv6 和 DHCPv4。当前示例未启用 VLAN。
 
 代码拆成三层，换芯片或换外置 PHY 不用动整套驱动：
 
@@ -29,6 +29,8 @@
 - 服务端示例仅提供 P-256、ECDHE-ECDSA、AES-128-GCM 和 SHA-256 这一组合。客户端校验服务器证书，服务器不要求客户端证书。演示密钥随固件存在，仅限测试。证书来源、有效期及更新方法见[凭据说明](../tools/dual/README.md)。
 
 ### 在 H417 上主动连接 TLS 服务
+
+可以直接构建[直连客户端](../examples/dual/README.md#双栈和加密客户端)。`dual-netx-tls13` 使用 Web 和 MQTT 官方安全连接入口，共用单个服务线程并按顺序复用缓冲区。`dual-netx-dtls` 通过官方 DTLS 1.2 接口在 UDP 上建立独立会话。两个预设均验证测试 CA 签名，并核对完整叶证书。下面说明如何在自己的应用里配置 CA 信任链。
 
 以 `dual-netx-secure` 的库和[服务线程](../examples/dual/netx_service.c)为基础，在应用中实现客户端的 `netx_service()`。该预设附带的应用是服务器，改成单向认证的客户端后只需保存受信任的 CA 公有证书。联合 mDNS 预设为了节省代码空间裁掉了 TLS 客户端。
 

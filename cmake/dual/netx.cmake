@@ -2,13 +2,29 @@
 ## @file netx.cmake
 # @brief 为 CH32H417QEU6 装配 NetX Duo 协议栈、共用 ETH MAC 驱动和片内 10/100M PHY。
 include("${PROJECT_SOURCE_DIR}/cmake/netx.cmake")
+set(WCH_NETX_APP "default" CACHE STRING "H417 应用选择，默认保留原服务")
+set_property(CACHE WCH_NETX_APP PROPERTY STRINGS default client tls13 dtls)
+if(NOT WCH_NETX_APP STREQUAL "default")
+    if((WCH_NETX_APP STREQUAL "client" AND WCH_EXAMPLE STREQUAL "netx_addons") OR
+       (WCH_NETX_APP MATCHES "^(tls13|dtls)$" AND WCH_EXAMPLE STREQUAL "netx_secure" AND NOT WCH_NETX_TLS_MDNS))
+        set(netx_app_source "netx_${WCH_NETX_APP}.c")
+    else()
+        message(FATAL_ERROR "WCH_NETX_APP 与所选 NetX 示例不匹配")
+    endif()
+endif()
 wch_netx_add_library("${CMAKE_CURRENT_BINARY_DIR}")
 
 # 双核镜像仅由运行 NetX Duo 的目标链接 netxduo，引导镜像和 AMP 伴随核不引入网络宏。
 target_include_directories(netxduo PUBLIC "${CMAKE_CURRENT_BINARY_DIR}" "${WCH_NETX_INC}"
     "${WCH_NETX_MAC}" "${WCH_SOC_DIR}")
 # 双包池、低水位、硬件接收校验和与接收尾余量会改变 NetX 控制块或包池布局，须三方一致。
-target_compile_definitions(netxduo PUBLIC WCH_NETX WCH_NETX_PAYLOAD=1568u NX_DISABLE_IPV6
+if(WCH_NETX_APP STREQUAL "client")
+    target_compile_definitions(netxduo PUBLIC WCH_NETX_MULTICAST WCH_NETX_DHCP
+        NX_DHCP_CLIENT_USER_CREATE_PACKET_POOL)
+else()
+    target_compile_definitions(netxduo PUBLIC NX_DISABLE_IPV6)
+endif()
+target_compile_definitions(netxduo PUBLIC WCH_NETX WCH_NETX_PAYLOAD=1568u
     NX_DRIVER_DEFERRED_PROCESSING NX_ENABLE_LOW_WATERMARK NX_ENABLE_DUAL_PACKET_POOL
     NX_ENABLE_INTERFACE_CAPABILITY NX_TCP_MAXIMUM_TX_QUEUE=36 NX_TCP_MAXIMUM_RX_QUEUE=40
     NX_IP_PERIODIC_RATE=TX_TIMER_TICKS_PER_SECOND ${trace_definitions})
@@ -20,6 +36,15 @@ if(dual_netx_service)
 endif()
 if(WCH_EXAMPLE STREQUAL "netx_secure")
     wch_netx_secure()
+    if(WCH_NETX_APP STREQUAL "tls13")
+        # HTTPS、MQTTS 共用一份 TLS 1.3 库，跨文件消除未使用路径以适配 V5F 代码区。
+        target_compile_options(netxduo PRIVATE -flto)
+        target_link_options(netxduo INTERFACE -flto -flto-partition=one -Os -msave-restore)
+        target_compile_definitions(netxduo PUBLIC NX_SECURE_TLS_ENABLE_TLS_1_3
+            NX_SECURE_TLS_SERVER_DISABLED NX_WEB_HTTPS_ENABLE)
+    elseif(WCH_NETX_APP STREQUAL "dtls")
+        target_compile_definitions(netxduo PUBLIC NX_SECURE_ENABLE_DTLS)
+    endif()
     find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
     set(WCH_NETX_CERTIFICATE "" CACHE FILEPATH "P-256 服务器测试证书 (PEM)")
     set(WCH_NETX_KEY "" CACHE FILEPATH "对应的 P-256 测试私钥 (PEM)")
@@ -32,9 +57,21 @@ if(WCH_EXAMPLE STREQUAL "netx_secure")
         list(APPEND identity_args --certificate "${WCH_NETX_CERTIFICATE}" --key "${WCH_NETX_KEY}")
     endif()
     set(identity "${CMAKE_CURRENT_BINARY_DIR}/netx_credentials.h" "${CMAKE_CURRENT_BINARY_DIR}/netx_server.pem")
+    if(WCH_NETX_APP MATCHES "^(tls13|dtls)$")
+        set(WCH_NETX_CA "" CACHE FILEPATH "直接签发对端证书的 P-256 CA 公有证书 (PEM)")
+        if(WCH_NETX_CERTIFICATE OR WCH_NETX_CA)
+            if(NOT WCH_NETX_CERTIFICATE OR NOT EXISTS "${WCH_NETX_CA}")
+                message(FATAL_ERROR "直连客户端自定义凭据需提供 WCH_NETX_CERTIFICATE、WCH_NETX_KEY 和 WCH_NETX_CA")
+            endif()
+            list(APPEND identity_args --ca "${WCH_NETX_CA}")
+        endif()
+        target_compile_definitions(netxduo PUBLIC WCH_NETX_ADDRESS=0xc0a82907UL WCH_NETX_MASK=0xffffff00UL)
+        list(APPEND identity_args --peer)
+        list(APPEND identity "${CMAKE_CURRENT_BINARY_DIR}/netx_trust.h")
+    endif()
     add_custom_command(OUTPUT ${identity}
         COMMAND "${Python3_EXECUTABLE}" "${generator}" --output "${CMAKE_CURRENT_BINARY_DIR}" ${identity_args}
-        DEPENDS "${generator}" ${WCH_NETX_CERTIFICATE} ${WCH_NETX_KEY} VERBATIM)
+        DEPENDS "${generator}" ${WCH_NETX_CERTIFICATE} ${WCH_NETX_KEY} ${WCH_NETX_CA} VERBATIM)
     add_custom_target(netx_credentials DEPENDS ${identity})
 elseif(WCH_EXAMPLE STREQUAL "netx_addons")
     set(WCH_NETX_PEER_IP "169.254.156.118" CACHE STRING "直连 DNS、SNTP 和 MQTT 主机的 IPv4 地址")
@@ -80,6 +117,16 @@ function(dual_netx_sections var limit core)
 ASSERT(_susrstack >= ${dma_end}, \"ETH DMA overlaps V3F stack\")
 ")
     else()
+        # GCC 12 松弛前 ITCM 尾部可能越过 DTCM 起点。将 GP 放到 BSS 内部，避免把
+        # 这些只读常量误转为 GP 相对寻址。CMake 和 MRS3 共同使用这一份链接脚本。
+        if(WCH_NETX_APP STREQUAL "tls13")
+            set(old_gp "PROVIDE( __global_pointer$ = . + 0x800 );")
+            string(FIND "${ld}" "${old_gp}" gp_pos)
+            if(gp_pos EQUAL -1)
+                message(FATAL_ERROR "请核对 H417 V5F 链接脚本的 GP 定义")
+            endif()
+            string(REPLACE "${old_gp}" "PROVIDE( __global_pointer$ = _sbss + 0x2000 );" ld "${ld}")
+        endif()
         string(APPEND ld "
 MEMORY { ETH_DMA (rw) : ORIGIN = ${dma_start}, LENGTH = ${dma_end} - ${dma_start} }
 SECTIONS { .eth_dma (NOLOAD) : { *(.eth_dma) } >ETH_DMA }

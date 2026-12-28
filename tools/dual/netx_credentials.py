@@ -10,6 +10,7 @@ from tempfile import NamedTemporaryFile
 
 try:
     from cryptography import x509
+    from cryptography.exceptions import InvalidSignature
     from cryptography.exceptions import UnsupportedAlgorithm
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import ec
@@ -18,22 +19,41 @@ except ImportError:
     raise SystemExit("请先运行 python -m pip install \"cryptography>=42\"") from None
 
 
-def demo_identity(now):
-    """@brief 每次生成新的 P-256 密钥和仅供直连演示的 30 天自签名叶证书。"""
+def demo_authority(now):
+    """@brief 新建只签发本次直连叶证书的测试 CA，CA 私钥不写入文件。"""
     key = ec.generate_private_key(ec.SECP256R1())
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "h417.local")])
-    names = x509.SubjectAlternativeName([
-        x509.DNSName("h417.local"), x509.IPAddress(IPv4Address("169.254.41.7"))
-    ])
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "NetX Lab CA")])
     cert = (x509.CertificateBuilder()
             .subject_name(name).issuer_name(name).public_key(key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - timedelta(minutes=5)).not_valid_after(now + timedelta(days=31))
+            .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+            .add_extension(x509.KeyUsage(digital_signature=False, content_commitment=False,
+                                         key_encipherment=False, data_encipherment=False,
+                                         key_agreement=False, key_cert_sign=True, crl_sign=True,
+                                         encipher_only=False, decipher_only=False), critical=True)
+            .sign(key, hashes.SHA256()))
+    return cert, key
+
+
+def demo_identity(now, peer=False):
+    """@brief 新建 P-256 测试身份。直连对端由临时 CA 签发，原回显服务仍使用自签名。"""
+    key = ec.generate_private_key(ec.SECP256R1())
+    host, ip = ("h563.local", "192.168.41.8") if peer else ("h417.local", "169.254.41.7")
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, host)])
+    ca, signer = demo_authority(now) if peer else (None, key)
+    names = x509.SubjectAlternativeName([
+        x509.DNSName(host), x509.IPAddress(IPv4Address(ip))
+    ])
+    cert = (x509.CertificateBuilder()
+            .subject_name(name).issuer_name(ca.subject if peer else name).public_key(key.public_key())
             .serial_number(x509.random_serial_number())
             .not_valid_before(now - timedelta(minutes=5)).not_valid_after(now + timedelta(days=30))
             .add_extension(names, critical=False)
             .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
             .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
-            .sign(key, hashes.SHA256()))
-    return cert, key
+            .sign(signer, hashes.SHA256()))
+    return cert, key, ca
 
 
 def load_identity(certificate, private_key, now):
@@ -93,11 +113,15 @@ def main():
     """@brief 仅在构建目录生成 netx_credentials.h 和供主机信任的 netx_server.pem。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True, help="构建目录")
+    parser.add_argument("--peer", action="store_true", help="为直连对端生成服务器凭据及客户端信任头")
+    parser.add_argument("--ca", type=Path, help="直接签发对端测试证书的 P-256 CA 公有证书（PEM）")
     parser.add_argument("--certificate", type=Path, help="单个服务器叶证书（PEM）")
     parser.add_argument("--key", type=Path, help="配套的 P-256 测试私钥（PEM）")
     args = parser.parse_args()
     if bool(args.certificate) != bool(args.key):
         parser.error("--certificate 和 --key 必须成对指定")
+    if bool(args.ca) != bool(args.peer and args.certificate):
+        parser.error("直连客户端指定服务器凭据时还需 --ca，其余模式不使用此参数")
     if not hasattr(x509.Certificate, "not_valid_after_utc"):
         parser.error('请运行 python -m pip install "cryptography>=42"')
     output = args.output.resolve()
@@ -106,13 +130,27 @@ def main():
         parser.error("仓库内的凭据只能放在 build/ 下")
     header = output / "netx_credentials.h"
     public = output / "netx_server.pem"
-    if any(p and p.resolve() in (header, public) for p in (args.certificate, args.key)):
+    trust = output / "netx_trust.h"
+    if any(p and p.resolve() in (header, public, trust) for p in (args.certificate, args.key, args.ca)):
         parser.error("输出文件不能覆盖输入凭据")
     now = datetime.now(timezone.utc)
     if args.certificate:
         cert, key = load_identity(args.certificate, args.key, now)
+        if args.peer:
+            try:
+                ca, = x509.load_pem_x509_certificates(args.ca.read_bytes())
+                if not ca.extensions.get_extension_for_class(x509.BasicConstraints).value.ca:
+                    parser.error("--ca 需要 CA 证书")
+                if not isinstance(ca.public_key(), ec.EllipticCurvePublicKey) or not isinstance(
+                        ca.public_key().curve, ec.SECP256R1):
+                    parser.error("直连示例仅支持 P-256 CA")
+                if not ca.not_valid_before_utc <= now < ca.not_valid_after_utc:
+                    parser.error("CA 证书不在有效期内")
+                cert.verify_directly_issued_by(ca)
+            except (ValueError, TypeError, x509.ExtensionNotFound, InvalidSignature, UnsupportedAlgorithm):
+                parser.error("请提供直接签发对端叶证书的单个 CA 公有证书")
     else:
-        cert, key = demo_identity(now)
+        cert, key, ca = demo_identity(now, args.peer)
     der = serialization.Encoding.DER
     private = key.private_bytes(der, serialization.PrivateFormat.TraditionalOpenSSL,
                                 serialization.NoEncryption())
@@ -127,6 +165,19 @@ def main():
     contents += byte_array("netx_server_cert", cert.public_bytes(der))
     contents += byte_array("netx_server_key", private, "const ")
     output.mkdir(parents=True, exist_ok=True)
+    if args.peer:
+        client = """/**
+ * SPDX-License-Identifier: Apache-2.0
+ * @file netx_trust.h
+ * @brief 直连示例绑定的对端公有证书和构建时间。
+ */
+#ifndef WCH_NETX_TRUST_H
+#define WCH_NETX_TRUST_H
+"""
+        client += f"#define NETX_BUILD_UTC {int(now.timestamp())}UL\n"
+        client += byte_array("netx_peer_cert", cert.public_bytes(der))
+        client += byte_array("netx_peer_ca", ca.public_bytes(der))
+        write_file(trust, (client + "#endif\n").encode("utf-8"))
     write_file(public, cert.public_bytes(serialization.Encoding.PEM))
     write_file(header, (contents + "#endif\n").encode("utf-8"))
     print("NetX Secure 服务器证书有效期至", cert.not_valid_after_utc.isoformat())

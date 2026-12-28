@@ -87,7 +87,7 @@ FileX RAM 盘先运行 `python tools/fetch.py --target ch32v317wcu6 --filex`，�
 
 NetX Duo 以太网先运行 `python tools/fetch.py --target <料号> --netx`，再编 `single-netx`（V307 10M）、`single-netx-v317`（V317 100M）或 `dual-netx`（H417 100M，生成 `v3f.bin` / `v5f_pair.bin` / `amp_pair.bin`），详见 [docs/netxduo.md](docs/netxduo.md)、[单核直连回显](examples/single/README.md#netx-duo-直连回显)与[双核直连回显](examples/dual/README.md#netx-duo-直连回显)。
 
-用同一个 `--netx` 发布包也能构建 `dual-netx-crypto` 或 `single-netx-crypto-v317`。H417 的 `dual-netx-addons` 还需 `--filex`，`dual-netx-secure` 和 `dual-netx-secure-mdns` 还需 Python 的 `cryptography>=42`。要在同一镜像运行 mDNS、TLS 和 Crypto，选 `dual-netx-secure-mdns`。网络服务预设生成 V5F 单核与 AMP 组合包，首次使用请按[应用服务说明](examples/dual/README.md#netx-duo-应用服务)设置直连主机或测试证书。
+用同一个 `--netx` 发布包也能构建 `dual-netx-crypto` 或 `single-netx-crypto-v317`。H417 的 `dual-netx-addons` 还需 `--filex`，`dual-netx-secure` 和 `dual-netx-secure-mdns` 还需 Python 的 `cryptography>=42`。要在同一镜像运行 mDNS、TLS 和 Crypto，选 `dual-netx-secure-mdns`。[直连客户端](examples/dual/README.md#双栈和加密客户端)提供双栈与 DHCPv4（`dual-netx-client`）、HTTPS 与 MQTTS（`dual-netx-tls13`）、DTLS 1.2（`dual-netx-dtls`），后两个预设同样需要 `cryptography>=42`。网络服务预设生成 V5F 单核与 AMP 组合包，首次使用请按[应用服务说明](examples/dual/README.md#netx-duo-应用服务)设置直连主机或测试证书。
 
 [USBX 设备栈](docs/usbx.md)提供 CDC ACM 和 WinUSB 回显。
 

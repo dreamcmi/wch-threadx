@@ -85,6 +85,7 @@ enum
     RX_BYTES = WCH_ETH_RX_BYTES,
     TX_STRIDE = (MTU + HEADER + 31u) & ~31u,
     IPV4 = 0x0800,
+    IPV6 = 0x86dd,
     ARP = 0x0806,
     RARP = 0x8035,
     DMA_IRQ = ETH_DMA_IT_NIS | ETH_DMA_IT_AIS | ETH_DMA_IT_R | ETH_DMA_IT_T | ETH_DMA_IT_RBU |
@@ -133,14 +134,30 @@ static inline void dma_fence(void)
 
 #ifdef WCH_NETX_MULTICAST
 /* IGMP 启用时另登记 224.0.0.1。不同组可能映射到同一 MAC，逐次登记便于单独退出。 */
-static ULONG multicast_macs[NX_MAX_MULTICAST_GROUPS + 1u];
+typedef struct
+{
+    ULONG high, low;
+} multicast_mac;
+#ifdef FEATURE_NX_IPV6
+#define WCH_GROUP_COUNT (2u * NX_MAX_MULTICAST_GROUPS + 2u)
+#else
+#define WCH_GROUP_COUNT (NX_MAX_MULTICAST_GROUPS + 1u)
+#endif
+static multicast_mac multicast_macs[WCH_GROUP_COUNT];
 static UINT multicast_count;
 
-/** @brief 地址 0 仍匹配本机。地址 1 仅比较目的 MAC 前三字节 01:00:5e。
+/** @brief 地址 0 仍匹配本机。仅 IPv4 时地址 1 比较目的 MAC 前三字节 01:00:5e。
  *  @details 在 MAC 初始化后和首个加入、最后一个退出时调用。尾三字节由软件核对。
  */
 static void multicast_filter(void)
 {
+#ifdef FEATURE_NX_IPV6
+    /* 双栈会同时加入 33:33 与 01:00:5e 地址，按完整 MAC 在协议入口复核。 */
+    if (multicast_count)
+        ETH->MACFFR |= ETH_MACFFR_PAM;
+    else
+        ETH->MACFFR &= ~ETH_MACFFR_PAM;
+#else
     if (multicast_count)
     {
         ETH->MACA1LR = 0x005e0001u;
@@ -149,10 +166,11 @@ static void multicast_filter(void)
     }
     else
         ETH->MACA1HR = 0;
+#endif
 }
 
 /** @brief IP 保护锁内维护组播地址。断链期间只更新软件表，重建 MAC 时恢复过滤。
- *  @param request NetX 提供的接口及 IPv4 组播物理地址。
+ *  @param request NetX 提供的接口及组播物理地址。
  *  @return 成功、接口或地址非法、表满或无此登记。
  */
 static UINT multicast_update(const NX_IP_DRIVER *request)
@@ -161,21 +179,26 @@ static UINT multicast_update(const NX_IP_DRIVER *request)
         request->nx_ip_driver_interface != interface)
         return NX_INVALID_INTERFACE;
     ULONG low = request->nx_ip_driver_physical_address_lsw;
-    if (request->nx_ip_driver_physical_address_msw != NX_IP_MULTICAST_UPPER ||
-        (low & ~NX_IP_MULTICAST_MASK) != NX_IP_MULTICAST_LOWER)
+    ULONG high = request->nx_ip_driver_physical_address_msw;
+    if (
+#ifdef FEATURE_NX_IPV6
+        high != 0x3333u &&
+#endif
+        (high != NX_IP_MULTICAST_UPPER || (low & ~NX_IP_MULTICAST_MASK) != NX_IP_MULTICAST_LOWER))
         return NX_NOT_SUPPORTED;
     if (request->nx_ip_driver_command == NX_LINK_MULTICAST_JOIN)
     {
-        if (multicast_count == NX_MAX_MULTICAST_GROUPS + 1u)
+        if (multicast_count == WCH_GROUP_COUNT)
             return NX_NO_MORE_ENTRIES;
-        multicast_macs[multicast_count++] = low;
+        multicast_macs[multicast_count++] = (multicast_mac){high, low};
         if (ready && multicast_count == 1)
             multicast_filter();
     }
     else
     {
         UINT i = 0;
-        while (i < multicast_count && multicast_macs[i] != low)
+        while (i < multicast_count &&
+               (multicast_macs[i].low != low || multicast_macs[i].high != high))
             ++i;
         if (i == multicast_count)
             return NX_ENTRY_NOT_FOUND;
@@ -186,18 +209,17 @@ static UINT multicast_update(const NX_IP_DRIVER *request)
     return NX_SUCCESS;
 }
 
-/** @brief 换包前检查已登记的目的 MAC。完整的 IPv4 组地址由 NetX 核对。
+/** @brief 换包前检查已登记的目的 MAC。完整的 IP 组地址由 NetX 核对。
  *  @param frame 含 14 字节以太头的接收帧。
  *  @return 已加入对应的组播 MAC 时非零。
  */
 static int multicast_member(const UCHAR *frame)
 {
-    if (frame[0] != 1 || frame[1] != 0)
-        return 0;
+    ULONG high = ((ULONG)frame[0] << 8) | frame[1];
     ULONG low =
         ((ULONG)frame[2] << 24) | ((ULONG)frame[3] << 16) | ((ULONG)frame[4] << 8) | frame[5];
     for (UINT i = 0; i < multicast_count; ++i)
-        if (multicast_macs[i] == low)
+        if (multicast_macs[i].low == low && multicast_macs[i].high == high)
             return 1;
     return 0;
 }
@@ -564,7 +586,14 @@ static UINT send_frame(NX_IP_DRIVER *request, UINT type)
     /* DMA 只读发送槽。UDP 和控制包复制后立即归还，给 RX 换包留出主池余量。
        TCP 数据包仍交由 reclaim_tx 处理，避免提前标记 NX_DRIVER_TX_DONE。 */
     restore_tx(packet, type);
-    if (tcp_queued(packet))
+    /* DTLS 也借用 TCP 队列字段保存握手包。收到 HelloVerifyRequest 前必须已标记
+       NX_DRIVER_TX_DONE，不能让 UDP 等待 TCP ACK 或轮询超时。此处 DMA 只访问副本。 */
+    if (tcp_queued(packet)
+#ifdef NX_SECURE_ENABLE_DTLS
+        && !(type == IPV4 && copied >= 20 && frame[HEADER + 9] == NX_PROTOCOL_UDP) &&
+        !(type == IPV6 && copied >= 40 && frame[HEADER + 6] == NX_PROTOCOL_UDP)
+#endif
+    )
         tx_packet[tx_head] = packet;
     else
     {
@@ -721,10 +750,14 @@ static void receive_frames(void)
         else if (type == IPV4 && !checksum_valid(frame + HEADER, length - HEADER - FCS, status))
             ++stats.errors;
 #endif
-        else if ((type == IPV4 || type == ARP || pppoe_valid(frame, length, type)) &&
+        else if ((type == IPV4 || type == ARP ||
+#ifdef FEATURE_NX_IPV6
+                  type == IPV6 ||
+#endif
+                  pppoe_valid(frame, length, type)) &&
                  (!memcmp(frame, mac, 6) ||
 #ifdef WCH_NETX_MULTICAST
-                  (type == IPV4 && multicast_member(frame)) ||
+                  ((type == IPV4 || type == IPV6) && multicast_member(frame)) ||
 #endif
                   !memcmp(frame, broadcast, 6)))
         {
@@ -740,7 +773,11 @@ static void receive_frames(void)
                 packet->nx_packet_append_ptr = frame + length - FCS;
                 packet->nx_packet_address.nx_packet_interface_ptr = interface;
                 ++stats.received;
-                if (type == IPV4)
+                if (type == IPV4
+#ifdef FEATURE_NX_IPV6
+                    || type == IPV6
+#endif
+                )
                 {
 #if WCH_ETH_DIRECT_RX
                     /* 已在 IP 线程的驱动延后处理阶段，直接递交，省去二次排队和唤醒。 */
@@ -899,6 +936,10 @@ static UINT handle_request(NX_IP_DRIVER *request)
 #endif
     case NX_LINK_PACKET_SEND:
     case NX_LINK_PACKET_BROADCAST:
+#ifdef FEATURE_NX_IPV6
+        if (request->nx_ip_driver_packet->nx_packet_ip_version == NX_IP_VERSION_V6)
+            return send_frame(request, IPV6);
+#endif
         return send_frame(request, IPV4);
     case NX_LINK_ARP_SEND:
     case NX_LINK_ARP_RESPONSE_SEND:

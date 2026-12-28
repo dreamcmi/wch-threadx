@@ -28,7 +28,12 @@
 #define WCH_ETH_RX_RING 1
 #define WCH_ETH_TX_ALIGN_4 1
 #define WCH_ETH_DIRECT_RX 1
+/* 双栈使用协议栈校验，避免把 IPv4 的 MAC 状态位推断应用到 IPv6 扩展头。 */
+#ifdef NX_DISABLE_IPV6
 #define WCH_ETH_RX_CHECKSUM 1
+#else
+#define WCH_ETH_RX_CHECKSUM 0
+#endif
 #define WCH_ETH_TX_CHECKSUM 0
 #define WCH_ETH_HAS_100M 1
 #define WCH_ETH_PHY_IRQ 0u

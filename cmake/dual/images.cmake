@@ -147,6 +147,8 @@ ASSERT(__tx_free_memory_start < __tx_free_memory_end, \"No ThreadX application R
             target_link_libraries(${name} PRIVATE netxduo)
         elseif(dual_example STREQUAL "usbx")
             dual_attach_usbx(${name})
+        elseif(netx_app_source AND NOT dual_example STREQUAL "amp")
+            target_sources(${name} PRIVATE "${WCH_EXAMPLE_DIR}/${netx_app_source}")
         else()
             target_sources(${name} PRIVATE "${WCH_EXAMPLE_DIR}/${dual_example}.c")
         endif()

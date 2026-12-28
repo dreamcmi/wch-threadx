@@ -10,6 +10,10 @@
 #include "nxd_mdns.h"
 #endif
 
+#ifdef WCH_NETX_DHCP
+#define WCH_NETX_ADDRESS 0u
+#define WCH_NETX_MASK 0u
+#endif
 #ifndef WCH_NETX_ADDRESS
 #define WCH_NETX_ADDRESS IP_ADDRESS(169, 254, 41, 7)
 #endif
@@ -23,7 +27,12 @@ static NX_ARP arp_cache[8];
 static TX_THREAD manager, worker;
 static _Alignas(16) UCHAR manager_stack[3072], ip_stack[4096], service_stack[16384];
 static _Alignas(16) WCH_NETX_DMA UCHAR packets[40 * (sizeof(NX_PACKET) + WCH_NETX_PAYLOAD)];
-static _Alignas(16) UCHAR controls[8 * (sizeof(NX_PACKET) + 80)];
+/* 双栈下 NX_IP_PACKET 按 IPv6 预留，SYN 的 TCP 选项和尾余量也要放得下。 */
+enum
+{
+    CONTROL_BYTES = NX_IP_PACKET + 64
+};
+static _Alignas(16) UCHAR controls[8 * (sizeof(NX_PACKET) + CONTROL_BYTES)];
 static volatile UINT link_up;
 static const char *volatile last_event;
 static volatile ULONG last_value;
@@ -72,12 +81,22 @@ static void manager_entry(ULONG input)
     example_check(
         nx_packet_pool_create(&pool, "packets", WCH_NETX_PAYLOAD, packets, sizeof(packets)));
     example_check(nx_packet_pool_low_watermark_set(&pool, 2));
-    example_check(nx_packet_pool_create(&control_pool, "control", 80, controls, sizeof(controls)));
+    example_check(
+        nx_packet_pool_create(&control_pool, "control", CONTROL_BYTES, controls, sizeof(controls)));
     example_check(nx_ip_create(&ip, "H417", WCH_NETX_ADDRESS, WCH_NETX_MASK, &pool, wch_netx_driver,
                                ip_stack, sizeof(ip_stack), 3));
     example_check(nx_ip_auxiliary_packet_pool_set(&ip, &control_pool));
     example_check(nx_arp_enable(&ip, arp_cache, sizeof(arp_cache)));
+#ifdef FEATURE_NX_IPV6
+    example_check(nxd_ipv6_enable(&ip));
+    example_check(nxd_icmp_enable(&ip));
+    example_check(nxd_ipv6_address_set(&ip, 0, NX_NULL, 10, NX_NULL));
+    NXD_ADDRESS address = {.nxd_ip_version = NX_IP_VERSION_V6,
+                           .nxd_ip_address.v6 = {0xfd000041, 0, 0, 7}};
+    example_check(nxd_ipv6_address_set(&ip, 0, &address, 64, NX_NULL));
+#else
     example_check(nx_icmp_enable(&ip));
+#endif
     example_check(nx_udp_enable(&ip));
     example_check(nx_tcp_enable(&ip));
     example_check(tx_thread_create(&worker, "service", service_entry, 0, service_stack,

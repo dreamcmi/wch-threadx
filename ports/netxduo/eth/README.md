@@ -4,7 +4,7 @@
 
 # WCH ETH MAC 端口
 
-[netx_driver.h](netx_driver.h) 声明传给 `nx_ip_create()` 的 `wch_netx_driver`、包池载荷空间（默认 `1536`，可由构建覆写）和 PHY 维护命令。[netx_driver.c](netx_driver.c) 处理单个物理接口和 IPv4 单播、广播，可选 IPv4 组播。当前不处理 IPv6 和 VLAN。示例见[单核直连回显](../../../examples/single/README.md#netx-duo-直连回显)与[双核直连回显](../../../examples/dual/README.md#netx-duo-直连回显)。
+[netx_driver.h](netx_driver.h) 声明传给 `nx_ip_create()` 的 `wch_netx_driver`、包池载荷空间（默认 `1536`，可由构建覆写）和 PHY 维护命令。[netx_driver.c](netx_driver.c) 处理单个物理接口的 IPv4 单播、广播和可选组播。[H417 双栈客户端](../../../examples/dual/README.md#双栈和加密客户端)还收发以太类型 `0x86dd`，用完整目的 MAC 核对 IPv6 的 `33:33` 组播及 IPv4 组播，协议栈继续核对 IP 地址。当前不处理 VLAN。回显示例见[单核](../../../examples/single/README.md#netx-duo-直连回显)与[双核](../../../examples/dual/README.md#netx-duo-直连回显)。
 
 ## 中断与链路
 

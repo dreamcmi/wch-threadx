@@ -6,6 +6,8 @@
 
 ## NetX Secure 服务器证书
 
+在[直连加密客户端](../../examples/dual/README.md#双栈和加密客户端)预设中，构建系统向脚本传入 `--peer`。脚本新建一次性测试 CA，签发含 `h563.local` 和 `192.168.41.8` 的叶证书。CA 私钥只存在于生成进程中。`netx_trust.h` 只含 CA 和叶证书的公有部分、构建时间。H417 不链接对端的私钥。两个加密预设使用独立构建目录。自定义身份时同时给出 `WCH_NETX_CERTIFICATE`、`WCH_NETX_KEY` 和 `WCH_NETX_CA`，最后一项是直接签发叶证书的 P-256 CA 公有证书（PEM）。
+
 [netx_credentials.py](netx_credentials.py) 供 [H417 的 TLS 回显示例](../../examples/dual/netx_secure.c)
 构建时调用。在仓库根目录使用 PowerShell。先按[工具说明](../README.md)安装构建依赖，
 确保执行脚本的 Python 环境安装了 `cryptography>=42`。

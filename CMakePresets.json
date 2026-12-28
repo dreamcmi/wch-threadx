@@ -134,6 +134,21 @@
       "cacheVariables": { "WCH_EXAMPLE": "netx_secure" }
     },
     {
+      "name": "dual-netx-client",
+      "inherits": "dual-netx-addons",
+      "cacheVariables": { "WCH_NETX_APP": "client", "WCH_NETX_PEER_IP": "192.168.41.8" }
+    },
+    {
+      "name": "dual-netx-tls13",
+      "inherits": "dual-netx-secure",
+      "cacheVariables": { "WCH_NETX_APP": "tls13" }
+    },
+    {
+      "name": "dual-netx-dtls",
+      "inherits": "dual-netx-secure",
+      "cacheVariables": { "WCH_NETX_APP": "dtls" }
+    },
+    {
       "name": "dual-netx-secure-mdns",
       "inherits": "dual-netx-secure",
       "cacheVariables": { "WCH_NETX_TLS_MDNS": "ON" }
@@ -185,6 +200,9 @@
     { "name": "dual-netx", "configurePreset": "dual-netx" },
     { "name": "dual-netx-crypto", "configurePreset": "dual-netx-crypto" },
     { "name": "dual-netx-addons", "configurePreset": "dual-netx-addons" },
+    { "name": "dual-netx-client", "configurePreset": "dual-netx-client" },
+    { "name": "dual-netx-tls13", "configurePreset": "dual-netx-tls13" },
+    { "name": "dual-netx-dtls", "configurePreset": "dual-netx-dtls" },
     { "name": "dual-netx-secure", "configurePreset": "dual-netx-secure" },
     { "name": "dual-netx-secure-mdns", "configurePreset": "dual-netx-secure-mdns" },
     { "name": "dual-usbx-fs", "configurePreset": "dual-usbx-fs" },

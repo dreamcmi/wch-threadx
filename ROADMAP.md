@@ -34,7 +34,7 @@ CH564、CH581M 目前使用 MRS3 自带的 NoneOS 模板，官网放出 EVT 后�
 - [FileX](docs/filex.md) 的 RAM 盘已在 V317 上验证读写和重挂载。V203 的 4 KiB 盘还需实板验证。
 - [LevelX](docs/levelx.md) 已在 CH32V307RCT6 开发板的片内和外部 NOR 上验证复位后读回及块回收。后续补写入中途断电恢复、长期擦写分布和其他存储布局。
 - [NetX Duo](docs/netxduo.md) 在 V307、V317 与双核 H417（V3F/V5F/AMP）已通过直连回显验证。待补 V307 连续短段压测、交换机多机、物理拔插网线和长时间老化，按板型扩展外置 PHY。
-- [Addons、Secure 与 Crypto](examples/dual/README.md#netx-duo-应用服务) 已在 H417 上验证 HTTP、DNS、mDNS、SNTP、MQTT、TLS 1.2 服务器和独立 Crypto。[TLS 客户端](docs/netxduo.md#在-h417-上主动连接-tls-服务)已用短时台架程序完成 AMP 互通，仍需接入可信时钟。其余 Addons 仍需按协议补板级互操作，尤其是 PPPoE、PTP 与双接口 NAT。V317 的独立 Crypto 待上板。IPv6、DHCPv6、Azure IoT 和硬件算法加速另行验证。
+- [Addons、Secure 与 Crypto](examples/dual/README.md#netx-duo-应用服务) 已在 H417 上验证 HTTP、DNS、mDNS、SNTP、MQTT、TLS 1.2 服务器和独立 Crypto。[直连客户端](examples/dual/README.md#双栈和加密客户端)已用 H417 AMP 与 NUCLEO-H563ZI 验证 IPv6 邻居发现和双向 Ping、DHCPv4 获取地址、HTTP、FTP/TFTP 下载、WebSocket 文本回显、MQTT 发布订阅、TLS 1.3 上的 HTTPS 和 MQTTS、DTLS 1.2 数据报回显。加密客户端仍需接入可信时钟。IPv6 应用层、DHCPv6、PPPoE、PTP、双接口 NAT、Azure IoT 和硬件算法加速另行验证。V317 的独立 Crypto 待上板。
 - [USBX](docs/usbx.md) 已在 H417 P1 验证 V3F 全速回显，P2 高速专项固件已分别在 V3F、V5F 完成 [WinUSB 单向实测](docs/usbx.md#p2-winusb-单向实测)。后续复测 P2 独立回显镜像，补 P1 双头 Type-C 连接、V317 P4 经全速集线器自动降速、挂起恢复和物理拔插测试，再扩展 MSC、HID 和 Host 模式。
 
 后续按板子的屏幕、RAM 和射频条件验证 GUIX 与无线协议栈共存，分别提供独立示例和回归。

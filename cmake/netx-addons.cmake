@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 ## @file netx-addons.cmake
-# @brief 为 NetX Duo 的 IPv4 应用按需加入官方 Addons 和文件服务所需的 FileX。
+# @brief 为 NetX Duo 应用按需加入官方 Addons 和文件服务所需的 FileX。
 
 # @brief 文件服务端直接依赖 FileX。即使由回调生成内容，也要链接它引用的文件操作。
 function(wch_netx_add_filex)
@@ -56,7 +56,7 @@ function(wch_netx_web_callback original)
     target_sources(netxduo PRIVATE "${copy}")
 endfunction()
 
-# @brief 每个组件只选定本版本的编译单元，避免混入 IPv6、上游示例或重名文件。
+# @brief 每个组件只选定本版本的编译单元，避免混入 DHCPv6、上游示例或重名文件。
 # @param nx 清单锁定的 NetX Duo 源码根目录。返回上层 WCH_NETX_ENABLED_ADDONS 实际组件列表。
 function(wch_netx_addons nx)
     set(groups auto_ip bsd cloud dhcp dns ftp http mdns mqtt nat pop3 ppp pppoe ptp rtp rtsp
@@ -86,7 +86,11 @@ function(wch_netx_addons nx)
             target_compile_definitions(${settings} NX_MDNS_DISABLE_CLIENT NX_SECURE_TLS_CLIENT_DISABLED)
         endif()
     endif()
-    if(WCH_EXAMPLE STREQUAL "netx_addons")
+    if(WCH_NETX_APP STREQUAL "client")
+        list(APPEND enabled dhcp web_client mqtt websocket ftp_client tftp_client)
+    elseif(WCH_NETX_APP STREQUAL "tls13")
+        list(APPEND enabled web_client mqtt)
+    elseif(WCH_EXAMPLE STREQUAL "netx_addons")
         # 这些参数影响 DNS、SNTP 控制块和断线处理，示例和库必须一致。
         list(APPEND enabled web mqtt dns sntp)
         target_compile_definitions(${settings} NX_DNS_CLIENT_USER_CREATE_PACKET_POOL

@@ -18,6 +18,9 @@
 | `netx_crypto` | [netx_crypto.c](../netx_crypto.c)，AMP 的 V3F 运行 [amp.c](amp.c) | [独立运行 NetX Crypto](../README.md#独立运行-netx-crypto)，无需网线 |
 | `netx_addons` | [netx_addons.c](netx_addons.c) 和 [netx_service.c](netx_service.c) | H417 V5F 提供 HTTP 状态页，运行 DNS、SNTP、MQTT 客户端 |
 | `netx_secure` | [netx_secure.c](netx_secure.c) 和 [netx_service.c](netx_service.c) | H417 V5F 提供带服务器证书的 TLS 1.2 回显 |
+| `dual-netx-client` | [netx_client.c](netx_client.c) 和 [netx_requests.h](netx_requests.h) | 双栈、DHCPv4、HTTP、FTP、TFTP、WebSocket、MQTT 客户端 |
+| `dual-netx-tls13` | [netx_tls13.c](netx_tls13.c) 和 [netx_requests.h](netx_requests.h) | 通过 TLS 1.3 访问 HTTPS 和 MQTTS |
+| `dual-netx-dtls` | [netx_dtls.c](netx_dtls.c) | DTLS 1.2 数据报回显客户端 |
 | `usbx` | [usbx/echo.c](../usbx/echo.c) | H417 纯 M 态 CDC ACM 或 WinUSB 回显。[P1 全速](#usbx-全速设备)用 V3F，[P2 高速](#usbx-高速设备)可选 V3F 或 V5F |
 
 ## 构建与串口输出
@@ -137,7 +140,40 @@ cmake --build --preset dual-netx
 
 ## NetX Duo 应用服务
 
-三个服务预设都使用 CH32H417QEU6 的片内 PHY，纯 M 态。网线直连电脑，板卡地址为 `169.254.41.7/16`。选 `v5f_pair.bin` 运行 V5F 单核，或选 `amp_pair.bin` 使 V3F 同时运行心跳，两者均从偏移 0 烧录并回读校验。服务示例只生成这两个组合包，单独的 `v5f.bin` 不含引导核。
+服务预设使用 CH32H417QEU6 的片内 PHY，纯 M 态。选 `v5f_pair.bin` 运行 V5F 单核，或选 `amp_pair.bin` 使 V3F 同时运行心跳，两者均从偏移 0 烧录并回读校验。单独的 `v5f.bin` 不含引导核。下面的直连客户端使用独立网段，原有状态页和 TLS 回显使用 `169.254.41.7/16`。
+
+### 双栈和加密客户端
+
+用网线将 H417 和对端直连。以下三个镜像独立构建、分别运行，示例的协议实现来自 Eclipse ThreadX NetX Duo。对端可以是开发板或运行相同服务的电脑。
+
+```powershell
+python tools/fetch.py --target ch32h417qeu6 --netx
+python -m pip install "cryptography>=42"
+cmake --preset dual-netx-client
+cmake --build --preset dual-netx-client
+cmake --preset dual-netx-tls13
+cmake --build --preset dual-netx-tls13
+cmake --preset dual-netx-dtls
+cmake --build --preset dual-netx-dtls
+```
+
+| 预设 | 对端准备 | H417 的运行结果 |
+| --- | --- | --- |
+| `dual-netx-client` | 对端静态 `192.168.41.8/24` 和 `fd00:41::8/64`，DHCPv4 分配 `192.168.41.7`，允许 ICMPv6 回显 | 本机使用 `fd00:41::7/64`，获取 IPv4 租约后依次执行下表业务 |
+| `dual-netx-tls13` | 对端 `192.168.41.8` 提供 HTTPS 443、MQTTS 8883，使用本预设生成的服务器身份 | 本机静态 `192.168.41.7/24`，每轮分别建立 TLS 1.3 连接，读取文件并收回发布的消息 |
+| `dual-netx-dtls` | 对端 `192.168.41.8` 在 UDP 4444 提供 DTLS 1.2 回显，使用本预设生成的服务器身份 | 本机静态 `192.168.41.7/24`，新建会话，发送 `hello from H417` 并逐字节核对回包 |
+
+| 业务 | 对端要求 |
+| --- | --- |
+| HTTP、FTP、TFTP | 80、21、69 端口提供同一份 `HELLO.TXT`。HTTP 路径为 `/HELLO.TXT`，FTP 允许匿名只读访问。比较下载长度和 FNV-1a 32 位校验值 |
+| WebSocket | 在 TCP 8080 的 `/echo` 完成升级并回显文本帧 `H417` |
+| MQTT | 在 TCP 1883 提供 MQTT 3.1.1 代理，允许订阅和发布 `wch/hello`，QoS 0。客户端核对主题和消息 `hello from H417` |
+
+通过调试器查看 `client_status`、`secure_status` 或 `dtls_status`。等待 `rounds` 增加后再读各项状态，成功码为 0。DTLS 用 `attempts` 和 `received` 区分发起次数与收到正确回显的次数。AMP 下可从 V5F 读取这些变量。单项出错后会重试，启动时的零值不代表通过。
+
+IPv6 用于邻居发现和 ICMPv6，应用层连接使用 IPv4。DHCP 服务器需要接收以太网广播，若开启 IPv6 后无法获取地址，先检查对端 MAC 的广播过滤位。双栈时要按 `NX_IP_PACKET` 计算 TCP 控制包空间，沿用固定 80 字节可能使 SYN 无法发出。DTLS 握手包会借用传输队列字段，驱动在复制 UDP 报文后需要及时通知 NetX 发送完成。
+
+两个加密预设分别生成自己的测试身份。将对应构建目录的 `netx_credentials.h` 仅用于对端服务器，H417 只包含 `netx_trust.h`。重新生成证书后要同步重建两端。[netx_suites.h](netx_suites.h) 选择官方 P-256、ECDSA 和 AES-128-GCM 方法，[netx_peer.h](netx_peer.h) 配置信任、核对完整叶证书并以构建时间加开机节拍估算 UTC。示例限隔离网络使用，部署前替换为可信时钟和实际的证书管理流程。详见[凭据说明](../../tools/dual/README.md)。
 
 ### Addons 状态页和客户端
 

@@ -73,6 +73,8 @@ class Build:
                 "缺少当前镜像身份版本，请重新配置")
         self.example = self.options["WCH_EXAMPLE"]
         self.network = self.example in NETX_NETWORK
+        self.netx_app = self.options.get("WCH_NETX_APP", "default") if self.network else "default"
+        self.peer_trust = self.netx_app in ("tls13", "dtls")
         self.service = self.example in NETX_SERVICES
         # 旧版 V317 单口 HS 构建没有控制器字段，H417 须显式选择，镜像清单也随控制器变化。
         self.usbx_port = self.options.get("WCH_USBX_PORT", "HS")
@@ -102,7 +104,13 @@ class Build:
                 all(isinstance(a, str) and re.fullmatch("[a-z][a-z0-9_]*", a) for a in self.addons) and
                 len(set(self.addons)) == len(self.addons) and (self.network or not self.addons),
                 "NetX Addons 清单无效，请重新配置")
-        if self.example == "netx_addons":
+        if self.netx_app == "client":
+            require(self.example == "netx_addons" and {"dhcp", "mqtt", "websocket"} <= set(self.addons)
+                    and all({a, a + "_client"}.intersection(self.addons) for a in ("web", "ftp", "tftp")),
+                    "双栈客户端缺少必要组件")
+        elif self.peer_trust:
+            require(self.example == "netx_secure", "加密客户端需要 NetX Secure")
+        elif self.example == "netx_addons":
             require({"web", "mqtt", "dns", "sntp"} <= set(self.addons), "NetX Addons 示例缺少必要组件")
         if self.service or self.example == "netx_crypto":
             fields["netx_example"] = self.example
@@ -253,6 +261,8 @@ class Build:
             device_class = "winusb.c" if self.winusb else "cdc_acm.c"
             expected = [USBX_EXAMPLE / unit for unit in ("echo.c", "device.c", device_class)]
         elif role in NETX_SERVICES:
+            if self.netx_app != "default":
+                expected = [folder / ("netx_" + self.netx_app + ".c")]
             expected.append(folder / "netx_service.c")
         require(sorted(examples) == sorted(expected), f"{name}: 示例源码与配置不符")
         check_define(rows, "WCH_IMAGE_ROLE", role)
@@ -303,13 +313,15 @@ class Build:
             port = self.directory / "nx_port.h"
             require(port.is_file() and b'#include "netx_random.h"' in port.read_bytes(),
                     "NetX Secure 端口缺少硬件随机数绑定，请重新配置")
-            require((self.directory / "netx_credentials.h").is_file(),
+            needed = "netx_trust.h" if self.peer_trust else "netx_credentials.h"
+            require((self.directory / needed).is_file(),
                     f'缺少 NetX Secure 凭据，请先执行 cmake --build "{self.directory}" --target netx_credentials')
         if self.example == "netx_addons":
             peer = IPv4Address(self.options["WCH_NETX_PEER_IP"])
+            addon = "DHCP" if self.netx_app == "client" else "DNS"
             require(f"WCH_NETX_PEER_IP={int(peer):#x}UL" in symbols and
-                    "NX_DNS_CLIENT_USER_CREATE_PACKET_POOL" in symbols,
-                    "NetX Addons 主机地址或 DNS 配置不符，请重新配置")
+                    f"NX_{addon}_CLIENT_USER_CREATE_PACKET_POOL" in symbols,
+                    f"NetX Addons 主机地址或 {addon} 配置不符，请重新配置")
         sources = {p for folder in self.netx_groups.values() for p in folder.glob("*.c")}
         for addon in self.addons:
             folder = NX / "addons" / ("BSD" if addon == "bsd" else addon.removesuffix("_client"))
@@ -324,7 +336,7 @@ class Build:
             sources.update(selected)
             headers.extend(p.with_suffix(".h") for p in selected)
         self.netx_generated = {}
-        if self.example in NETX_COPIES:
+        if self.example in NETX_COPIES and (self.example != "netx_addons" or "web" in self.addons):
             original, marker = NETX_COPIES[self.example]
             replacement = self.directory / original.name
             require(original in sources, f"NetX 上游缺少 {original.name}，请重新配置")
@@ -375,9 +387,9 @@ def project_sources(build, name, *, kernel="threadx", component=True):
     return sources, rows
 
 
-def sync_credentials(directory, folder, needed):
-    """@brief 仅将测试私钥复制给 TLS 应用，切换示例时移除旧的自动生成副本。"""
-    source = directory / "netx_credentials.h"
+def sync_credentials(directory, folder, needed, name="netx_credentials.h"):
+    """@brief 服务端导出身份，客户端只导出信任头，切换示例时移除旧的生成副本。"""
+    source = directory / name
     dest = folder / source.name
     if not needed and not dest.exists():
         return
@@ -386,7 +398,8 @@ def sync_credentials(directory, folder, needed):
     if dest.exists():
         with dest.open("rb") as previous:
             header = previous.read(512)
-        require(b"@file netx_credentials.h" in header and b"#ifndef WCH_NETX_CREDENTIALS_H" in header,
+        guard = "WCH_" + name.upper().replace(".", "_")
+        require(f"@file {name}".encode() in header and f"#ifndef {guard}".encode() in header,
                 f"{dest} 不是自动生成的凭据，请保留原件并改用独立的构建目录")
         if not needed:
             dest.unlink()
@@ -445,7 +458,9 @@ def write_project(build, output, proj, *, sources, groups, generated, includes, 
     folder = output / "Generated"
     folder.mkdir(parents=True, exist_ok=True)
     if board.series == "dual":
-        sync_credentials(build.directory, folder, build.example == "netx_secure" and "WCH_NETX" in defines)
+        secure = build.example == "netx_secure" and "WCH_NETX" in defines
+        sync_credentials(build.directory, folder, secure and not build.peer_trust)
+        sync_credentials(build.directory, folder, secure and build.peer_trust, "netx_trust.h")
         # Generated 优先于上游头路径。复用目录切换示例时只清理与构建副本一致的端口头。
         port = folder / "nx_crypto_port.h"
         if port.exists() or port.is_symlink():
@@ -797,11 +812,16 @@ def export_core(build, folder, target, core, mode):
         require(not usb_drivers(sources), "V5F 的 V3F 引导工程不应包含 USB 驱动，请重新配置")
     if uses_network:
         mac = ROOT / "ports/netxduo/eth"
-        nx_required = {"WCH_NETX", "WCH_NETX_PAYLOAD=1568u", "NX_DISABLE_IPV6",
+        nx_required = {"WCH_NETX", "WCH_NETX_PAYLOAD=1568u",
                        "NX_DRIVER_DEFERRED_PROCESSING", "NX_ENABLE_LOW_WATERMARK",
                        "NX_ENABLE_DUAL_PACKET_POOL", "NX_ENABLE_INTERFACE_CAPABILITY",
                        "NX_TCP_MAXIMUM_TX_QUEUE=36", "NX_TCP_MAXIMUM_RX_QUEUE=40",
                        "NX_IP_PERIODIC_RATE=TX_TIMER_TICKS_PER_SECOND"}
+        if build.netx_app == "client":
+            nx_required.update(("WCH_NETX_MULTICAST", "WCH_NETX_DHCP"))
+            require("NX_DISABLE_IPV6" not in defines, "双栈客户端不能关闭 IPv6")
+        else:
+            nx_required.add("NX_DISABLE_IPV6")
         drivers = {groups["Board"] / "ethernet.c", groups["SoC"] / "ethernet.c", mac / "netx_driver.c"}
         require(nx_required <= set(defines) and (directory / "nx_port.h").is_file() and
                 drivers <= sources and "ch32h417_eth.c" in {p.name for p in sources},
@@ -813,9 +833,14 @@ def export_core(build, folder, target, core, mode):
         includes.append(mac)
     if uses_network or uses_usbx:
         config, = proj["buildConfig"]["configurations"]
+        tls13 = uses_network and build.netx_app == "tls13"
+        if tls13:
+            config["optimization"]["link_time_optimizer"] = True
         for kind in ("clinker", "cpplinker"):
             misc = config[kind]["miscellaneous"]
             extra = misc.get("other_linker_flags", "")
+            if tls13:
+                extra += " -flto -flto-partition=one -Os -msave-restore"
             misc["other_linker_flags"] = (extra + " -Wl," + build.version_flags).strip()
     project = write_project(build, output, proj, sources=sources, groups=groups, generated=generated,
                             includes=includes, defines=defines)
@@ -825,7 +850,7 @@ def export_core(build, folder, target, core, mode):
 def export_dual(build):
     """@brief 分开生成已配置的模式，保持 Run_Core 与原厂枚举一致。"""
     template = (build.board.evt / "GPIO/GPIO_Toggle/GPIO_Toggle.wvsln").read_text(encoding="utf-8-sig")
-    if build.example == "netx_secure":
+    if build.example == "netx_secure" and not build.peer_trust:
         print("注意：V5F 工程的 Generated/netx_credentials.h 和固件含测试私钥，请勿提交或分发。")
     for mode, (name, targets) in enumerate(H4.items()):
         if targets[0] not in build.images:
