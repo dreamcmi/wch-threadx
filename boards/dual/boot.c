@@ -9,6 +9,9 @@
 #include "../image_id.h"
 #include "platform.h"
 #include "tx_api.h"
+#if defined(Core_V3F) && defined(WCH_NETX_RANDOM)
+#include "netx_random.h"
+#endif
 
 /** @brief V3F 配置两核的 TIM 时钟和路由，引导与应用都保留两核实际时基供离线验收核对。 */
 const uint8_t wch_h4_timers[2]
@@ -207,6 +210,10 @@ int main(void)
     route_timers();
 #ifdef WCH_H4_ETH
     route_eth();
+#endif
+#ifdef WCH_NETX_RANDOM
+    /* V3F 先打开共享时钟并检查硬件。仅运行 Crypto 或 TLS 的核取用随机数。 */
+    wch_netx_random_init();
 #endif
 #ifndef WCH_H4_NO_UART
     RCC_HB2PeriphClockCmd(RCC_HB2Periph_AFIO | RCC_HB2Periph_GPIOA, ENABLE);

@@ -11,6 +11,7 @@
 #define WCH_FAULT_CONSOLE 0x11
 #define WCH_FAULT_USBHS_DMA 0x12 /**< 强制复位 USBHS 后仍未能关闭 DMA 或数据端点。 */
 #define WCH_FAULT_USBFS_DMA 0x13 /**< 强制复位 USBFS 后仍未能关闭 DMA 或数据端点。 */
+#define WCH_FAULT_RNG 0x14       /**< H417 硬件随机数超时或报错，停止生成 TLS 随机数。 */
 
 /** @name 应用层 API 断言故障码 (0x20..0x3F)，具体状态码保存在 wch_fault_detail */
 #define WCH_FAULT_APP_API 0x20

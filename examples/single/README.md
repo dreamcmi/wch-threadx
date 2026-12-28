@@ -4,7 +4,7 @@
 
 # 单核示例（`examples/single/`）
 
-每个示例都有独立入口，不接串口和 LED 也能跑。前四个内核示例的 `example_count` 每 100 ms 加 1。FileX 示例显示重新挂载后读回的计数，NetX Duo 示例计 UDP 回显包数，USBX 示例计回显字节数。
+每个示例都有独立入口，不接串口和 LED 也能跑。前四个内核示例的 `example_count` 每 100 ms 加 1。FileX 示例显示重新挂载后读回的计数，NetX Duo 示例计 UDP 回显包数，NetX Crypto 示例计已完成的操作数，USBX 示例计回显字节数。
 
 | `-DWCH_EXAMPLE=` | 源文件 | 行为 | 适用型号 |
 | --- | --- | --- | --- |
@@ -14,6 +14,7 @@
 | `user_mode`（M/U 默认） | [user_mode.c](user_mode.c) | U 态线程经 `wch_u_sleep` + `wch_u_queue_send` 发计数，M 态接收 | 支持 U 态的单核（`-DWCH_USER_MODE=ON`） |
 | `filex` | [filex.c](filex.c) | [在 RAM 盘上写文件，重新挂载后读回](../../docs/filex.md) | 纯 M 态，至少 20 KiB RAM |
 | `netx` | [netx.c](netx.c)（复用 [netx_echo.h](../netx_echo.h)） | 片内 PHY 的 IPv4 Ping、UDP 和 TCP 回显 | CH32V307VCT6、CH32V317WCU6（纯 M 态） |
+| `netx_crypto` | [netx_crypto.c](../netx_crypto.c) | SHA-256、HMAC-SHA-256 和 AES-128-GCM 加解密 | 纯 M 态，至少 16 KiB RAM 和 64 KiB Flash |
 | `usbx` | [usbx.c](usbx.c) | P4 高速 / P6 全速 / 双口 CDC ACM 与 WinUSB 回显 | CH32V317WCU6（纯 M 态） |
 
 ## 构建内核示例与看结果
@@ -65,6 +66,18 @@ try {
 ```
 
 调试器里的 `example_count` 是 UDP 回显包数，`tcp_echo_bytes` 是 TCP 回显字节数。改 IP 或子网掩码直接修改 [netx.c](netx.c) 中的 `WCH_NETX_ADDRESS` 和 `WCH_NETX_MASK`。双核 H417 示例见[双核直连回显](../dual/README.md#netx-duo-直连回显)。
+
+## 独立运行 NetX Crypto
+
+无需连接网线。以 CH32V317WCU6 为例，在仓库根目录执行以下命令。
+
+```powershell
+python tools/fetch.py --target ch32v317wcu6 --netx
+cmake --preset single-netx-crypto-v317
+cmake --build --preset single-netx-crypto-v317
+```
+
+用[原厂工具](../../tools/README.md#用原厂工具烧录)烧录 `build/examples/single-netx-crypto-v317/single.bin` 并复位。工作线程执行一轮后退出，调试器中的 `example_count` 应停在 4，`wch_fault` 应为 0。查看 [`crypto_result` 各字段和示例密钥的使用限制](../README.md#独立运行-netx-crypto)。
 
 ## USBX 高速虚拟串口
 

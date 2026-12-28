@@ -10,7 +10,7 @@ set(WCH_TIM "auto" CACHE STRING
     "单核 ThreadX 时基：auto/systick 默认使用内核 SysTick（启用 SysTick 时禁止在内核启动后调用原厂 SDK 的 Delay_Init/Delay_Us/Delay_Ms 及 CH569 mDelayuS/mDelaymS），也可指定硬件 TIM/TMR 编号")
 set(WCH_EXAMPLE "auto" CACHE STRING
     "单核示例程序：auto（默认，纯 M 用 basic，M/U 用 user_mode）、basic、timer、queue、user_mode、filex、netx、usbx")
-set(single_examples auto basic timer queue user_mode filex netx usbx)
+set(single_examples auto basic timer queue user_mode filex netx netx_crypto usbx)
 set_property(CACHE WCH_EXAMPLE PROPERTY STRINGS ${single_examples})
 if(NOT WCH_EXAMPLE IN_LIST single_examples)
     message(FATAL_ERROR "Invalid WCH_EXAMPLE=${WCH_EXAMPLE}，单核仅支持 ${single_examples}")

@@ -12,8 +12,14 @@
  * 实板确认 CH32H417 ETH TX DMA 忽略 Buffer1Addr 低 2 位，需 4 字节对齐发送槽；
  * RX DMA 结束时可写至下一个 32 字节边界，须预留 32 字节尾余量防止覆写相邻 NX_PACKET 头。
  * 直连主机允许 64 个 UDP 满帧同时在途。每帧独占一个对齐发送槽，避免发满后丢包。 */
+#ifdef WCH_NETX_SERVICE
+/* 服务示例需为协议线程、TLS 记录或 MQTT 会话留出内存。 */
+#define WCH_ETH_RX_COUNT 8
+#define WCH_ETH_TX_COUNT 16
+#else
 #define WCH_ETH_RX_COUNT 16
 #define WCH_ETH_TX_COUNT 64
+#endif
 #define WCH_ETH_RX_BYTES 1524u
 #define WCH_ETH_RX_TAIL_PAD 32u
 #define WCH_ETH_TX_ALIGN_4 1

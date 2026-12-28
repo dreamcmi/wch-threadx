@@ -15,6 +15,9 @@
 | `amp` | `amp_v3f`/`amp_v5f` 用 [amp.c](amp.c)（`v3f`/`v5f` 用 [basic.c](basic.c)） | 两核每 10 ms 调用 `amp_poll()` 推进 IPC/HSEM 握手，每秒打印 `count` 与 `peer` |
 | `user_mode` | `v3f`/`v5f` 用 [user_mode.c](user_mode.c)，`amp_v3f`/`amp_v5f` 用 [user_amp.c](user_amp.c) | U 态线程经 `ecall` 发送队列消息，M 态线程接收、打印并在 AMP 中推进握手（需 `-DWCH_USER_MODE=ON`） |
 | `netx` | `v3f`/`v5f`/`amp_v5f` 用 [netx.c](netx.c)（复用 [netx_echo.h](../netx_echo.h)），`amp_v3f` 用 [amp.c](amp.c) | 片内 10/100M PHY、IPv4 Ping、UDP 5007 与 TCP 5007 回显，AMP 下同步推进双核心跳（仅 `ch32h417qeu6` 纯 M 态） |
+| `netx_crypto` | [netx_crypto.c](../netx_crypto.c)，AMP 的 V3F 运行 [amp.c](amp.c) | [独立运行 NetX Crypto](../README.md#独立运行-netx-crypto)，无需网线 |
+| `netx_addons` | [netx_addons.c](netx_addons.c) 和 [netx_service.c](netx_service.c) | H417 V5F 提供 HTTP 状态页，运行 DNS、SNTP、MQTT 客户端 |
+| `netx_secure` | [netx_secure.c](netx_secure.c) 和 [netx_service.c](netx_service.c) | H417 V5F 提供带服务器证书的 TLS 1.2 回显 |
 
 ## 构建与串口输出
 
@@ -79,6 +82,75 @@ cmake --build --preset dual-netx
 - `amp_pair.bin`：V3F 运行 [amp.c](amp.c) 维持双核心跳并负责 USART2 串口日志，V5F 运行 [netx.c](netx.c) 同时处理 NetX Duo 回显与 `amp_poll()` 握手。
 
 烧录回读并复位后，待电脑有线网卡获取 `169.254.x.x/16` 地址，可按[单核回显命令](../single/README.md#netx-duo-直连回显)执行 `ping -4 169.254.41.7` 并测试 **UDP 5007** 与 **TCP 5007** 回显。PF0/PF2（AF10）输出 PHY 状态灯，持有串口的核在链路变化时输出 `eth link`；调试器中 `example_count` 计 UDP 回显包数，`tcp_echo_bytes` 计 TCP 回显字节数。
+
+## NetX Duo 应用服务
+
+三个服务预设都使用 CH32H417QEU6 的片内 PHY，纯 M 态。网线直连电脑，板卡地址为 `169.254.41.7/16`。选 `v5f_pair.bin` 运行 V5F 单核，或选 `amp_pair.bin` 使 V3F 同时运行心跳，两者均从偏移 0 烧录并回读校验。服务示例只生成这两个组合包，单独的 `v5f.bin` 不含引导核。
+
+### Addons 状态页和客户端
+
+将下列主机地址改为电脑有线网卡的 IPv4 地址，与板卡处于同一网段。即使以前拉取过 NetX Duo，也需再运行一次依赖命令以补齐组件。
+
+```powershell
+python tools/fetch.py --target ch32h417qeu6 --netx --filex
+cmake --preset dual-netx-addons -DWCH_NETX_PEER_IP=169.254.156.118
+cmake --build --preset dual-netx-addons
+```
+
+烧录后访问 [板上状态页](http://169.254.41.7/) 或执行 `curl.exe --noproxy "*" http://169.254.41.7/status.json`。网页每 3 秒刷新。Web 服务器用回调生成内容，无需格式化或挂载磁盘。客户端等待对端时仍可查看网页。
+
+| 服务 | 直连主机需提供的功能 | 观察方法 |
+| --- | --- | --- |
+| DNS | UDP 53 为 `broker.test` 返回 A 记录 | 约每 10 秒查询，查看 `dns` 和 `dns_answers` |
+| SNTP | UDP 123 返回单播时间 | `sntp_updates` 递增，`sntp_seconds` 为 NTP 秒数，不改板上 RTC |
+| MQTT | TCP 1883 上的本地 MQTT 代理，允许客户端 `wch-h417` 连接 | 先订阅 `wch/h417/out`，再向 `wch/h417/in` 发布不超过 1024 字节的消息，核对原文及 `mqtt_echoes`。连接断开后客户端会重试 |
+
+这三项都直接访问 `WCH_NETX_PEER_IP`，DNS 查询独立于 MQTT。只应在隔离的测试网络中使用明文 HTTP 和 MQTT。其他协议和依赖见[选择 NetX Duo Addons](../../cmake/README.md#选择-netx-duo-addons)。
+
+如果主机端口 123 已被系统时间服务占用，可让测试服务监听另一个 UDP 端口，并在配置命令中追加 `-DWCH_NETX_SNTP_PORT=10123` 等相同端口号。仅改变服务端端口。需要在本地链路上通过 mDNS 发现板卡时，追加 `-DWCH_NETX_ADDONS=mdns`，重新构建后板卡会发布 `h417.local` 的 A 记录。该选项同时启用 MAC 组播过滤。
+
+### NetX Secure 回显
+
+```powershell
+python tools/fetch.py --target ch32h417qeu6 --netx
+python -m pip install "cryptography>=42"
+cmake --preset dual-netx-secure
+cmake --build --preset dual-netx-secure
+```
+
+默认使用构建目录生成的 30 天 P-256 演示证书。每次更换凭据须重新烧录，并让客户端信任同一构建目录的 `netx_server.pem`。自备 PEM、证书更新和私钥保管见[凭据工具](../../tools/dual/README.md)。私钥随头文件编入固件，含私钥的文件、工程和固件都不要提交或分发。
+
+烧录后可在仓库根目录运行以下命令。客户端校验证书和板卡 IP，发送一条消息，正常时显示 TLS 版本、套件名和 `b'H417'`。
+
+```powershell
+@'
+import socket, ssl
+ctx = ssl.create_default_context(cafile="build/examples/dual-netx-secure/netx_server.pem")
+with socket.create_connection(("169.254.41.7", 8443), timeout=10) as tcp:
+    with ctx.wrap_socket(tcp, server_hostname="169.254.41.7") as tls:
+        tls.sendall(b"H417")
+        with tls.makefile("rb") as stream:
+            print(tls.version(), tls.cipher()[0], stream.read(4))
+        tls.unwrap().close()
+'@ | python -
+```
+
+仅启用 TLS 1.2 和 `ECDHE-ECDSA-AES128-GCM-SHA256`，一次服务一个 TCP 连接，空闲约 10 秒后释放。板端查看 `tls_handshakes`、`tls_echo_bytes`、`tls_errors` 和 `tls_last_error`。这是原始 TLS 字节流，网页使用上面的 Addons 预设。
+
+### 同时运行 mDNS、TLS 和 Crypto
+
+在同一块板上使用三组组件时，准备好上节的依赖，再运行以下命令。
+
+```powershell
+cmake --preset dual-netx-secure-mdns
+cmake --build --preset dual-netx-secure-mdns
+```
+
+该预设打开 `WCH_NETX_TLS_MDNS`，通过 NetX Duo 的 mDNS Addon 发布 `h417.local`，NetX Secure 使用 NetX Crypto 提供 TLS 1.2 服务。两个服务都只编译服务端，普通 `dual-netx-secure` 保留 TLS 客户端代码。每个构建目录有自己的凭据。运行上面的 Python 示例时，将证书路径换成 `build/examples/dual-netx-secure-mdns/netx_server.pem`，将 `server_hostname` 改成 `"h417.local"`。支持 mDNS 的电脑也可用该名称代替 TCP 连接地址。
+
+### 在自己的协议线程中使用
+
+[netx_service.c](netx_service.c) 创建 40 个主包、8 个 TCP 控制包、IP 线程及独立的链路管理线程。管理线程每 10 ms 维护 PHY 和 AMP 心跳。按 [netx_service.h](netx_service.h) 实现 `netx_service()` 即可使用已启动的 IP 和包池。服务函数可阻塞，返回前须清理自建对象，链路可用时管理框架会重新调用。保持 SysTick 为 ThreadX 专用，内核启动后禁止使用原厂 SDK 的 `Delay_Init`、`Delay_Ms`、`Delay_Us`。
 
 ## 改成自己的应用
 

@@ -1,0 +1,54 @@
+<!-- SPDX-License-Identifier: Apache-2.0
+     @file README.md
+     @brief 双核示例使用的本机构建工具。 -->
+
+# 双核示例工具
+
+## NetX Secure 服务器证书
+
+[netx_credentials.py](netx_credentials.py) 供 [H417 的 TLS 回显示例](../../examples/dual/netx_secure.c)
+构建时调用。在仓库根目录使用 PowerShell。先按[工具说明](../README.md)安装构建依赖，
+确保执行脚本的 Python 环境安装了 `cryptography>=42`。
+
+```powershell
+cmake --preset dual-netx-secure
+cmake --build --preset dual-netx-secure
+```
+
+每次实际运行脚本时，默认重新生成 P-256 测试私钥和 30 天有效的自签名服务器叶证书。
+证书的 SAN 覆盖 `169.254.41.7` 和 `h417.local`。增量构建可以复用已有凭据。
+若证书到期，可在新的构建目录构建，重新烧录后让主机信任这一版对应的公有证书。
+示例由客户端验证服务器身份，服务器不要求客户端提供证书。
+
+| 构建输出 | 用途 |
+| --- | --- |
+| `netx_server.pem` | 供测试客户端单独加载的公有证书。不要导入系统根证书库 |
+| `netx_credentials.h` | 供固件编译的 DER 数组，含明文测试私钥。MRS3 导出的 V5F 工程也会复制此头文件 |
+
+**只用测试私钥。** 将原始私钥、生成头文件、目标文件、固件和 MRS3 导出工程保存在仅本人
+可访问的位置。不要提交或分发这些文件，也不要把生产密钥写进示例固件。
+
+## 使用自己的测试证书
+
+同时设置 `WCH_NETX_CERTIFICATE` 和 `WCH_NETX_KEY`，传入两份位于仓库外的 PEM 文件路径。
+下例使用独立的构建目录，以免沿用默认演示凭据。
+
+```powershell
+cmake --preset dual-netx-secure -B build/examples/dual-netx-secure-local `
+  "-DWCH_NETX_CERTIFICATE=C:/local-test/h417.pem" "-DWCH_NETX_KEY=C:/local-test/h417-key.pem"
+cmake --build build/examples/dual-netx-secure-local
+```
+
+证书文件仅放一张有效期内的服务器叶证书，使用 P-256 公钥和 ECDSA-SHA256 签名。
+SAN 应与主机验证的 IP 地址或 DNS 名称一致。若证书限制用途，须允许数字签名和服务器认证。
+私钥文件使用配套的未加密 P-256 测试私钥。脚本拒绝不匹配的密钥和 CA 证书。
+
+需要单独检查凭据格式时，可直接执行脚本。仓库内仅允许写入 `build/` 下的目录。
+`--certificate` 和 `--key` 必须成对提供，省略两者则生成新的演示凭据。
+
+```powershell
+python tools/dual/netx_credentials.py --output build/board/tls-check `
+  --certificate C:/local-test/h417.pem --key C:/local-test/h417-key.pem
+```
+
+上板运行和观察方式见[双核示例说明](../../examples/dual/README.md)。

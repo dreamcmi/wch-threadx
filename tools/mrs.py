@@ -7,6 +7,8 @@ import json
 import os
 import re
 import shutil
+import tempfile
+from ipaddress import IPv4Address
 from pathlib import Path
 
 from fetch import ECLIPSE_PACKAGES, MRS_ROOT, filex_sources, package_zip
@@ -26,6 +28,16 @@ ONE_WIRE = {"V003", "V006", "CH641", "M030", "V205", "V407", "X315",
 
 # @brief 顺序对应 Run_Core=0/1/2，每组按 V3F、V5F 排列。
 H4 = {"V3Only": ("v3f",), "V5Only": ("v5f_boot", "v5f"), "AMP": ("amp_v3f", "amp_v5f")}
+NETX_SERVICES = ("netx_addons", "netx_secure")
+NETX_NETWORK = ("netx", *NETX_SERVICES)
+NX = ROOT / "third_party" / ("netxduo-" + VERSIONS["NX_TAG"].removeprefix("v"))
+FX = ROOT / "third_party" / ("filex-" + VERSIONS["FX_TAG"].removeprefix("v"))
+# 仅对应示例替换指定源码。普通 NetX 和 TLS 示例选用 Web 时仍编译上游 HTTP 服务端。
+NETX_COPIES = {
+    "netx_secure": (NX / "nx_secure/src/nx_secure_tls_session_receive_records.c",
+                    b"/* WCH NetX Secure: TLS 1.2 close_notify */"),
+    "netx_addons": (NX / "addons/web/nx_web_http_server.c", b"/* WCH NetX Duo: HTTP callback response */"),
+}
 
 
 def check_define(rows, key, value):
@@ -33,6 +45,14 @@ def check_define(rows, key, value):
     pattern = re.compile(rf"(?:^|\s)-D{key}=(\S+)")
     for row in rows:
         require(pattern.findall(row["command"]) == [value], f"{row['file']}: 应定义 {key}={value}")
+
+
+def check_netx_copy(path, marker):
+    """@brief 仅接受带对应 CMake 标记的副本，避免误用原版或覆盖同名用户源文件。"""
+    require(path.is_file() and path.resolve() == path, f"缺少有效的 NetX 源码副本 {path}")
+    with path.open("rb") as source:
+        require(source.readline(128).rstrip(b"\r\n") == marker,
+                f"{path} 的 NetX 源码副本标记不符，请核对文件并重新配置")
 
 
 class Build:
@@ -49,13 +69,40 @@ class Build:
                 "构建目录与目标板不符")
         require(type(info.get("image_format")) is int and info["image_format"] == 1,
                 "缺少当前镜像身份版本，请重新配置")
-        images = ["single"] if board.series == "single" else [n for group in H4.values() for n in group]
+        self.example = self.options["WCH_EXAMPLE"]
+        self.network = self.example in NETX_NETWORK
+        self.service = self.example in NETX_SERVICES
+        require(not self.service or board.series == "dual", "NetX 服务示例需要 H417 V5F")
+        images = ["single"] if board.series == "single" else [
+            n for group in H4.values() for n in group if not (self.service and n == "v3f")]
         fields = dict(series=board.series, soc=board.soc, port=board.port, evt=board.lock["WCH_LABEL"],
                       threadx=board.lock["TX_TAG"], commit=board.lock["TX_REV"], images=images,
                       kernels=[n for n in images if n != "v5f_boot"])
         # 组件目标、版本字段和链接保留符号必须指向同一个上游发布。
-        key = {"netx": "NX", "usbx": "UX", "filex": "FX"}.get(self.options["WCH_EXAMPLE"])
+        key = "NX" if self.network or self.example == "netx_crypto" else {
+            "usbx": "UX", "filex": "FX"}.get(self.example)
         self.component = ECLIPSE_PACKAGES.get(key)
+        self.addons = info.get("netx_addons", [])
+        require(isinstance(self.addons, list) and
+                all(isinstance(a, str) and re.fullmatch("[a-z][a-z0-9_]*", a) for a in self.addons) and
+                len(set(self.addons)) == len(self.addons) and (self.network or not self.addons),
+                "NetX Addons 清单无效，请重新配置")
+        if self.example == "netx_addons":
+            require({"web", "mqtt", "dns", "sntp"} <= set(self.addons), "NetX Addons 示例缺少必要组件")
+        if self.service or self.example == "netx_crypto":
+            fields["netx_example"] = self.example
+        self.pppoe = self.options.get("WCH_NETX_PPPOE_ROLE", "OFF")
+        if self.pppoe != "OFF":
+            require(self.pppoe in ("CLIENT", "SERVER") and "pppoe" in self.addons,
+                    "PPPoE 角色与 NetX 组件清单不一致")
+            fields["netx_pppoe_role"] = self.pppoe
+        libraries = [key] if key else []
+        if {"web", "http", "ftp", "tftp"}.intersection(self.addons):
+            libraries.append("FX")
+        self.libraries = {ECLIPSE_PACKAGES[k] for k in libraries}
+        # 独立 Crypto 仍来自 NetX Duo 发布包，但没有定义协议栈的 _nx_version_id。
+        self.version_flags = ",".join("--undefined=_" + k.lower() + "_version_id" for k in libraries
+                                      if self.example != "netx_crypto")
         mode = self.options.get("WCH_USBX_WINUSB", "OFF").upper()
         self.winusb = cmake_enabled(mode)
         require(self.winusb or mode in {"OFF", "FALSE", "NO", "N", "0"}, "WCH_USBX_WINUSB 必须为布尔值")
@@ -65,10 +112,10 @@ class Build:
         require(self.usbx_port != "BOTH", "双口 USBX 需要 CMake 隔离两套设备栈，暂不支持 MRS3 导出")
         require(self.usbx_port == "HS" or (self.usbx_port == "FS" and self.component == "usbx"),
                 "WCH_USBX_PORT 与示例配置不符")
-        if self.component:
-            fields[self.component] = VERSIONS[key + "_TAG"]
-            fields[self.component + "_commit"] = VERSIONS[key + "_REV"]
-            self.version_symbol = "_" + key.lower() + "_version_id"
+        for key in libraries:
+            package = ECLIPSE_PACKAGES[key]
+            fields[package] = VERSIONS[key + "_TAG"]
+            fields[package + "_commit"] = VERSIONS[key + "_REV"]
         if self.component == "usbx":
             require(info.get("usbx_port", "HS") == self.usbx_port, "USBX 控制器与缓存不符，请重新配置")
             fields["usbx_mode"] = "winusb" if self.winusb else "cdc_acm"
@@ -93,6 +140,8 @@ class Build:
         self.check_trace(images)
         for name in images:
             self.check_role(name)
+        if self.component == "netxduo":
+            self.check_netx()
 
     def check_trace(self, images):
         """@brief 配置失败时缓存可能已经更新，导出前逐个核对旧编译清单中的追踪宏。"""
@@ -108,9 +157,7 @@ class Build:
             if clock == "timer":
                 symbols.append("WCH_TRACE_TIMER")
 
-        units = {self.board.port, "threadx", *images}
-        if self.component:
-            units.add(self.component)
+        units = {self.board.port, "threadx", *images, *self.libraries}
         units.update(name + "_evt" for name in images)
         if self.board.series == "dual":
             units.add(self.v5_kernel)
@@ -139,7 +186,7 @@ class Build:
 
     def check_role(self, name):
         """@brief 引导不带示例，运行核的示例源码、配置与用途宏须一致。"""
-        choice = self.options["WCH_EXAMPLE"]
+        choice = self.example
         if name == "v5f_boot":
             role = "boot"
         elif cmake_enabled(self.options["WCH_USER_MODE"]):
@@ -147,11 +194,13 @@ class Build:
             role = "user_amp" if name in H4["AMP"] else "user_mode"
         elif choice == "auto" or (choice == "amp" and self.board.series == "dual"):
             role = "amp" if name in H4["AMP"] else "basic"
-        elif choice == "netx":
+        elif choice == "netx_crypto":
+            role = "amp" if name == "amp_v3f" else choice
+        elif self.network:
             if self.board.series == "dual":
                 require(self.board.name == "ch32h417qeu6",
                         "NetX Duo 双核示例仅支持 ch32h417qeu6 纯 M 态")
-                role = "amp" if name == "amp_v3f" else "netx"
+                role = "amp" if name == "amp_v3f" else choice
             else:
                 require(self.board.name in ("ch32v307vct6", "ch32v317wcu6"),
                         "NetX Duo 示例仅支持 CH32V307VCT6 和 CH32V317WCU6")
@@ -167,9 +216,100 @@ class Build:
             role = choice
         rows = self.units.get(name, ())
         examples = [p for r in rows if (p := Path(r["file"])).is_relative_to(ROOT / "examples")]
-        expected = [] if role == "boot" else [ROOT / "examples" / self.board.series / (role + ".c")]
-        require(examples == expected, f"{name}: 示例源码与配置不符")
+        folder = ROOT / "examples" / self.board.series
+        expected = [] if role == "boot" else [folder / (role + ".c")]
+        if role == "netx_crypto":
+            expected = [ROOT / "examples/netx_crypto.c"]
+        elif role in NETX_SERVICES:
+            expected.append(folder / "netx_service.c")
+        require(sorted(examples) == sorted(expected), f"{name}: 示例源码与配置不符")
         check_define(rows, "WCH_IMAGE_ROLE", role)
+
+    def check_netx(self):
+        """@brief 按 CMake 已选组件核对源文件和公共头，独立 Crypto 不引入网络栈。"""
+        standalone = self.example == "netx_crypto"
+        secure = self.example == "netx_secure"
+        crypto_rng = standalone and self.board.name == "ch32h417qeu6"
+        symbols, paths = compile_options(self.units["netxduo"], self.board)
+        require(("NX_CRYPTO_STANDALONE_ENABLE" in symbols) == standalone and
+                ("WCH_NETX" in symbols) == self.network and
+                ("WCH_NETX_RANDOM" in symbols) == (secure or crypto_rng) and
+                ("WCH_NETX_SERVICE" in symbols) == self.service,
+                "NetX 运行模式与库配置不符，请重新配置")
+        self.netx_groups = {}
+        if "pppoe" in self.addons:
+            require("NX_LINK_PPPOE_DISCOVERY_SEND=53" in symbols, "PPPoE 命令号与链路轮询冲突，请重新配置")
+        if self.pppoe != "OFF":
+            require({"NX_PHYSICAL_HEADER=24", "WCH_NETX_PPPOE_" + self.pppoe} <= set(symbols),
+                    "PPPoE 帧头或接收角色不正确，请重新配置")
+        headers = []
+        if self.network:
+            self.netx_groups["NetX"] = NX / "common/src"
+            headers.append(NX / "common/inc/nx_api.h")
+        if standalone or secure:
+            crypto = NX / "crypto_libraries"
+            self.netx_groups["Crypto"] = crypto / "src"
+            crypto_port = crypto / "ports/cortex_m3/gnu/inc/nx_crypto_port.h"
+            if crypto_rng:
+                crypto_port = self.directory / "crypto/nx_crypto_port.h"
+                require(crypto_port.is_file() and b'#include "netx_random.h"' in crypto_port.read_bytes(),
+                        "独立 Crypto 端口缺少 H417 硬件随机数绑定，请重新配置")
+            headers.extend((crypto / "inc/nx_crypto.h", crypto_port))
+            require("NX_SECURE_KEY_CLEAR" in symbols and (not standalone or "ALIGN_TYPE=ULONG" in symbols),
+                    "NetX Crypto 配置不完整，请重新配置")
+        if secure:
+            tls = NX / "nx_secure"
+            self.netx_groups["Secure"] = tls / "src"
+            headers.extend((tls / "inc/nx_secure_tls_api.h", tls / "ports/nx_secure_port.h"))
+            require({"NX_SECURE_ENABLE", "NX_SECURE_ENABLE_ECC_CIPHERSUITE",
+                     "NX_SECURE_ENABLE_AEAD_CIPHER"} <= set(symbols), "NetX Secure 配置不完整，请重新配置")
+            if self.options.get("WCH_NETX_TLS_MDNS", "OFF").upper() in ("ON", "TRUE", "YES", "1"):
+                require("mdns" in self.addons and
+                        {"WCH_NETX_MDNS", "WCH_NETX_MULTICAST", "NX_MDNS_DISABLE_CLIENT",
+                         "NX_SECURE_TLS_CLIENT_DISABLED"} <= set(symbols),
+                        "TLS 和 mDNS 服务配置不完整，请重新配置")
+            port = self.directory / "nx_port.h"
+            require(port.is_file() and b'#include "netx_random.h"' in port.read_bytes(),
+                    "NetX Secure 端口缺少硬件随机数绑定，请重新配置")
+            require((self.directory / "netx_credentials.h").is_file(),
+                    f'缺少 NetX Secure 凭据，请先执行 cmake --build "{self.directory}" --target netx_credentials')
+        if self.example == "netx_addons":
+            peer = IPv4Address(self.options["WCH_NETX_PEER_IP"])
+            require(f"WCH_NETX_PEER_IP={int(peer):#x}UL" in symbols and
+                    "NX_DNS_CLIENT_USER_CREATE_PACKET_POOL" in symbols,
+                    "NetX Addons 主机地址或 DNS 配置不符，请重新配置")
+        sources = {p for folder in self.netx_groups.values() for p in folder.glob("*.c")}
+        for addon in self.addons:
+            folder = NX / "addons" / ("BSD" if addon == "bsd" else addon.removesuffix("_client"))
+            self.netx_groups["Addon_" + addon] = folder
+            # 同一目录可单独选用客户端。跳过 IPv6 和 SNMP 已经提供的同名源文件。
+            selected = set(folder.glob("*_client.c" if addon.endswith("_client") else "*.c"))
+            if addon == "dhcp":
+                selected = {p for p in selected if "dhcpv6" not in p.name}
+            if addon == "websocket" and "snmp" in self.addons:
+                selected.discard(folder / "nx_sha1.c")
+            require(selected, f"NetX Addons 组件 {addon} 缺少源码，请重新配置")
+            sources.update(selected)
+            headers.extend(p.with_suffix(".h") for p in selected)
+        self.netx_generated = {}
+        if self.example in NETX_COPIES:
+            original, marker = NETX_COPIES[self.example]
+            replacement = self.directory / original.name
+            require(original in sources, f"NetX 上游缺少 {original.name}，请重新配置")
+            check_netx_copy(replacement, marker)
+            sources.remove(original)
+            sources.add(replacement)
+            self.netx_generated[replacement] = original.name
+        require(sources == {Path(r["file"]) for r in self.units["netxduo"]},
+                "NetX 编译清单与组件选择不符，请重新配置")
+        if "filex" in self.libraries:
+            self.netx_groups["FileX"] = FX / "common/src"
+            headers.extend((FX / "common/inc/fx_api.h", FX / "ports/generic/inc/fx_port.h"))
+            require({Path(r["file"]) for r in self.units["filex"]} == filex_sources(),
+                    "FileX 编译单元与官方源码清单不符，请重新配置")
+        require(all(p.parent in paths and p.is_file() for p in headers), "NetX 头文件不完整，请重新配置")
+        # 按原来的 -I 顺序导出，避免同名头文件的优先级改变。
+        self.netx_includes = [p for p in paths if p.is_relative_to(NX) or p.is_relative_to(FX)]
 
 
 def relative(path, base):
@@ -181,8 +321,8 @@ def project_sources(build, name, *, kernel="threadx", component=True):
     """@brief 逐个检查工程的编译选项及源文件，阻止混用 ABI、重复编译或遗漏端口入口。"""
     board = build.board
     units = {name, name + "_evt"}
-    if component and build.component:
-        units.add(build.component)
+    if component:
+        units.update(build.libraries)
     if kernel:
         units.update((kernel, board.port))
     require(units <= build.units.keys(), f"{name}: 缺少编译目标 {units - build.units.keys()}")
@@ -201,6 +341,34 @@ def project_sources(build, name, *, kernel="threadx", component=True):
                      ROOT / "soc" / board.series / "tick.c"):
             require(path in sources, f"MRS 缺少端口源码 {path.name}，请重新配置并构建")
     return sources, rows
+
+
+def sync_credentials(directory, folder, needed):
+    """@brief 仅将测试私钥复制给 TLS 应用，切换示例时移除旧的自动生成副本。"""
+    source = directory / "netx_credentials.h"
+    dest = folder / source.name
+    if not needed and not dest.exists():
+        return
+    require(folder.resolve() == folder and dest.resolve() == dest,
+            "凭据导出目录或目标文件不能是符号链接")
+    if dest.exists():
+        with dest.open("rb") as previous:
+            header = previous.read(512)
+        require(b"@file netx_credentials.h" in header and b"#ifndef WCH_NETX_CREDENTIALS_H" in header,
+                f"{dest} 不是自动生成的凭据，请保留原件并改用独立的构建目录")
+        if not needed:
+            dest.unlink()
+    if needed:
+        require(source.is_file() and source.resolve() == source, "缺少有效的 NetX Secure 凭据，请重新配置")
+        # 临时文件与目标同目录，写完再替换，避免中断导出时留下部分凭据或改写硬链接。
+        output = tempfile.NamedTemporaryFile(dir=folder, delete=False)
+        temporary = Path(output.name)
+        try:
+            with output, source.open("rb") as current:
+                shutil.copyfileobj(current, output)
+            temporary.replace(dest)
+        finally:
+            temporary.unlink(missing_ok=True)
 
 
 def write_project(build, output, proj, *, sources, groups, generated, includes, defines):
@@ -229,6 +397,7 @@ def write_project(build, output, proj, *, sources, groups, generated, includes, 
     config["component_toolchain"] = chain
     proj["debugConfigurations"]["gdbCfg"]["executable"] = chain
     config["ccompiler"]["optimization"]["language_standard"] = "gnu11"
+    # 保留 MRS3 的 -Os 设置，H417 V5F 的 TLS 镜像需要与 CMake 服务示例相同的体积优化。
     config["optimization"]["level"] = "size"
     fp = "none" if build.integer else "single"
     config["riscvTargetProcessor"].update(floating_point=fp, floating_point_ABI=fp,
@@ -243,6 +412,25 @@ def write_project(build, output, proj, *, sources, groups, generated, includes, 
         config[kind]["general"]["scriptFiles"] = [PROJECT + "Generated/" + linker]
     folder = output / "Generated"
     folder.mkdir(parents=True, exist_ok=True)
+    if board.series == "dual":
+        sync_credentials(build.directory, folder, build.example == "netx_secure" and "WCH_NETX" in defines)
+        # Generated 优先于上游头路径。复用目录切换示例时只清理与构建副本一致的端口头。
+        port = folder / "nx_crypto_port.h"
+        if port.exists() or port.is_symlink():
+            previous = build.directory / "crypto" / port.name
+            check_netx_copy(port, b'#include "netx_random.h"')
+            require(previous.is_file() and previous.resolve() == previous and
+                    port.read_bytes() == previous.read_bytes(),
+                    f"{port} 与自动生成的 Crypto 端口头不同，请保留原件并使用独立构建目录")
+            if port.name not in generated.values():
+                port.unlink()
+        # MRS3 会自动编译 Generated 目录中的 C 文件。切换示例后只移除有标记的旧副本。
+        for original, marker in NETX_COPIES.values():
+            old = folder / original.name
+            if old.exists() or old.is_symlink():
+                check_netx_copy(old, marker)
+                if original.name not in generated.values():
+                    old.unlink()
     generated[build.directory / "firmware_versions.h"] = "firmware_versions.h"
     for src, name in generated.items():
         shutil.copyfile(src, folder / name)
@@ -331,7 +519,7 @@ def export_single(build):
     copied = {p for p in sources if p.parent == device}
     require(device / "startup.S" in copied, "缺少启动汇编")
     generated = {p: p.name for p in (*copied, device / "Link.ld", device / "wch_device.h")}
-    if build.component == "netxduo":
+    if build.network:
         required = {"WCH_NETX", "TX_NO_WFI", "NX_DRIVER_DEFERRED_PROCESSING", "NX_DISABLE_IPV6",
                     "NX_ENABLE_LOW_WATERMARK", "NX_ENABLE_DUAL_PACKET_POOL",
                     "NX_IP_PERIODIC_RATE=TX_TIMER_TICKS_PER_SECOND"}
@@ -381,8 +569,7 @@ def export_single(build):
                 {p for p in sources if p.is_relative_to(classes)} == {p for p in required if p.is_relative_to(classes)},
                 "USBX 设备栈、设备类或控制器驱动与配置不符，请重新配置")
     elif build.component == "filex":
-        fx = ROOT / "third_party" / ("filex-" + VERSIONS["FX_TAG"].removeprefix("v"))
-        headers = (fx / "common/inc/fx_api.h", fx / "ports/generic/inc/fx_port.h",
+        headers = (FX / "common/inc/fx_api.h", FX / "ports/generic/inc/fx_port.h",
                    ROOT / "configs/single/fx_user.h")
         require({"WCH_FILEX", "FX_INCLUDE_USER_DEFINE_FILE"} <= set(symbols) and
                 all(p.parent in paths and p.is_file() for p in headers), "FileX 配置不完整，请重新配置")
@@ -398,8 +585,8 @@ def export_single(build):
     for kind in ("clinker", "cpplinker"):
         misc = config[kind]["miscellaneous"]
         flags = "-Wl,--wrap=_sbrk,--undefined=wch_firmware,--undefined=wch_tick_config"
-        if build.component:
-            flags += ",--undefined=" + build.version_symbol
+        if build.version_flags:
+            flags += "," + build.version_flags
         misc.update(use_wch_printf=False, other_linker_flags=flags)
         if board.sdk == "CH564":
             misc["other_objects"] = [PROJECT + relative(board.evt / "Flashlib/libISP564.a", output)]
@@ -440,22 +627,30 @@ def export_core(build, folder, target, core, mode):
     kernel = None
     if target != "v5f_boot":
         kernel = build.v5_kernel if core == "V5F" else "threadx"
-    uses_netx = build.component == "netxduo" and target not in ("v5f_boot", "amp_v3f")
-    sources, entries = project_sources(build, target, kernel=kernel, component=uses_netx)
+    uses_library = build.component == "netxduo" and target not in ("v5f_boot", "amp_v3f")
+    uses_network = uses_library and build.network
+    hardware_rng = build.example == "netx_secure" or (
+        build.example == "netx_crypto" and board.name == "ch32h417qeu6")
+    sources, entries = project_sources(build, target, kernel=kernel, component=uses_library)
     defines = sorted({d for c in entries for d in re.findall(r" -D([\w=]+)", c["command"])})
     keys = {d.split("=")[0] for d in defines}
     required = {"TX_INCLUDE_USER_DEFINE_FILE", "WCH_V3F_TIM", "WCH_V5F_TIM", f"Core_{core}"}
     require(required <= keys and f"Run_Core={mode}" in defines, f"{target}: {defines}")
-    require(("WCH_H4_ETH" in keys) == (build.component == "netxduo" and core == "V3F"),
+    require(("WCH_H4_ETH" in keys) == (build.network and core == "V3F"),
             f"{target}: WCH_H4_ETH 宏与运行角色不符，请重新配置")
-    require(("WCH_NETX" in keys) == uses_netx,
-            f"{target}: WCH_NETX 宏与运行角色不符，请重新配置")
+    require(("WCH_NETX" in keys) == uses_network and
+            ("NX_CRYPTO_STANDALONE_ENABLE" in keys) == (uses_library and not uses_network),
+            f"{target}: NetX 宏与运行角色不符，请重新配置")
     groups = {"Core": evt / "SRC/Core", "Debug": evt / "SRC/Debug",
               "Startup": evt / "SRC/Startup", "Driver": evt / "SRC/Peripheral/src",
               "System": example / core / "User", "Board": ROOT / "boards" / board.series,
               "SoC": ROOT / "soc" / board.series, "Kernel": tx / "common/src",
               "RV32": tx / "ports/risc-v32/gnu/src", "Port": board.port_dir, "Context": board.arch_dir,
-              "Example": ROOT / "examples" / board.series}
+              "Example": ROOT / "examples" / board.series, "SharedExample": ROOT / "examples"}
+    require(("WCH_NETX_RANDOM" in keys) == hardware_rng and
+            (groups["SoC"] / "netx_random.c" in sources) == hardware_rng and
+            (groups["Driver"] / "ch32h417_rng.c" in sources) == hardware_rng,
+            f"{target}: H417 硬件随机数配置与示例不符，请重新配置")
     require((groups["SoC"] / "fault.S" in sources) == ("WCH_USER_MODE" not in keys),
             f"{target}: fault.S 与运行模式不符，请重新配置并构建后再导出")
     startup = directory / (target + "_startup.S")
@@ -464,8 +659,12 @@ def export_core(build, folder, target, core, mode):
     includes = [output / "Generated", ROOT / "configs" / board.series, groups["Context"], groups["Port"],
                 tx / "common/inc", tx / "ports/risc-v32/common",
                 groups["SoC"], groups["System"], groups["Core"], groups["Debug"], evt / "SRC/Peripheral/inc"]
-    if uses_netx:
-        nx = ROOT / "third_party" / ("netxduo-" + VERSIONS["NX_TAG"].removeprefix("v"))
+    if uses_library:
+        groups.update(build.netx_groups)
+        includes.extend(build.netx_includes)
+        if hardware_rng and not uses_network:
+            generated[directory / "crypto/nx_crypto_port.h"] = "nx_crypto_port.h"
+    if uses_network:
         mac = ROOT / "ports/netxduo/eth"
         nx_required = {"WCH_NETX", "WCH_NETX_PAYLOAD=1568u", "NX_DISABLE_IPV6",
                        "NX_DRIVER_DEFERRED_PROCESSING", "NX_ENABLE_LOW_WATERMARK",
@@ -476,23 +675,29 @@ def export_core(build, folder, target, core, mode):
         require(nx_required <= set(defines) and (directory / "nx_port.h").is_file() and
                 drivers <= sources and "ch32h417_eth.c" in {p.name for p in sources},
                 f"{target}: NetX Duo 配置或驱动文件不完整，请重新配置")
-        groups.update(NetX=nx / "common/src", NetXPort=mac)
+        groups["NetXPort"] = mac
         generated[directory / "nx_port.h"] = "nx_port.h"
-        includes.extend((nx / "common/inc", mac))
+        # 将构建副本列为生成文件，write_project 会据源码清单排除同名原版。
+        generated.update(build.netx_generated)
+        includes.append(mac)
         config, = proj["buildConfig"]["configurations"]
         for kind in ("clinker", "cpplinker"):
             misc = config[kind]["miscellaneous"]
             extra = misc.get("other_linker_flags", "")
-            misc["other_linker_flags"] = (extra + " -Wl,--undefined=" + build.version_symbol).strip()
+            misc["other_linker_flags"] = (extra + " -Wl," + build.version_flags).strip()
     project = write_project(build, output, proj, sources=sources, groups=groups, generated=generated,
                             includes=includes, defines=defines)
     print(target, len(sources), "sources", relative(project, ROOT))
 
 
 def export_dual(build):
-    """@brief 分开生成三个模式的工程，避免一个核误用另外一种模式的宏或链接脚本。"""
+    """@brief 分开生成已配置的模式，保持 Run_Core 与原厂枚举一致。"""
     template = (build.board.evt / "GPIO/GPIO_Toggle/GPIO_Toggle.wvsln").read_text(encoding="utf-8-sig")
+    if build.example == "netx_secure":
+        print("注意：V5F 工程的 Generated/netx_credentials.h 和固件含测试私钥，请勿提交或分发。")
     for mode, (name, targets) in enumerate(H4.items()):
+        if build.service and mode == 0:
+            continue
         folder = build.directory / "mrs3" / name
         for target, core in zip(targets, ("V3F", "V5F")):
             export_core(build, folder, target, core, mode)

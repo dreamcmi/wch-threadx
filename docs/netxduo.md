@@ -6,7 +6,7 @@
 
 ## 适配情况
 
-当前适配 Eclipse ThreadX NetX Duo `v6.5.2.202603b_rel`，运行在纯 M 态，支持三块带片内 PHY 的开发板：单核 `CH32V307VCT6`（片内 10M PHY，8 MHz HSE / 96 MHz HCLK / 60 MHz PLL3）、单核 `CH32V317WCU6`（片内 RMII 10/100M PHY，8 MHz HSE / 96 MHz HCLK / 100 MHz PLL3）以及双核 `CH32H417QEU6`（片内 10/100M PHY，25 MHz HSE / 100 MHz HCLK / V3F 100 MHz / V5F 400 MHz，覆盖 V3F 单核、V5F 单核与双核 AMP 三种模式）。当前只启用单接口 IPv4（ARP、ICMP Ping、UDP、TCP），没开 IPv6、VLAN、组播和 DHCP。
+当前适配 Eclipse ThreadX NetX Duo `v6.5.2.202603b_rel`，运行在纯 M 态，支持三块带片内 PHY 的开发板：单核 `CH32V307VCT6`（片内 10M PHY，8 MHz HSE / 96 MHz HCLK / 60 MHz PLL3）、单核 `CH32V317WCU6`（片内 RMII 10/100M PHY，8 MHz HSE / 96 MHz HCLK / 100 MHz PLL3）以及双核 `CH32H417QEU6`（片内 10/100M PHY，25 MHz HSE / 100 MHz HCLK / V3F 100 MHz / V5F 400 MHz，覆盖 V3F 单核、V5F 单核与双核 AMP 三种模式）。默认回显使用单接口静态 IPv4（ARP、ICMP Ping、UDP、TCP）。组播和 DHCP 可按组件选择，当前示例未启用 IPv6 或 VLAN。
 
 代码拆成三层，换芯片或换外置 PHY 不用动整套驱动：
 
@@ -18,7 +18,37 @@
 
 这版 NetX Duo 没有单独的 RV32 端口。仓库通过 [cmake/netx.cmake](../cmake/netx.cmake) 核对 SHA-256 后复用了官方 `ports/cortex_m3/gnu/inc/nx_port.h`，里面全是标准 32 位小端 C 类型和 GCC 字节序内建函数，不涉及 Cortex-M 汇编，在青稞上可以直接编过。单双核的回显应用共用 [examples/netx_echo.h](../examples/netx_echo.h)。
 
-收包走链式 DMA 零拷贝：DMA 直接写到 `NX_PACKET` 数据区偏移 +2 字节处，越过 14 字节以太头刚好让 IP / ARP 首地址 4 字节对齐。ETH 中断（V307/V317 为 IRQ77，H417 为 IRQ110）经 `WCH_THREADX_IRQ` 进 `wch_eth_isr()`，只清中断并通知 IP 线程延后处理。
+## Addons、NetX Secure 和 NetX Crypto
+
+[独立 Crypto](../examples/README.md#独立运行-netx-crypto) 只需 ThreadX 和同一发行包的 `crypto_libraries`，启用 `NX_CRYPTO_STANDALONE_ENABLE`，用 `ULONG` 表示 RV32 对齐类型。独立模式不包含网络端口头。CH32H417QEU6 的构建会生成 `crypto/nx_crypto_port.h`，将 `NX_CRYPTO_RAND` 绑定到硬件 RNG。移植时需优先包含这份端口头，其他板型使用需要随机数的算法前须另配随机源。
+
+[H417 服务](../examples/dual/README.md#netx-duo-应用服务) 将网络协议、链路管理和应用分别放在优先级 3、4、5 的线程中。管理线程维持 PHY 协商和 AMP 心跳。服务线程可以等待网络应答，或计算 TLS 握手。V5F 的 128 KiB 代码区保持原布局。为协议栈以外的缓冲区预留 RAM，服务示例改用 8 个接收槽和 16 个发送槽，下面的吞吐数据只适用于回显示例。
+
+- [Addons](../cmake/README.md#选择-netx-duo-addons) 以组件为单位引入官方源码。默认服务组合使用 Web HTTP、DNS、SNTP 和 MQTT。Web 服务端引用 FileX，页面本身由请求回调生成。可选 mDNS 使用同一网卡的 IPv4 组播接收过滤。
+- [NetX Secure](../examples/dual/netx_secure.c) 在同一库中编译协议栈、X.509、TLS 和 Crypto，使用集成模式。V3F 初始化 [H417 硬件 RNG](../soc/dual/netx_random.c)，V5F 上的协议栈和密码库共用它。随机源异常时记录故障并停止。迁移时务必保留生成的 `nx_port.h` 对 `netx_random.h` 的引用。
+- 服务端示例仅提供 P-256、ECDHE-ECDSA、AES-128-GCM 和 SHA-256 这一组合。客户端校验服务器证书，服务器不要求客户端证书。演示密钥随固件存在，仅限测试。证书来源、有效期及更新方法见[凭据说明](../tools/dual/README.md)。
+
+### 在 H417 上主动连接 TLS 服务
+
+以 `dual-netx-secure` 的库和[服务线程](../examples/dual/netx_service.c)为基础，在应用中实现客户端的 `netx_service()`。该预设附带的应用是服务器，改成单向认证的客户端后只需保存受信任的 CA 公有证书。联合 mDNS 预设为了节省代码空间裁掉了 TLS 客户端。
+
+1. 复用[示例](../examples/dual/netx_secure.c)的 TLS 初始化、套件、曲线和记录缓冲区。用 `nx_secure_tls_trusted_certificate_add()` 加入 CA，用 `nx_secure_tls_remote_certificate_allocate()` 为对端证书链分配存储。对象和缓冲区须保持到会话删除。
+2. 用 `nx_secure_tls_session_time_function_set()` 接入可信 UTC 秒计时。配置 `nx_secure_tls_session_sni_extension_set()` 发送目标主机名，并通过 `nx_secure_tls_session_certificate_callback_set()` 检查服务器用途和预期的 DNS SAN。发送 SNI 不会自动完成主机名验证。
+3. 依次绑定和连接 TCP，调用 `nx_secure_tls_session_start()`。握手成功后才能发送应用数据。用完调用 `nx_secure_tls_session_end()`，释放 TCP 连接与会话。连接失败时也要清理已创建的对象。
+
+### 只读 HTTP 回调
+
+H417 的状态页仅接受 GET 和 HEAD。其他已处理的方法返回 405，并通过 `Allow` 列出可用方法。锁定版 Web 服务器在 PUT 和 DELETE 回调已发送响应后仍会追加 200。因此仅在 `netx_addons` 示例中，[构建脚本](../cmake/netx-addons.cmake) 校验上游摘要和两处标记，在构建目录生成 `nx_web_http_server.c`。回调处理完成且未配置 FileX 介质时直接返回。其他示例选用 `web` 时使用上游原文件。
+
+### TLS 连接关闭
+
+按 [RFC 5246 §7.2.1](https://www.rfc-editor.org/rfc/rfc5246.html#section-7.2.1)，收到正常的 `close_notify` 后需回送关闭告警。锁定版上游在收到告警时将服务器置为错误状态，`nx_secure_tls_session_end()` 因此跳过回复，等待双向关闭的客户端可能报告意外 EOF。
+
+[构建脚本](../cmake/netx.cmake) 核验文件摘要和唯一替换位置，在构建目录生成 `nx_secure_tls_session_receive_records.c` 副本。仅当握手已完成且收到警告级 `close_notify` 时保留状态。接收接口仍返回 `NX_SECURE_TLS_ALERT_RECEIVED`，应用核对告警后立即结束会话，交由库回送告警并清理密钥。其他错误仍走上游路径。手动移植时要用这一副本替代同名上游文件，MRS3 导出会自动选择。升级依赖后应复核上游行为。
+
+## 直连回显的驱动和缓冲区
+
+收包走链式 DMA 零拷贝。DMA 直接写到 `NX_PACKET` 数据区偏移 +2 字节处，越过 14 字节以太头刚好让 IP / ARP 首地址 4 字节对齐。ETH 中断（V307/V317 为 IRQ77，H417 为 IRQ110）经 `WCH_THREADX_IRQ` 进 `wch_eth_isr()`，只清中断并通知 IP 线程延后处理。
 
 V307 与 V317 都按 32 KiB RAM 布局，包池容量很紧：主池每包 1536 B，V307 配 9 个包和 4 个 TX 槽，V317 配 11 个包和 8 个 TX 槽，各常驻 4 个 RX 槽，发送单个连续包直接在预留区填以太头零拷贝提交，遇到多段包链才另取一包合并。TCP 窗口按字节计，连续短包可能在窗口用完前吃干包池，导致对端 ACK 进不来；示例把主池低水位设成了 `2`，紧张时 TCP 会通告零窗口，另挂 4 个 80 B 辅助控制包专门给 TCP 控制报文和 ARP 用。
 

@@ -1,4 +1,4 @@
 # SPDX-License-Identifier: Apache-2.0
 ## @file requirements.txt
-# @brief 固件构建使用的 Ninja 版本。仓库内的 Python 工具只用标准库。
+# @brief 固件构建使用的 Ninja 版本。仅 TLS 示例另需 cryptography>=42，见 dual/README.md。
 ninja==1.11.1.4

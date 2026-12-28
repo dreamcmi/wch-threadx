@@ -52,6 +52,11 @@
       "cacheVariables": { "WCH_TARGET": "ch32v317wcu6" }
     },
     {
+      "name": "single-netx-crypto-v317",
+      "inherits": "single-release",
+      "cacheVariables": { "WCH_TARGET": "ch32v317wcu6", "WCH_EXAMPLE": "netx_crypto" }
+    },
+    {
       "name": "single-usbx-v317",
       "inherits": "single-release",
       "cacheVariables": {
@@ -103,6 +108,26 @@
       "inherits": "dual-release",
       "cacheVariables": { "WCH_EXAMPLE": "netx" }
     },
+    {
+      "name": "dual-netx-crypto",
+      "inherits": "dual-release",
+      "cacheVariables": { "WCH_EXAMPLE": "netx_crypto" }
+    },
+    {
+      "name": "dual-netx-addons",
+      "inherits": "dual-release",
+      "cacheVariables": { "WCH_EXAMPLE": "netx_addons" }
+    },
+    {
+      "name": "dual-netx-secure",
+      "inherits": "dual-release",
+      "cacheVariables": { "WCH_EXAMPLE": "netx_secure" }
+    },
+    {
+      "name": "dual-netx-secure-mdns",
+      "inherits": "dual-netx-secure",
+      "cacheVariables": { "WCH_NETX_TLS_MDNS": "ON" }
+    },
     { "name": "h417-debug", "inherits": "dual-debug", "displayName": "兼容旧命令 h417-debug" },
     { "name": "h417-release", "inherits": "dual-release", "displayName": "兼容旧命令 h417-release" },
     { "name": "h417-user", "inherits": "dual-user", "displayName": "兼容旧命令 h417-user" }
@@ -115,6 +140,7 @@
     { "name": "single-filex-v317", "configurePreset": "single-filex-v317" },
     { "name": "single-netx", "configurePreset": "single-netx" },
     { "name": "single-netx-v317", "configurePreset": "single-netx-v317" },
+    { "name": "single-netx-crypto-v317", "configurePreset": "single-netx-crypto-v317" },
     { "name": "single-usbx-v317", "configurePreset": "single-usbx-v317" },
     { "name": "single-usbx-v317-winusb", "configurePreset": "single-usbx-v317-winusb" },
     { "name": "single-usbx-v317-fs", "configurePreset": "single-usbx-v317-fs" },
@@ -125,6 +151,10 @@
     { "name": "dual-user", "configurePreset": "dual-user" },
     { "name": "dual-trace", "configurePreset": "dual-trace" },
     { "name": "dual-netx", "configurePreset": "dual-netx" },
+    { "name": "dual-netx-crypto", "configurePreset": "dual-netx-crypto" },
+    { "name": "dual-netx-addons", "configurePreset": "dual-netx-addons" },
+    { "name": "dual-netx-secure", "configurePreset": "dual-netx-secure" },
+    { "name": "dual-netx-secure-mdns", "configurePreset": "dual-netx-secure-mdns" },
     {
       "name": "h417-debug",
       "configurePreset": "h417-debug"

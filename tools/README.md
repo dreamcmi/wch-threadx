@@ -4,7 +4,7 @@
 
 # 构建与工程导出工具（`tools/`）
 
-在仓库根目录运行命令。使用 Windows、Python 3.10+、CMake 3.26+、Ninja 和 MounRiver Studio 3 自带的 WCH GCC 12。仓库内的 Python 脚本只用标准库，运行 `python -m pip install -r tools/requirements.txt` 可安装[指定版本的 Ninja](requirements.txt)。
+在仓库根目录运行命令。使用 Windows、Python 3.10+、CMake 3.26+、Ninja 和 MounRiver Studio 3 自带的 WCH GCC 12。运行 `python -m pip install -r tools/requirements.txt` 可安装[指定版本的 Ninja](requirements.txt)。构建 NetX Secure 示例时，在 CMake 使用的 Python 环境中另运行 `python -m pip install "cryptography>=42"`，用于生成或检查测试凭据。
 
 ## 常用命令
 
@@ -13,12 +13,15 @@
 | [`python tools/fetch.py --target <料号>`](fetch.py) | 按[版本清单](../manifests/versions.cmake)核对 SHA-256 和 ThreadX 提交号，解压到 `third_party/`，遇到已修改的原厂文件会保留原件并报错 |
 | [`python tools/fetch.py --target ch32v317wcu6 --filex`](fetch.py) | 准备 [FileX RAM 盘](../docs/filex.md)所需的文件系统、RAM 盘驱动和 Generic 端口 |
 | [`python tools/fetch.py --target ch32v307vct6 --netx`](fetch.py) | 额外校验并准备 NetX Duo，用于 `single-netx` 预设 |
-| [`python tools/fetch.py --target ch32v317wcu6 --netx`](fetch.py) | 准备 CH32V317WCU6 的 `single-netx-v317` 预设依赖，与 CH32V307VCT6 共用原厂包及 NetX Duo |
-| [`python tools/fetch.py --target ch32h417qeu6 --netx`](fetch.py) | 准备 CH32H417QEU6 的 `dual-netx` 预设依赖（H417 原厂包、ThreadX 与 NetX Duo） |
+| [`python tools/fetch.py --target ch32v317wcu6 --netx`](fetch.py) | 准备 CH32V317WCU6 的 `single-netx-v317` 和 `single-netx-crypto-v317` 预设依赖 |
+| [`python tools/fetch.py --target ch32h417qeu6 --netx`](fetch.py) | 准备 H417 的 `dual-netx`、`dual-netx-crypto`、`dual-netx-secure` 和 `dual-netx-secure-mdns` 预设依赖 |
+| [`python tools/fetch.py --target ch32h417qeu6 --netx --filex`](fetch.py) | 准备 `dual-netx-addons` 所需的 NetX Duo 和 FileX，默认 Web 服务端也需要 FileX |
 | [`python tools/fetch.py --target ch32v317wcu6 --usbx`](fetch.py) | 准备 [USBX 单口和双口预设](../cmake/single/README.md#usbx-设备)使用的设备栈、设备类和 Generic 端口 |
 | [`python tools/mrs.py <构建目录>`](mrs.py) | 读取 CMake 配置和编译清单，核对目标、源码和 ABI，导出单核或双核 MRS3 工程 |
 
 用 `python tools/fetch.py --list-targets` 查看板型。省略料号时准备默认 H417 开发板，`--all` 准备所有板型的原厂包和 ThreadX。按需追加 `--filex`、`--netx` 或 `--usbx` 下载相应组件。导出时可加 `--target <料号>` 核对构建目录。
+
+`--netx` 从同一个官方发布包准备 NetX Duo、Addons、NetX Secure 和 NetX Crypto。以前只准备过核心协议栈的工作区需重新运行对应的 `fetch.py` 命令。通过 `WCH_NETX_ADDONS` 选用 `web`、`http`、`ftp`、`tftp` 或 `all` 时追加 `--filex`。仅使用相应的客户端时见[组件选择说明](../cmake/README.md#选择-netx-duo-addons)。
 
 准备 FileX 依赖、配置构建目录和导出 MRS3 工程时，工具会按 `.cache/filex.zip` 核对 `common/src` 下的 C 文件清单。缺文件时重新运行 `python tools/fetch.py --target ch32v317wcu6 --filex`。如果多了文件，先把本地源码移出原厂目录，工具会保留原件并列出文件名。
 
@@ -53,7 +56,7 @@ $env:WCH_GCC_BIN = "$wch\Toolchain\RISC-V Embedded GCC12\bin"
 
 单核例程用 `python tools/mrs.py build/examples/ch592x-release`，工程在对应目录的 `mrs3/` 下，直接打开 `.wvproj`。导出器使用 CH32V006EVT-1.72 中可读的工程格式模板，直接从校验过的 ZIP 中读取模板。首次使用时如无缓存，需要联网准备此包。型号、指令集、启动文件和源文件都来自真实目标。遇到本机器件库缺少精确料号的提示，先核实器件再调试。
 
-按[根目录快速上手](../README.md#先跑起来)完成 CMake 配置即可导出。导出器用 `wch-target.json`、`CMakeCache.txt` 和 `compile_commands.json` 的 `output` 字段区分各编译目标，并复制生成的启动、链接等文件。以双核 Release 为例：
+按[根目录快速上手](../README.md#先跑起来)完成 CMake 配置，NetX Secure 还需生成凭据。导出器用 `wch-target.json`、`CMakeCache.txt` 和 `compile_commands.json` 的 `output` 字段区分各编译目标，并复制生成的启动、链接等文件。下面的命令导出双核 Release 工程。
 
 ```powershell
 python tools/mrs.py build/examples/dual-release
@@ -63,8 +66,21 @@ python tools/mrs.py build/examples/dual-release
 
 导出混合态或 NetX Duo 示例时，把构建目录换成 `build/examples/dual-user` 或 `build/examples/dual-netx`。
 
+- `single-netx-crypto-v317` 和 `dual-netx-crypto` 只引入独立 Crypto 库，无需以太网。双核预设保留三种模式，AMP 由 V5F 运行 Crypto 示例。
+- `dual-netx-addons`、`dual-netx-secure` 和 `dual-netx-secure-mdns` 仅导出 `V5Only`、`AMP`。网络服务在 V5F 上运行。导出器按 CMake 选择的组件加入源码和 FileX 依赖。状态页使用[只读 HTTP 回调副本](../docs/netxduo.md#只读-http-回调)，TLS 工程使用[接收副本](../docs/netxduo.md#tls-连接关闭)，上游同名文件不重复编译。保留工程的 `-Os` 优化设置，控制 V5F 代码体积。
+
+若尚未构建 NetX Secure 固件，可先单独生成凭据再导出。
+
+```powershell
+cmake --preset dual-netx-secure
+cmake --build build/examples/dual-netx-secure --target netx_credentials
+python tools/mrs.py build/examples/dual-netx-secure
+```
+
+**只使用测试私钥。** 两个 V5F 工程的 `Generated/netx_credentials.h` 含明文私钥。请勿提交或分发构建目录、导出工程或固件。更换凭据后重新构建并导出，测试客户端加载同次生成的 `netx_server.pem`。自备证书和私钥的用法见[双核示例工具](dual/README.md)。
+
 使用已导出的工程时，请注意以下事项。
 
-- 修改整数模式、定时器编号、[TraceX 追踪选项](../docs/tracex.md)或切换 Debug / Release 预设后，先确认 CMake 配置成功，再运行 `mrs.py` 重新导出。
+- 新增示例源文件、修改 Addons 列表、整数模式、定时器编号、[TraceX 追踪选项](../docs/tracex.md)或切换 Debug / Release 预设后，先确认 CMake 配置成功，再运行 `mrs.py` 重新导出，避免旧工程自动编译无关文件。
 - 旧工程可能自动扫描到新增的 USBX 示例和 V317 板级源文件。未定义 `WCH_USBX` 时，这些文件不引入 USBX 头文件，也不产生代码。使用 USBX 时，从对应的[单口预设](../cmake/single/README.md#usbx-设备)重新导出。双口预设需要两套不同的编译宏和静态库符号重命名，`mrs.py` 会拒绝导出，请直接使用 CMake 构建。
 - 仓库的自动化验证针对 CMake 产物。`mrs.py` 已验证工程导出，MRS3 图形界面里的编译、烧录和单步调试列在[适配计划](../ROADMAP.md)中。

@@ -7,6 +7,12 @@
 #define TX_PORT_H
 
 #include "frame.h"
+
+#if defined(WCH_NETX_BSD) && !defined(__ASSEMBLER__)
+/** @brief NetX Duo BSD 为每个线程保存套接字错误码。内核、库和应用须共用控制块布局。 */
+#define TX_THREAD_USER_EXTENSION INT bsd_errno;
+#endif
+
 #include "tx_port_riscv32_common.h"
 
 #if defined(WCH_SINGLE_CSR_RESTORE) && defined(TX_DISABLE_INLINE) && !defined(__ASSEMBLER__)

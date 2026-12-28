@@ -18,6 +18,7 @@
 | TraceX | [docs/tracex.md](docs/tracex.md) | 已接入单核、双核及中间件，支持节拍计数器与序号两种时间戳，离线 TML 解析和 V317 实板抓取通过 |
 | FileX | [docs/filex.md](docs/filex.md) | V317 的 8 KiB FAT12 RAM 盘已上板验证读写和重挂载，V203 的 4 KiB 盘已通过离线仿真 |
 | NetX Duo | [docs/netxduo.md](docs/netxduo.md) | CH32V307（10M）、CH32V317（100M）与双核 CH32H417（100M，V3F/V5F/AMP）共用驱动，V317 实测 TCP 92.9 Mbps / UDP 94.8 Mbps，H417 双核 AMP 长流回显实测 TCP 93.9 Mbps / UDP 94.8 Mbps |
+| NetX Duo Addons、NetX Secure、NetX Crypto | [H417 应用服务](examples/dual/README.md#netx-duo-应用服务)、[独立 Crypto](examples/README.md#独立运行-netx-crypto) | HTTP 状态页、DNS、SNTP、MQTT、可选 mDNS、TLS 1.2 服务器，独立 SHA-256、HMAC 和 AES-GCM 示例无需网口 |
 | USBX | [docs/usbx.md](docs/usbx.md) | CH32V317 P4 高速口 + P6 全速口（CDC ACM / WinUSB / 双口并发），P4 写 39.1 MB/s、三管读 325.7 Mbps |
 
 ## 内核支持进度
@@ -82,6 +83,8 @@ cmake --build --preset dual-release
 FileX RAM 盘先运行 `python tools/fetch.py --target ch32v317wcu6 --filex`，再编 `single-filex-v317`。用调试器看 `example_count`，详见 [docs/filex.md](docs/filex.md)。
 
 NetX Duo 以太网先运行 `python tools/fetch.py --target <料号> --netx`，再编 `single-netx`（V307 10M）、`single-netx-v317`（V317 100M）或 `dual-netx`（H417 100M，生成 `v3f.bin` / `v5f_pair.bin` / `amp_pair.bin`），详见 [docs/netxduo.md](docs/netxduo.md)、[单核直连回显](examples/single/README.md#netx-duo-直连回显)与[双核直连回显](examples/dual/README.md#netx-duo-直连回显)。
+
+用同一个 `--netx` 发布包也能构建 `dual-netx-crypto` 或 `single-netx-crypto-v317`。H417 的 `dual-netx-addons` 还需 `--filex`，`dual-netx-secure` 和 `dual-netx-secure-mdns` 还需 Python 的 `cryptography>=42`。要在同一镜像运行 mDNS、TLS 和 Crypto，选 `dual-netx-secure-mdns`。网络服务预设生成 V5F 单核与 AMP 组合包，首次使用请按[应用服务说明](examples/dual/README.md#netx-duo-应用服务)设置直连主机或测试证书。
 
 USBX 设备栈先运行 `python tools/fetch.py --target ch32v317wcu6 --usbx`，可选 `single-usbx-v317`（P4 CDC）、`single-usbx-v317-winusb`、`single-usbx-v317-fs`（P6 CDC）、`single-usbx-v317-fs-winusb` 和 `single-usbx-v317-dual`（双口并发，插两根线前先确认 VBUS 隔离），详见 [docs/usbx.md](docs/usbx.md)。
 

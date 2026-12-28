@@ -8,6 +8,31 @@
 #include "ethernet.h"
 #include <string.h>
 
+#if defined(WCH_NETX_PPPOE_CLIENT) && defined(WCH_NETX_PPPOE_SERVER)
+#error "A physical MAC can deliver PPPoE packets to one role only"
+#elif defined(WCH_NETX_PPPOE_CLIENT)
+#include "nx_pppoe_client.h"
+#define WCH_PPPOE_RX _nx_pppoe_client_packet_deferred_receive
+#elif defined(WCH_NETX_PPPOE_SERVER)
+#include "nx_pppoe_server.h"
+#define WCH_PPPOE_RX _nx_pppoe_server_packet_deferred_receive
+#endif
+
+#ifdef WCH_PPPOE_RX
+/* 以太头 14 字节，PPPoE 头 6 字节，PPP 协议号 2 字节，再给对齐保留 2 字节。 */
+_Static_assert(NX_PHYSICAL_HEADER >= 24, "PPPoE requires NX_PHYSICAL_HEADER >= 24");
+_Static_assert(NX_LINK_PPPOE_DISCOVERY_SEND != WCH_NETX_POLL &&
+                   NX_LINK_PPPOE_SESSION_SEND != WCH_NETX_POLL,
+               "PPPoE command overlaps PHY poll");
+enum
+{
+    PPPOE_DISCOVERY = 0x8863,
+    PPPOE_SESSION = 0x8864,
+    PPPOE_HEADER = 6,
+    PPP_HEADER = 2
+};
+#endif
+
 #ifndef WCH_ETH_RX_COUNT
 #define WCH_ETH_RX_COUNT 4
 #endif
@@ -98,6 +123,78 @@ static inline void dma_fence(void)
     __asm__ volatile("fence iorw, iorw" ::: "memory");
 }
 
+#ifdef WCH_NETX_MULTICAST
+/* IGMP 启用时另登记 224.0.0.1。不同组可能映射到同一 MAC，逐次登记便于单独退出。 */
+static ULONG multicast_macs[NX_MAX_MULTICAST_GROUPS + 1u];
+static UINT multicast_count;
+
+/** @brief 地址 0 仍匹配本机。地址 1 仅比较目的 MAC 前三字节 01:00:5e。
+ *  @details 在 MAC 初始化后和首个加入、最后一个退出时调用。尾三字节由软件核对。
+ */
+static void multicast_filter(void)
+{
+    if (multicast_count)
+    {
+        ETH->MACA1LR = 0x005e0001u;
+        ETH->MACA1HR = ETH_MACA1HR_AE | ETH_MAC_AddressMask_Byte4 | ETH_MAC_AddressMask_Byte5 |
+                       ETH_MAC_AddressMask_Byte6;
+    }
+    else
+        ETH->MACA1HR = 0;
+}
+
+/** @brief IP 保护锁内维护组播地址。断链期间只更新软件表，重建 MAC 时恢复过滤。
+ *  @param request NetX 提供的接口及 IPv4 组播物理地址。
+ *  @return 成功、接口或地址非法、表满或无此登记。
+ */
+static UINT multicast_update(const NX_IP_DRIVER *request)
+{
+    if (!owner || request->nx_ip_driver_ptr != owner ||
+        request->nx_ip_driver_interface != interface)
+        return NX_INVALID_INTERFACE;
+    ULONG low = request->nx_ip_driver_physical_address_lsw;
+    if (request->nx_ip_driver_physical_address_msw != NX_IP_MULTICAST_UPPER ||
+        (low & ~NX_IP_MULTICAST_MASK) != NX_IP_MULTICAST_LOWER)
+        return NX_NOT_SUPPORTED;
+    if (request->nx_ip_driver_command == NX_LINK_MULTICAST_JOIN)
+    {
+        if (multicast_count == NX_MAX_MULTICAST_GROUPS + 1u)
+            return NX_NO_MORE_ENTRIES;
+        multicast_macs[multicast_count++] = low;
+        if (ready && multicast_count == 1)
+            multicast_filter();
+    }
+    else
+    {
+        UINT i = 0;
+        while (i < multicast_count && multicast_macs[i] != low)
+            ++i;
+        if (i == multicast_count)
+            return NX_ENTRY_NOT_FOUND;
+        multicast_macs[i] = multicast_macs[--multicast_count];
+        if (ready && !multicast_count)
+            multicast_filter();
+    }
+    return NX_SUCCESS;
+}
+
+/** @brief 换包前检查已登记的目的 MAC。完整的 IPv4 组地址由 NetX 核对。
+ *  @param frame 含 14 字节以太头的接收帧。
+ *  @return 已加入对应的组播 MAC 时非零。
+ */
+static int multicast_member(const UCHAR *frame)
+{
+    if (frame[0] != 1 || frame[1] != 0)
+        return 0;
+    ULONG low =
+        ((ULONG)frame[2] << 24) | ((ULONG)frame[3] << 16) | ((ULONG)frame[4] << 8) | frame[5];
+    for (UINT i = 0; i < multicast_count; ++i)
+        if (multicast_macs[i] == low)
+            return 1;
+    return 0;
+}
+#endif
+
 /** @brief 先清本次中断源，收包和释放都推迟到持有 IP 保护锁的线程。 */
 void wch_eth_isr(void)
 {
@@ -149,6 +246,9 @@ static UINT prepare_mac(void)
     ready = 0;
     if (!wch_eth_init(mac))
         return NX_NOT_SUCCESSFUL;
+#ifdef WCH_NETX_MULTICAST
+    multicast_filter();
+#endif
     bus_error = 0;
     resume_rx = 0;
 #ifdef WCH_ETH_NEEDS_RBU_WORKAROUND
@@ -195,7 +295,7 @@ static void stop_mac(void)
     }
 }
 
-#if WCH_ETH_TX_ALIGN_4
+#if WCH_ETH_TX_ALIGN_4 || defined(WCH_PPPOE_RX)
 /** @brief 与 nx_packet_transmit_release 一致，判断包是否仍挂在 TCP 重传队列上。
  *  @param packet 在 IP 保护锁下检查的发送包。
  *  @return 非零表示 NetX 仍需保留此包以处理 ACK 或重传。
@@ -205,6 +305,43 @@ static int tcp_queued(const NX_PACKET *packet)
     const NX_PACKET *next = packet->nx_packet_union_next.nx_packet_tcp_queue_next;
     return next != (NX_PACKET *)NX_PACKET_ALLOCATED && next != (NX_PACKET *)NX_PACKET_FREE;
 }
+#endif
+
+#ifdef WCH_PPPOE_RX
+/** @brief 在复制或登记 DMA 地址和长度后，恢复 TCP 队列中原包的 IP 视图。
+ *  @param packet 仍由驱动持有的发送包。
+ *  @param type 帧的 EtherType。
+ *  @details PPPoE 与 PPP 的 8 字节头仍留在 DMA 缓冲区中，仅调整 NetX 元数据。
+ *           发送失败也须先复原，便于 nx_packet_transmit_release 正确退回 TCP 头。
+ */
+static inline void restore_tx(NX_PACKET *packet, UINT type)
+{
+    if (type == PPPOE_SESSION && packet->nx_packet_length >= PPPOE_HEADER + PPP_HEADER &&
+        tcp_queued(packet))
+    {
+        packet->nx_packet_prepend_ptr += PPPOE_HEADER + PPP_HEADER;
+        packet->nx_packet_length -= PPPOE_HEADER + PPP_HEADER;
+    }
+}
+
+/** @brief 发现帧允许空负载，会话帧须单播且有 PPP 协议号。
+ *  @param frame 已通过 DMA 完整性检查的帧。
+ *  @param length 包含以太头和 FCS 的帧长度。
+ *  @param type 帧的 EtherType。
+ *  @return 仅在 PPPoE 头和声明的负载都在帧内时非零。
+ */
+static int pppoe_valid(const UCHAR *frame, UINT length, UINT type)
+{
+    if ((type != PPPOE_DISCOVERY && type != PPPOE_SESSION) || length < HEADER + PPPOE_HEADER + FCS)
+        return 0;
+    const UCHAR *p = frame + HEADER;
+    UINT payload = ((UINT)p[4] << 8) | p[5];
+    return p[0] == 0x11 && payload <= length - HEADER - PPPOE_HEADER - FCS &&
+           (type == PPPOE_DISCOVERY || (!(frame[0] & 1u) && p[1] == 0 && payload >= PPP_HEADER));
+}
+#else
+#define restore_tx(packet, type) ((void)0)
+#define pppoe_valid(frame, length, type) 0
 #endif
 
 /** @brief 仅回收 DMA 已交还 OWN 的发送槽，按需归还关联的原包。
@@ -360,6 +497,7 @@ static UINT send_frame(NX_IP_DRIVER *request, UINT type)
          packet->nx_packet_prepend_ptr - packet->nx_packet_data_start < HEADER))
     {
         ++stats.errors;
+        restore_tx(packet, type);
         nx_packet_transmit_release(packet);
         return NX_NOT_SUCCESSFUL;
     }
@@ -391,6 +529,7 @@ static UINT send_frame(NX_IP_DRIVER *request, UINT type)
         if (status || copied != expected)
         {
             ++stats.errors;
+            restore_tx(packet, type);
             nx_packet_transmit_release(packet);
             return NX_INVALID_PACKET;
         }
@@ -400,6 +539,7 @@ static UINT send_frame(NX_IP_DRIVER *request, UINT type)
         copy_aligned_payload(frame + HEADER, packet->nx_packet_prepend_ptr, copied);
     /* DMA 只读发送槽。UDP 和控制包复制后立即归还，给 RX 换包留出主池余量。
        TCP 数据包仍交由 reclaim_tx 处理，避免提前标记 NX_DRIVER_TX_DONE。 */
+    restore_tx(packet, type);
     if (tcp_queued(packet))
         tx_packet[tx_head] = packet;
     else
@@ -421,12 +561,14 @@ static UINT send_frame(NX_IP_DRIVER *request, UINT type)
                                NX_NO_WAIT) != NX_SUCCESS)
         {
             ++stats.exhausted;
+            restore_tx(packet, type);
             nx_packet_transmit_release(packet);
             return NX_NO_PACKET;
         }
         UINT status = nx_packet_data_extract_offset(packet, 0, flat->nx_packet_prepend_ptr,
                                                     packet->nx_packet_length, &copied);
         ULONG expected = packet->nx_packet_length;
+        restore_tx(packet, type);
         nx_packet_transmit_release(packet);
         if (status || copied != expected)
         {
@@ -444,6 +586,7 @@ static UINT send_frame(NX_IP_DRIVER *request, UINT type)
     tx_packet[tx_head] = packet;
     tx[tx_head].Buffer1Addr = (uintptr_t)header;
     tx[tx_head].ControlBufferSize = packet->nx_packet_length + HEADER;
+    restore_tx(packet, type);
     desc_flags |= ETH_DMATxDesc_IC;
 #endif
     dma_fence();
@@ -517,8 +660,12 @@ static void receive_frames(void)
         else if (type == IPV4 && !checksum_valid(frame + HEADER, length - HEADER - FCS, status))
             ++stats.errors;
 #endif
-        else if ((type == IPV4 || type == ARP) &&
-                 (!memcmp(frame, mac, 6) || !memcmp(frame, broadcast, 6)))
+        else if ((type == IPV4 || type == ARP || pppoe_valid(frame, length, type)) &&
+                 (!memcmp(frame, mac, 6) ||
+#ifdef WCH_NETX_MULTICAST
+                  (type == IPV4 && multicast_member(frame)) ||
+#endif
+                  !memcmp(frame, broadcast, 6)))
         {
             /* 扫描本轮 RX 期间，前面发出的 ACK 可能已经完成。换包前先归还这些包。 */
             NX_PACKET_POOL *pool = owner->nx_ip_default_packet_pool;
@@ -541,6 +688,10 @@ static void receive_frames(void)
                     _nx_ip_packet_deferred_receive(owner, packet);
 #endif
                 }
+#ifdef WCH_PPPOE_RX
+                else if (type == PPPOE_DISCOVERY || type == PPPOE_SESSION)
+                    WCH_PPPOE_RX(packet);
+#endif
                 else
                     _nx_arp_packet_deferred_receive(owner, packet);
                 continue;
@@ -573,6 +724,9 @@ static void receive_frames(void)
 /** @brief 按官方驱动命令配置首个接口的 MTU、MAC 地址和 ARP 映射。 */
 static UINT initialize(NX_IP_DRIVER *request)
 {
+#ifdef WCH_NETX_MULTICAST
+    multicast_count = 0;
+#endif
     owner = request->nx_ip_driver_ptr;
     interface = request->nx_ip_driver_interface;
     interface->nx_interface_link_up = NX_FALSE;
@@ -647,6 +801,17 @@ static UINT handle_request(NX_IP_DRIVER *request)
 #endif
         }
         return NX_SUCCESS;
+#ifdef WCH_NETX_MULTICAST
+    case NX_LINK_MULTICAST_JOIN:
+    case NX_LINK_MULTICAST_LEAVE:
+        return multicast_update(request);
+#endif
+#ifdef WCH_PPPOE_RX
+    case NX_LINK_PPPOE_DISCOVERY_SEND:
+        return send_frame(request, PPPOE_DISCOVERY);
+    case NX_LINK_PPPOE_SESSION_SEND:
+        return send_frame(request, PPPOE_SESSION);
+#endif
     case NX_LINK_PACKET_SEND:
     case NX_LINK_PACKET_BROADCAST:
         return send_frame(request, IPV4);

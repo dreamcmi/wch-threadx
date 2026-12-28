@@ -22,4 +22,6 @@ target_sources(single PRIVATE "${WCH_BOARD_DIR}/${WCH_SOC}/ethernet.c"
     "${netx_soc}/ethernet_common.c" "${WCH_NETX_MAC}/netx_driver.c")
 target_link_libraries(single PRIVATE netxduo)
 target_link_options(single PRIVATE "-Wl,--undefined=_nx_version_id")
+include("${PROJECT_SOURCE_DIR}/cmake/netx-addons.cmake")
+wch_netx_addons("${WCH_NETX_ROOT}")
 message(STATUS "NetX Duo ${NX_TAG}, ${phy}, HSE 8 MHz, HCLK 96 MHz，本示例固定启用 TX_NO_WFI")

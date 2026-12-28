@@ -205,8 +205,12 @@ set(NX_TAG "v6.5.2.202603b_rel")
 set(NX_REV "c690f59f9a5195c465153e90ef56b865337a8a62")
 set(NX_SHA "934e1114df7034f56e4d7069b826448871fe0e6dacedec51ed3b1764d05169a9")
 set(NX_URL "https://codeload.github.com/eclipse-threadx/netxduo/zip/v6.5.2.202603b_rel")
-set(NX_INCLUDE "common/;ports/cortex_m3/gnu/inc/;LICENSE;README")
+set(NX_INCLUDE "common/;ports/cortex_m3/gnu/inc/;addons/;nx_secure/;crypto_libraries/inc/;crypto_libraries/src/;crypto_libraries/ports/cortex_m3/gnu/inc/;LICENSE;README")
 set(NX_PORT_SHA "cda05d5ee8ebdfb045c4b06ddfed83036a0c72eb9772dec01f1c20918d14f41d")
+set(NX_CRYPTO_PORT_SHA "6e3842d4821160ec76c902f578c317f907e53e8572592ec535300e436c4a0cad")
+set(NX_SECURE_PORT_SHA "83920f4c3d89abe722de20cf3b5e7e47089bd6bb1907015e2b4952a09ab10875")
+set(NX_SECURE_RECEIVE_SHA "a4dd3f1d6a6e227ec7c8a5680f350ddd6f7e1a165e42d89a9c58e59066afc4bb")
+set(NX_WEB_SERVER_SHA "ea02b98fb47083b3c5b5215b7639f1960d96cf482390488c0ec34da5b5f77ec4")
 
 # @brief 可选的 USBX 设备栈。同期 USBX 正式标签没有 ThreadX 的 b 后缀。
 set(UX_TAG "v6.5.2.202603_rel")
