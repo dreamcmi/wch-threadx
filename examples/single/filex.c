@@ -4,7 +4,7 @@
  * @brief 单核 FileX RAM 盘。每轮覆盖写入计数，卸载并重新挂载后读回。
  */
 /* 兼容把整个示例目录加入编译的旧 MRS3 工程。 */
-#ifdef WCH_FILEX
+#if defined(WCH_FILEX) && !defined(WCH_LEVELX)
 #include "../example.h"
 #include "fx_api.h"
 

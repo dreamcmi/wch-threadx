@@ -6,7 +6,9 @@
 
 [tx_user.h](tx_user.h) 设置 1000 Hz 系统节拍，所有档位都保留 `TX_ENABLE_STACK_CHECKING`。`WCH_RAM_KB` 来自料号清单。
 
-[fx_user.h](fx_user.h) 把 [FileX RAM 盘](../../docs/filex.md)的扇区缓存上限设为 4。库和应用都要定义 `FX_INCLUDE_USER_DEFINE_FILE`，否则两边的 `FX_MEDIA` 布局可能不同。
+[fx_user.h](fx_user.h) 把 FileX 的扇区缓存上限设为 4，[RAM 盘](../../docs/filex.md)和 [NOR 卷](../../docs/levelx.md)共用。库和应用都要定义 `FX_INCLUDE_USER_DEFINE_FILE`，否则两边的 `FX_MEDIA` 布局可能不同。
+
+[lx_user.h](lx_user.h) 由 `LX_INCLUDE_USER_DEFINE_FILE` 启用。库和应用统一定义 `LX_NOR_ENABLE_CONTROL_BLOCK_FOR_DRIVER_INTERFACE`，让每个回调通过控制块找到所属分区。NOR 卷关闭扩展缓存，全部读操作经过驱动，不能打开 `LX_DIRECT_READ`。
 
 [ux_user.h](ux_user.h) 只由 [USBX 构建入口](../../cmake/single/usbx.cmake) 启用。CDC ACM 使用同步零拷贝接口，缓冲由应用提供。双口模式下，USBHS 使用 WinUSB，USBFS 使用 CDC ACM，两套设备栈各有独立的 USBX 内存池。
 

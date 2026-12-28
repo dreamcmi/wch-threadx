@@ -6,13 +6,21 @@
 
 [target.cmake](target.cmake) 与 [user-mode.cmake](user-mode.cmake) 检查 `WCH_TIM`、整数模式以及按内核硬件能力划分的 `WCH_USER_MODE` / `WCH_PMP` / `WCH_USER_CODE_SIZE` / `WCH_USER_DATA_SIZE`（默认均关闭），调用 [prepare.py](../../tools/single/prepare.py) 生成启动文件、核级能力头与链接脚本，登记增量构建需要跟踪的原厂文件。
 
-[images.cmake](images.cmake) 使用 `single_evt` 编译启动汇编和时钟代码，按 `-DWCH_EXAMPLE=<auto|basic|timer|queue|user_mode|filex|netx|netx_crypto|usbx>` 选择示例。默认 `auto` 在纯 M 态选 [basic.c](../../examples/single/basic.c)，开启 `WCH_USER_MODE` 时选 [user_mode.c](../../examples/single/user_mode.c)。
+[images.cmake](images.cmake) 使用 `single_evt` 编译启动汇编和时钟代码，按 `-DWCH_EXAMPLE=<auto|basic|timer|queue|user_mode|filex|levelx|netx|netx_crypto|usbx>` 选择示例。默认 `auto` 在纯 M 态选 [basic.c](../../examples/single/basic.c)，开启 `WCH_USER_MODE` 时选 [user_mode.c](../../examples/single/user_mode.c)。
 
 选芯片时使用 `-DWCH_TARGET=完整小写料号`，每个料号和配置各用一个目录。调试版仍保留符号，8 KiB RAM 及以下同时启用 `-Os`。
 
 ## FileX RAM 盘
 
-[filex.cmake](filex.cmake) 仅在 `WCH_EXAMPLE=filex` 时编译官方 FileX 和 RAM 盘驱动。库和应用共用 Generic 端口、单核 ABI 和 [fx_user.h](../../configs/single/fx_user.h)。`single-filex-v317` 预设使用纯 M 态，其他单核目标的内存要求和构建方法见 [FileX RAM 盘](../../docs/filex.md)。
+[filex.cmake](filex.cmake) 编译官方 FileX。库和应用共用 Generic 端口、单核 ABI 和 [fx_user.h](../../configs/single/fx_user.h)。`WCH_EXAMPLE=filex` 使用 RAM 盘，预设和内存要求见 [FileX RAM 盘](../../docs/filex.md)。
+
+## V307RC 持久存储
+
+选择 `WCH_EXAMPLE=levelx` 时，[levelx.cmake](levelx.cmake) 在 FileX 基础上编译 LevelX 的 NOR 源文件。必须用 `WCH_LEVELX_MEDIA=INTERNAL` 或 `SPI` 指定一种介质。前者链接片内驱动和 EVT 的 Flash 库，后者链接板载 SPI NOR 驱动。两个镜像的程序区均限于前 128 KiB。
+
+两个预设都在 CH32V307RCT6 开发板上以纯 M 态运行。[启动文件生成脚本](../../tools/single/prepare.py) 按 `WCH_STORAGE_MHZ` 选择 HSI 时钟配置，默认 96 MHz，也可指定 8 MHz。
+
+[LevelX 启动计数示例](../../examples/single/README.md#levelx-启动计数)给出了两种介质的构建命令。换板时，按[存储器接口](../../ports/storage/README.md)调整驱动和接线。
 
 ## NetX Duo 网络
 

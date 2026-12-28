@@ -11,7 +11,7 @@ import tempfile
 from ipaddress import IPv4Address
 from pathlib import Path
 
-from fetch import ECLIPSE_PACKAGES, MRS_ROOT, filex_sources, package_zip
+from fetch import ECLIPSE_PACKAGES, MRS_ROOT, filex_sources, levelx_sources, package_zip
 from target import ROOT, VERSIONS, abi, add_target, cmake_enabled, require, sdk_lock, select
 
 PROJECT = "${project}/"
@@ -33,6 +33,7 @@ NETX_NETWORK = ("netx", *NETX_SERVICES)
 USBX_EXAMPLE = ROOT / "examples/usbx"
 NX = ROOT / "third_party" / ("netxduo-" + VERSIONS["NX_TAG"].removeprefix("v"))
 FX = ROOT / "third_party" / ("filex-" + VERSIONS["FX_TAG"].removeprefix("v"))
+LX = ROOT / "third_party" / ("levelx-" + VERSIONS["LX_TAG"].removeprefix("v"))
 # 仅对应示例替换指定源码。普通 NetX 和 TLS 示例选用 Web 时仍编译上游 HTTP 服务端。
 NETX_COPIES = {
     "netx_secure": (NX / "nx_secure/src/nx_secure_tls_session_receive_records.c",
@@ -94,7 +95,7 @@ class Build:
                       kernels=[n for n in images if n != "v5f_boot"])
         # 组件目标、版本字段和链接保留符号必须指向同一个上游发布。
         key = "NX" if self.network or self.example == "netx_crypto" else {
-            "usbx": "UX", "filex": "FX"}.get(self.example)
+            "usbx": "UX", "filex": "FX", "levelx": "LX"}.get(self.example)
         self.component = ECLIPSE_PACKAGES.get(key)
         self.addons = info.get("netx_addons", [])
         require(isinstance(self.addons, list) and
@@ -111,12 +112,12 @@ class Build:
                     "PPPoE 角色与 NetX 组件清单不一致")
             fields["netx_pppoe_role"] = self.pppoe
         libraries = [key] if key else []
-        if {"web", "http", "ftp", "tftp"}.intersection(self.addons):
+        if self.component == "levelx" or {"web", "http", "ftp", "tftp"}.intersection(self.addons):
             libraries.append("FX")
         self.libraries = {ECLIPSE_PACKAGES[k] for k in libraries}
-        # 独立 Crypto 仍来自 NetX Duo 发布包，但没有定义协议栈的 _nx_version_id。
+        # 独立 Crypto 不定义 _nx_version_id。LevelX 只有版本宏，仍保留 FileX 的版本符号。
         self.version_flags = ",".join("--undefined=_" + k.lower() + "_version_id" for k in libraries
-                                      if self.example != "netx_crypto")
+                                      if self.example != "netx_crypto" and k != "LX")
         mode = self.options.get("WCH_USBX_WINUSB", "OFF").upper()
         self.winusb = cmake_enabled(mode)
         require(self.winusb or mode in {"OFF", "FALSE", "NO", "N", "0"}, "WCH_USBX_WINUSB 必须为布尔值")
@@ -128,6 +129,17 @@ class Build:
         if self.component == "usbx":
             require(info.get("usbx_port", "HS") == self.usbx_port, "USBX 控制器与缓存不符，请重新配置")
             fields["usbx_mode"] = "winusb" if self.winusb else "cdc_acm"
+        elif self.component == "levelx":
+            # 只有 LevelX 需要核对单核存储示例的时钟。
+            from single.prepare import STORAGE_CLOCKS
+            self.levelx_media = self.options.get("WCH_LEVELX_MEDIA")
+            require(self.levelx_media in ("INTERNAL", "SPI"), "LevelX 存储介质无效，请重新配置")
+            fields["levelx_media"] = self.levelx_media
+            self.storage_mhz = info.get("storage_mhz")
+            require(type(self.storage_mhz) is int and self.storage_mhz in STORAGE_CLOCKS and
+                    self.options.get("WCH_STORAGE_MHZ") == str(self.storage_mhz),
+                    "存储时钟与镜像清单不一致，请重新配置")
+            self.storage_clock = STORAGE_CLOCKS[self.storage_mhz]
         for key, value in fields.items():
             require(info.get(key) == value, f"{key} 与目标清单不一致，请重新配置")
         require(info.get("compiler", "").startswith(f"{board.gcc}."), "GCC 版本不符")
@@ -224,6 +236,9 @@ class Build:
             role = choice
         elif choice == "filex":
             require(self.board.series == "single", "FileX RAM 盘示例仅支持单核")
+            role = choice
+        elif choice == "levelx":
+            require(self.board.name == "ch32v307rct6", "LevelX 示例仅支持 CH32V307RCT6")
             role = choice
         else:
             require(choice in ("basic", "timer", "queue"), "未知示例")
@@ -594,6 +609,49 @@ def check_usbx(build, sources, symbols, paths):
     return groups, [p for p in paths if p.is_relative_to(ux) or p == dcd]
 
 
+def check_storage(build, sources, symbols, paths):
+    """@brief 检查文件系统源码和介质选择，不将板上另一种存储器的写入驱动混入工程。"""
+    if build.component in ("filex", "levelx"):
+        headers = (FX / "common/inc/fx_api.h", FX / "ports/generic/inc/fx_port.h",
+                   ROOT / "configs/single/fx_user.h")
+        require({"WCH_FILEX", "FX_INCLUDE_USER_DEFINE_FILE"} <= set(symbols) and
+                all(p.parent in paths and p.is_file() for p in headers), "FileX 配置不完整，请重新配置")
+        units = {Path(r["file"]) for r in build.units["filex"]}
+        require(units == filex_sources(), "FileX 编译单元与官方源码清单不符，请重新配置")
+    if build.component != "levelx":
+        return
+    # 避免部分配置失败后，把旧 PLL 配置和新节拍重装值导出到同一个工程。
+    device = build.directory / "device"
+    clock = device / "clock.c"
+    source = build.storage_clock
+    header = (device / "wch_device.h").read_text(encoding="utf8").splitlines()
+    require(clock in sources and f"#define WCH_TIMER_HZ {build.storage_mhz * 1000000}u" in header and
+            f"#define WCH_CLOCK_SOURCE {source}" in header and
+            re.findall(r"^[ \t]*#define[ \t]+(SYSCLK_\w+)", clock.read_text(encoding="latin1"), re.M) == [source],
+            "存储示例的系统时钟和节拍配置不一致，请重新配置")
+    board = ROOT / "boards/single" / build.board.soc
+    storage = ROOT / "ports/storage"
+    port = ROOT / "ports/levelx"
+    drivers = {
+        "INTERNAL": {ROOT / "soc/single/ch32v30x/internal_nor.c",
+                     build.board.evt / "SRC/Peripheral/src/ch32v30x_flash.c"},
+        "SPI": {board / "spi_bus.c", storage / "spi_nor.c"},
+    }
+    common = {port / "fx_wch_nor.c", port / "lx_wch_nor.c", board / "storage.c"}
+    selectors = {"WCH_LEVELX", "WCH_LEVELX_INTERNAL", "WCH_LEVELX_SPI"}
+    headers = (LX / "common/inc/lx_api.h", ROOT / "configs/single/lx_user.h", port / "fx_wch_nor.h")
+    require("LX_INCLUDE_USER_DEFINE_FILE" in symbols and
+            all(p.parent in paths and p.is_file() for p in headers), "LevelX 配置不完整，请重新配置")
+    units = {Path(r["file"]) for r in build.units["levelx"]}
+    require(units == levelx_sources(), "LevelX NOR 编译单元与官方源码清单不符，请重新配置")
+    expected = drivers[build.levelx_media] | common
+    flags = {"WCH_LEVELX", "WCH_LEVELX_" + build.levelx_media}
+    actual = sorted(s for s in symbols if s.partition("=")[0] in selectors)
+    actual_drivers = sources.intersection(common.union(*drivers.values()))
+    require(actual == sorted(flags) and actual_drivers == expected,
+            "CH32V307RCT6 存储介质、编译宏或驱动与构建配置不符，请重新配置")
+
+
 def export_single(build):
     """@brief 每个构建目录只生成一个单核项目。导出后只用 MRS 打开 .wvproj 即可。"""
     directory, board = build.directory, build.board
@@ -601,6 +659,7 @@ def export_single(build):
     require(len(commands) == sum(map(len, build.units.values())), "单核工程包含未识别的编译目标")
     symbols, paths = compile_options(commands, board)
     check_usbx(build, sources, symbols, paths)
+    check_storage(build, sources, symbols, paths)
     series, part, flash, svd = chip(board)
     name = "ThreadX_" + board.name.upper()
     output = directory / "mrs3" / name
@@ -637,13 +696,6 @@ def export_single(build):
                 {p for p in sources if p.name in driver_names} == drivers,
                 "NetX Duo 的 ETH 端口、芯片配置或 PHY 与板型不符，请重新配置")
         generated[device / "nx_port.h"] = "nx_port.h"
-    elif build.component == "filex":
-        headers = (FX / "common/inc/fx_api.h", FX / "ports/generic/inc/fx_port.h",
-                   ROOT / "configs/single/fx_user.h")
-        require({"WCH_FILEX", "FX_INCLUDE_USER_DEFINE_FILE"} <= set(symbols) and
-                all(p.parent in paths and p.is_file() for p in headers), "FileX 配置不完整，请重新配置")
-        units = {Path(r["file"]) for r in build.units["filex"]}
-        require(units == filex_sources(), "FileX 编译单元与官方源码清单不符，请重新配置")
     includes = list(dict.fromkeys(output / "Generated" if p in (directory, device) else p for p in paths))
     march, _ = build.abi
     base = march.split("_")[0]

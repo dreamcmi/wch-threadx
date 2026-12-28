@@ -4,7 +4,7 @@
 
 # 芯片和组件适配计划
 
-目前已上板 13 块青稞开发板（双核 CH32H417QEU6 + 12 块单核），已登记的 164 个目标全部跑通 Debug / Release 构建、镜像校验和离线仿真。现有组件的适配细节和验证结果维护在 [ThreadX](docs/threadx.md)、[TraceX](docs/tracex.md)、[FileX](docs/filex.md)、[NetX Duo](docs/netxduo.md) 和 [USBX](docs/usbx.md)，本页只列待补项和下一步计划。
+ThreadX 内核主回归已覆盖 13 块青稞开发板（双核 CH32H417QEU6 和 12 块单核），已登记的 164 个目标全部跑通 Debug / Release 构建、镜像校验和离线仿真。各组件的移植方法和验证结果见[文档索引](docs/README.md)，本页列出待补项和下一步计划。
 
 ## 第一阶段：补齐剩余内核与收尾
 
@@ -32,11 +32,9 @@ CH564、CH581M 目前使用 MRS3 自带的 NoneOS 模板，官网放出 EVT 后�
 
 - [TraceX](docs/tracex.md)：补纯内核队列示例的实板中断号、时间戳精度和记录开销测试，并在 PC 端 TraceX GUI 直接打开实板导出的 `.trx` 文件。
 - [FileX](docs/filex.md) 的 RAM 盘已在 V317 上验证读写和重挂载。V203 的 4 KiB 盘还需实板验证。
+- [LevelX](docs/levelx.md) 已在 CH32V307RCT6 开发板的片内和外部 NOR 上验证复位后读回及块回收。后续补写入中途断电恢复、长期擦写分布和其他存储布局。
 - [NetX Duo](docs/netxduo.md) 在 V307、V317 与双核 H417（V3F/V5F/AMP）已通过直连回显验证。待补 V307 连续短段压测、交换机多机、物理拔插网线和长时间老化，按板型扩展外置 PHY。
 - [Addons、Secure 与 Crypto](examples/dual/README.md#netx-duo-应用服务) 已在 H417 上验证 HTTP、DNS、mDNS、SNTP、MQTT、TLS 1.2 服务器和独立 Crypto。[TLS 客户端](docs/netxduo.md#在-h417-上主动连接-tls-服务)已用短时台架程序完成 AMP 互通，仍需接入可信时钟。其余 Addons 仍需按协议补板级互操作，尤其是 PPPoE、PTP 与双接口 NAT。V317 的独立 Crypto 待上板。IPv6、DHCPv6、Azure IoT 和硬件算法加速另行验证。
 - [USBX](docs/usbx.md) 已在 H417 P1 验证 V3F 全速回显，P2 高速专项固件已分别在 V3F、V5F 完成 [WinUSB 单向实测](docs/usbx.md#p2-winusb-单向实测)。后续复测 P2 独立回显镜像，补 P1 双头 Type-C 连接、V317 P4 经全速集线器自动降速、挂起恢复和物理拔插测试，再扩展 MSC、HID 和 Host 模式。
 
-计划新接入的组件（每个配独立示例和回归）：
-
-1. 接入 LevelX，通过 FileX 读写片上或外部 Flash，验证擦写均衡和异常掉电恢复。
-2. GUIX 与无线协议栈共存：按具体板子的屏幕、RAM 和射频条件单独验证，不在小 RAM 芯片上硬塞图形库。
+后续按板子的屏幕、RAM 和射频条件验证 GUIX 与无线协议栈共存，分别提供独立示例和回归。

@@ -16,7 +16,8 @@
 | --- | --- | --- |
 | ThreadX 内核 | [docs/threadx.md](docs/threadx.md) | 164 个料号通过历史离线构建和仿真，13 块实板（含双核 H417、2 KiB RAM V003）主回归通过；另见 [M/U 与 PMP 指南](docs/user-mode.md) |
 | TraceX | [docs/tracex.md](docs/tracex.md) | 已接入单核、双核及中间件，支持节拍计数器与序号两种时间戳，离线 TML 解析和 V317 实板抓取通过 |
-| FileX | [docs/filex.md](docs/filex.md) | V317 的 8 KiB FAT12 RAM 盘已上板验证读写和重挂载，V203 的 4 KiB 盘已通过离线仿真 |
+| FileX 文件系统 | [filex.md](docs/filex.md) | V317 的 8 KiB FAT12 RAM 盘已上板，V203 的 4 KiB RAM 盘已通过仿真。V307RC 可把文件保存在片内或外部 Flash |
+| LevelX 磨损均衡 | [levelx.md](docs/levelx.md) | V307RC 开发板的片内 Flash 和 SPI Flash 已验证复位后读回、覆盖写和块回收。96 MHz 下连续覆写分别为 [24.9 和 69.3 KiB/s](docs/levelx.md#v307rc-实测) |
 | NetX Duo | [docs/netxduo.md](docs/netxduo.md) | CH32V307（10M）、CH32V317（100M）与双核 CH32H417（100M，V3F/V5F/AMP）共用驱动，V317 实测 TCP 92.9 Mbps / UDP 94.8 Mbps，H417 双核 AMP 长流回显实测 TCP 93.9 Mbps / UDP 94.8 Mbps |
 | NetX Duo Addons、NetX Secure、NetX Crypto | [H417 应用服务](examples/dual/README.md#netx-duo-应用服务)、[独立 Crypto](examples/README.md#独立运行-netx-crypto) | HTTP 状态页、DNS、SNTP、MQTT、可选 mDNS、TLS 1.2 服务器，独立 SHA-256、HMAC 和 AES-GCM 示例无需网口 |
 | USBX | [docs/usbx.md](docs/usbx.md) | CH32H417 P1 全速（V3F）、[P2 高速](docs/usbx.md#p2-winusb-单向实测)（V3F 或 V5F），均支持 CDC ACM / WinUSB。CH32V317 P4 高速口和 P6 全速口支持双口并发，P4 写 39.1 MB/s、三管读 325.7 Mbps |
@@ -81,6 +82,8 @@ cmake --build --preset dual-release
 ### 中间件示例
 
 FileX RAM 盘先运行 `python tools/fetch.py --target ch32v317wcu6 --filex`，再编 `single-filex-v317`。用调试器看 `example_count`，详见 [docs/filex.md](docs/filex.md)。
+
+在 V307RC 开发板上使用 Flash 时，运行 `python tools/fetch.py --target ch32v307rct6 --levelx` 同时准备 FileX 和 LevelX。先核对[分区](docs/levelx.md#分区和容量)，再编译 `single-levelx-v307-internal`（片内）或 `single-levelx-v307-spi`（板载 W25Q16）。
 
 NetX Duo 以太网先运行 `python tools/fetch.py --target <料号> --netx`，再编 `single-netx`（V307 10M）、`single-netx-v317`（V317 100M）或 `dual-netx`（H417 100M，生成 `v3f.bin` / `v5f_pair.bin` / `amp_pair.bin`），详见 [docs/netxduo.md](docs/netxduo.md)、[单核直连回显](examples/single/README.md#netx-duo-直连回显)与[双核直连回显](examples/dual/README.md#netx-duo-直连回显)。
 

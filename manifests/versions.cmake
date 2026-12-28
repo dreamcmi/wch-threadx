@@ -225,3 +225,10 @@ set(FX_REV "cdc7a593d0555cdfcfb6181341daad2df1524b23")
 set(FX_SHA "1cbb2a0b02a782c28c40140740e0544364088a6c60a15c388c010d5730804793")
 set(FX_URL "https://codeload.github.com/eclipse-threadx/filex/zip/v6.5.2.202603_rel")
 set(FX_INCLUDE "common/;ports/generic/inc/;LICENSE;README")
+
+# @brief LevelX 的 NOR Flash 驱动与 FileX 共用 ThreadX 端口。
+set(LX_TAG "v6.5.2.202603_rel")
+set(LX_REV "d00483d4d457550704fe136595ea133715c93f9f")
+set(LX_SHA "7e1532f577e08be114697bd8d9f3260dee4aa71c9df02d71ae805f60b8aaec39")
+set(LX_URL "https://codeload.github.com/eclipse-threadx/levelx/zip/v6.5.2.202603_rel")
+set(LX_INCLUDE "common/;LICENSE;README")

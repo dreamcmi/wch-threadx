@@ -42,6 +42,16 @@
       "cacheVariables": { "WCH_TARGET": "ch32v317wcu6", "WCH_EXAMPLE": "filex" }
     },
     {
+      "name": "single-levelx-v307-internal",
+      "inherits": "single-release",
+      "cacheVariables": { "WCH_EXAMPLE": "levelx", "WCH_LEVELX_MEDIA": "INTERNAL" }
+    },
+    {
+      "name": "single-levelx-v307-spi",
+      "inherits": "single-release",
+      "cacheVariables": { "WCH_EXAMPLE": "levelx", "WCH_LEVELX_MEDIA": "SPI" }
+    },
+    {
       "name": "single-netx",
       "inherits": "single-release",
       "cacheVariables": { "WCH_TARGET": "ch32v307vct6", "WCH_EXAMPLE": "netx" }
@@ -158,6 +168,8 @@
     { "name": "single-user", "configurePreset": "single-user" },
     { "name": "single-trace", "configurePreset": "single-trace" },
     { "name": "single-filex-v317", "configurePreset": "single-filex-v317" },
+    { "name": "single-levelx-v307-internal", "configurePreset": "single-levelx-v307-internal" },
+    { "name": "single-levelx-v307-spi", "configurePreset": "single-levelx-v307-spi" },
     { "name": "single-netx", "configurePreset": "single-netx" },
     { "name": "single-netx-v317", "configurePreset": "single-netx-v317" },
     { "name": "single-netx-crypto-v317", "configurePreset": "single-netx-crypto-v317" },

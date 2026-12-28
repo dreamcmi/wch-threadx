@@ -13,6 +13,7 @@
 | `queue` | [queue.c](queue.c) | 发送线程每 100 ms 入队，高优先级线程取出计数 | RAM > 2 KiB 的单核 |
 | `user_mode`（M/U 默认） | [user_mode.c](user_mode.c) | U 态线程经 `wch_u_sleep` + `wch_u_queue_send` 发计数，M 态接收 | 支持 U 态的单核（`-DWCH_USER_MODE=ON`） |
 | `filex` | [filex.c](filex.c) | [在 RAM 盘上写文件，重新挂载后读回](../../docs/filex.md) | 纯 M 态，至少 20 KiB RAM |
+| `levelx` | [levelx.c](levelx.c) | [在片内或外部 Flash 上保存启动计数](#levelx-启动计数) | CH32V307RCT6 开发板（纯 M 态） |
 | `netx` | [netx.c](netx.c)（复用 [netx_echo.h](../netx_echo.h)） | 片内 PHY 的 IPv4 Ping、UDP 和 TCP 回显 | CH32V307VCT6、CH32V317WCU6（纯 M 态） |
 | `netx_crypto` | [netx_crypto.c](../netx_crypto.c) | SHA-256、HMAC-SHA-256 和 AES-128-GCM 加解密 | 纯 M 态，至少 16 KiB RAM 和 64 KiB Flash |
 | `usbx` | [usbx/echo.c](../usbx/echo.c) | P4 高速 / P6 全速 / 双口 CDC ACM 与 WinUSB 回显 | CH32V317WCU6（纯 M 态） |
@@ -31,6 +32,22 @@ cmake --build $out
 ```
 
 把 `$out/single.bin` 烧录到程序区起点（见[原厂工具烧录](../../tools/README.md#用原厂工具烧录)）。用调试器连上运行 1 秒再暂停：`wch_fault` 应为 0，`wch_timer_hz` 为核对后的系统时钟，`wch_ticks` 约增加 1000，前四个示例的 `example_count` 约增加 10。计数不动或停机先查 [ThreadX 排错表](../../docs/threadx.md#6-双核-h417-和排错速查)，换节拍定时器或查芯片时钟见 [docs/threadx.md](../../docs/threadx.md)。
+
+## LevelX 启动计数
+
+CH32V307RCT6 开发板可选片内 Flash 或板载 W25Q16。先核对[引脚表](../../boards/single/ch32v307/README.md#ch32v307rct6-开发板的-flash-接线)和[分区范围](../../docs/levelx.md#分区和容量)，保存原程序和数据。重新下载时只擦除程序占用的页，整片擦除会清掉片内卷。
+
+两个预设各生成一份 `build/examples/<预设名>/single.bin`，一次烧录一份。默认用内部振荡器倍频至 96 MHz，配置时加 `-DWCH_STORAGE_MHZ=8` 可切到 8 MHz，改回时指定 `-DWCH_STORAGE_MHZ=96`。
+
+```powershell
+python tools/fetch.py --target ch32v307rct6 --levelx
+cmake --preset single-levelx-v307-internal
+cmake --build --preset single-levelx-v307-internal
+cmake --preset single-levelx-v307-spi
+cmake --build --preset single-levelx-v307-spi
+```
+
+两个卷各有一个 `COUNT.BIN`。空白卷首次启动后 `example_count` 为 1，复位后变成 2。每次启动只更新一次，卸载后重新挂载并读回成功，线程就结束。计数不符合预期时看 [LevelX 排错](../../docs/levelx.md#排错)。
 
 ## NetX Duo 直连回显
 

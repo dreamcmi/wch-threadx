@@ -5,6 +5,8 @@
 # 移植端口目录（`ports/`）
 
 - [ThreadX](threadx/README.md) 按处理器和 ABI 组织。青稞端口的公共调度在 [qingke/](threadx/qingke/README.md)，寄存器现场分别在 [i/](threadx/qingke/i/README.md) 和 [e/](threadx/qingke/e/README.md)。
+- [FileX](../docs/filex.md) 使用官方 Generic 端口。RAM 盘使用官方驱动，读写 NOR 卷时调用 [LevelX 接口](levelx/README.md)。
+- [存储器接口](storage/README.md) 定义同步 NOR 分区和 SPI NOR 器件识别接口，独立于板级引脚和文件系统。
 - [NetX Duo](netxduo/README.md) 按网络控制器 IP 组织。[ETH](netxduo/eth/README.md) 处理 MAC、链式 DMA 和 NetX 包的交接。
 - [USBX](usbx/README.md) 按 USB 控制器 IP 组织。[USBHS](usbx/usbhs/README.md) 和 [USBFS](usbx/usbfs/README.md) 分别管理高速口和全速口的设备端枚举、端点和 DMA。
 

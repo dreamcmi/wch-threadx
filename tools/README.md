@@ -12,6 +12,7 @@
 | --- | --- |
 | [`python tools/fetch.py --target <料号>`](fetch.py) | 按[版本清单](../manifests/versions.cmake)核对 SHA-256 和 ThreadX 提交号，解压到 `third_party/`，遇到已修改的原厂文件会保留原件并报错 |
 | [`python tools/fetch.py --target ch32v317wcu6 --filex`](fetch.py) | 准备 [FileX RAM 盘](../docs/filex.md)所需的文件系统、RAM 盘驱动和 Generic 端口 |
+| [`python tools/fetch.py --target ch32v307rct6 --levelx`](fetch.py) | 准备 CH32V307RCT6 内部 Flash 和外部 SPI NOR 所需的 FileX、LevelX |
 | [`python tools/fetch.py --target ch32v307vct6 --netx`](fetch.py) | 额外校验并准备 NetX Duo，用于 `single-netx` 预设 |
 | [`python tools/fetch.py --target ch32v317wcu6 --netx`](fetch.py) | 准备 CH32V317WCU6 的 `single-netx-v317` 和 `single-netx-crypto-v317` 预设依赖 |
 | [`python tools/fetch.py --target ch32h417qeu6 --netx`](fetch.py) | 准备 H417 的 `dual-netx`、`dual-netx-crypto`、`dual-netx-secure` 和 `dual-netx-secure-mdns` 预设依赖 |
@@ -20,11 +21,11 @@
 | [`python tools/fetch.py --target ch32h417qeu6 --usbx`](fetch.py) | 准备 H417 的 USBFS 和 USBHS 设备示例依赖，支持 CDC ACM 和 WinUSB |
 | [`python tools/mrs.py <构建目录>`](mrs.py) | 读取 CMake 配置和编译清单，核对目标、源码和 ABI，导出单核或双核 MRS3 工程 |
 
-用 `python tools/fetch.py --list-targets` 查看板型。省略料号时准备默认 H417 开发板，`--all` 准备所有板型的原厂包和 ThreadX。按需追加 `--filex`、`--netx` 或 `--usbx` 下载相应组件。导出时可加 `--target <料号>` 核对构建目录。
+用 `python tools/fetch.py --list-targets` 查看板型。省略料号时准备默认 H417 开发板，`--all` 准备所有板型的原厂包和 ThreadX。按需追加 `--filex`、`--levelx`、`--netx` 或 `--usbx` 下载相应组件。`--levelx` 已包含 `--filex`。导出时可加 `--target <料号>` 核对构建目录。
 
 `--netx` 从同一个官方发布包准备 NetX Duo、Addons、NetX Secure 和 NetX Crypto。以前只准备过核心协议栈的工作区需重新运行对应的 `fetch.py` 命令。通过 `WCH_NETX_ADDONS` 选用 `web`、`http`、`ftp`、`tftp` 或 `all` 时追加 `--filex`。仅使用相应的客户端时见[组件选择说明](../cmake/README.md#选择-netx-duo-addons)。
 
-准备 FileX 依赖、配置构建目录和导出 MRS3 工程时，工具会按 `.cache/filex.zip` 核对 `common/src` 下的 C 文件清单。缺文件时重新运行 `python tools/fetch.py --target ch32v317wcu6 --filex`。如果多了文件，先把本地源码移出原厂目录，工具会保留原件并列出文件名。
+准备 FileX 依赖、配置构建目录和导出 MRS3 工程时，工具会按 `.cache/filex.zip` 核对 `common/src` 下的 C 文件清单。选择 LevelX 时还会按 `.cache/levelx.zip` 核对 LevelX 的完整清单。NOR 驱动只编译 `lx_nor_flash_*.c`，排除模拟器 `lx_nor_flash_simulator.c`。缺文件时重新运行上表对应的依赖准备命令。如果多了文件，先把本地源码移出原厂目录，工具会保留原件并列出文件名。
 
 [target.py](target.py) 统一读取板型、SDK 和 ABI。[单核构建](single/README.md)由 CMake 调用 `single/prepare.py` 准备启动、链接和时基配置。[双核构建](../cmake/dual/README.md)自动合并 BIN。移植验收时，另用仓库外的测试工具复核 ELF、BIN 与编译配置。
 
@@ -67,6 +68,7 @@ python tools/mrs.py build/examples/dual-release
 
 导出其他示例时换用对应的构建目录，例如 `build/examples/dual-user` 或 `build/examples/dual-netx`。
 
+- CH32V307RCT6 的 FileX 和 LevelX 示例按介质分开导出。片内 Flash 用 `python tools/mrs.py build/examples/single-levelx-v307-internal`，外部 SPI NOR 用 `python tools/mrs.py build/examples/single-levelx-v307-spi`。导出器核对 `WCH_LEVELX_MEDIA`、镜像清单、编译宏和实际驱动，只保留选中介质的源文件。更改 `WCH_STORAGE_MHZ` 后要重新配置、构建并导出。切换介质时请打开对应构建目录下的 `mrs3/ThreadX_CH32V307RCT6/ThreadX_CH32V307RCT6.wvproj`。保留片内卷时，烧录前还需确认工具只擦除程序占用的页，避免整片擦除。
 - H417 USBFS 只导出 `V3Only`。CDC ACM 用 `python tools/mrs.py build/examples/dual-usbx-fs`，WinUSB 用 `python tools/mrs.py build/examples/dual-usbx-fs-winusb`。打开对应目录下的 `mrs3/V3Only/ThreadX_V3Only.wvsln`。导出器按 CMake 的实际配置选择快速中断入口。保留 `Board/usbfs.c` 和 `SoC/usbfs.c` 两个同名文件，分别负责 P1 接线和 TIM6 计时。用 CMake 产物烧录时选 `v3f.bin`。
 - H417 USBHS 使用 P2，导出 `V3Only` 和 `V5Only` 两种独立运行模式。CDC ACM 用 `python tools/mrs.py build/examples/dual-usbx-hs`，WinUSB 用 `python tools/mrs.py build/examples/dual-usbx-hs-winusb`。V5F 单核运行时打开 `mrs3/V5Only/ThreadX_V5Only.wvsln`，保留 V3F 引导工程和两核各自的 `Generated/layout.ld`。V5F 脚本把 `.usb_dma` 放在 USBHS 可访问的 SRAM 中，V3F 引导脚本检查堆栈与该区域是否重叠。使用 CMake 产物时，V3F 选 `v3f.bin`，V5F 选 `v5f_pair.bin`。
 - `single-netx-crypto-v317` 和 `dual-netx-crypto` 只引入独立 Crypto 库，无需以太网。双核预设保留三种模式，AMP 由 V5F 运行 Crypto 示例。

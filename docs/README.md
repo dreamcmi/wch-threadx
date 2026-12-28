@@ -10,7 +10,8 @@
 | --- | --- | --- |
 | ThreadX 内核 | [threadx.md](threadx.md) | 164 个料号清单、实板结果、手动移植步骤与排错 |
 | TraceX | [tracex.md](tracex.md) | 事件追踪原理、时间戳、移植配置和 `.trx` 导出 |
-| FileX | [filex.md](filex.md) | FAT12 RAM 盘、文件读写、卸载和重新挂载 |
+| FileX 文件系统 | [filex.md](filex.md) | FAT12 RAM 盘、文件定位和覆盖写、卸载后读回、TraceX 排错 |
+| LevelX 磨损均衡 | [levelx.md](levelx.md) | 片内 Flash 和 SPI NOR 的分区、块回收、读写速度和换板步骤 |
 | NetX Duo | [netxduo.md](netxduo.md) | V307 10M / V317 100M / H417 100M 驱动、实测速率、Addons、NetX Secure 和 NetX Crypto 移植方法 |
 | USBX | [usbx.md](usbx.md) | H417 P1 全速、P2 高速与 V317 高速、全速及双口设备栈（CDC ACM / WinUSB），延迟、速率和移植方法 |
 | M/U 用户态与 PMP | [user-mode.md](user-mode.md) | 可选特权级隔离、双栈与 ECALL 机制、核级支持表和故障排查 |

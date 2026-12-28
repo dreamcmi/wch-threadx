@@ -6,6 +6,7 @@
 
 每个示例可以独立构建和运行。通过 `-DWCH_EXAMPLE=<名称>` 切换示例，默认值为 `auto`。
 
+- V307RC 开发板上的 [LevelX 示例](single/README.md#levelx-启动计数)将启动次数保存在片内或外部 Flash 上。
 - [single/](single/README.md) 包括 `basic`（单线程休眠）、`timer`（定时器 + 信号量）、`queue`（双线程消息队列）、`user_mode`（M/U 混合态）、[`filex`（RAM 盘读写）](../docs/filex.md)、[`netx`（V307 和 V317 直连回显）](single/README.md#netx-duo-直连回显)和 [`usbx`（CH32V317WCU6 单口或双口 CDC ACM 与 WinUSB 回显）](single/README.md#usbx-高速虚拟串口)。
 - [dual/](dual/README.md)：双核示例，拆分为 `basic`（单线程）、`timer`（定时器 + 信号量）、`queue`（双线程消息队列）、`amp`（双核 AMP 握手）、`user_mode`（M/U 混合态）以及 [`netx`（CH32H417QEU6 直连回显）](dual/README.md#netx-duo-直连回显)。混合态的 AMP 镜像自动选用 `user_amp.c`。单双核的 NetX Duo 示例共用 [netx_echo.h](netx_echo.h)。
 - CH32H417QEU6 上的 [NetX Duo Addons（`netx_addons`）和 NetX Secure（`netx_secure`）](dual/README.md#netx-duo-应用服务) 分别使用 `dual-netx-addons` 和 `dual-netx-secure` 预设。要在同一镜像中通过 mDNS 发布 TLS 服务器地址，使用 `dual-netx-secure-mdns`。

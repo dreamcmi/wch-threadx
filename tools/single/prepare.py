@@ -12,10 +12,12 @@ import tempfile
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from fetch import filex_sources, verified_zip
+from fetch import filex_sources, levelx_sources, verified_zip
 from target import ROOT, abi, require, select
 
 DEVICES = json.loads((ROOT / "soc/single/devices.json").read_bytes())["devices"]
+# 只供 CH32V307RC 的存储示例选择。HSI 直连或经 PLL ×12，不依赖板载晶振。
+STORAGE_CLOCKS = {8: "SYSCLK_FREQ_HSI", 96: "SYSCLK_FREQ_96MHz_HSI"}
 # 青稞 RV32I 支持 U 态的内核；V2A/V2C（RV32E）与 V3A 仅支持 M 态；V4J（CH564）暂标记 TBD。
 V3_USER = {"V3B", "V3C", "V3F", "V3V"}
 V4_USER = {"V4A", "V4B", "V4C", "V4F"}
@@ -384,7 +386,7 @@ def timer_header(board, hw, number, *, caps=None):
 
 
 def generate(board, out, timer, integer, heap=0, *, user_mode=False, pmp=False,
-             code_size="auto", data_size="auto", netx=False, usbx=False):
+             code_size="auto", data_size="auto", netx=False, usbx=False, levelx=False, storage_mhz=None):
     """@brief 核对原厂输入，并为 CMake、MRS3 产出相同的汇编、链接脚本和配置头。"""
     require(board.series == "single", "此工具只准备单核镜像")
     regions = validate_user_options(board, user_mode, pmp, code_size, data_size)
@@ -394,15 +396,17 @@ def generate(board, out, timer, integer, heap=0, *, user_mode=False, pmp=False,
     lock = board.lock
     package = ROOT / ".cache" / (lock["WCH_LABEL"] + ".zip")
     with verified_zip(package, lock["WCH_SHA"]) as archive:
-        prepare_inputs(board, out, timer, integer, package, archive, heap, user_mode, pmp, regions, netx, usbx)
+        prepare_inputs(board, out, timer, integer, package, archive, heap, user_mode, pmp, regions,
+                       netx, usbx, levelx, storage_mhz)
 
 
 def prepare_inputs(board, out, timer, integer, package, archive, heap, user_mode, pmp, regions,
-                   netx=False, usbx=False):
+                   netx=False, usbx=False, levelx=False, storage_mhz=None):
     """@brief 使用已校验摘要的同一文件句柄核对启动、驱动和头文件，再登记增量构建依赖。"""
     caps, code_bytes, data_bytes = regions
     hw = DEVICES[board.sdk]
-    require(not (netx and usbx), "单核镜像只能选择一个示例")
+    require(sum((netx, usbx, levelx)) <= 1, "单核镜像只能选择一个示例")
+    require(levelx or storage_mhz is None, "--storage-mhz 只用于 LevelX")
     if netx:
         require(board.name in ("ch32v307vct6", "ch32v317wcu6") and not user_mode,
                 "NetX Duo 示例仅支持 CH32V307VCT6 和 CH32V317WCU6 纯 M 态")
@@ -412,6 +416,12 @@ def prepare_inputs(board, out, timer, integer, package, archive, heap, user_mode
         require(board.name == "ch32v317wcu6" and not user_mode, "USBX 示例仅支持 CH32V317WCU6 纯 M 态")
         # USBHS 使用独立 PHY PLL。系统时钟选原厂 8 MHz HSE 倍频至 144 MHz 的配置。
         hw = dict(hw, clock="SYSCLK_FREQ_144MHz_HSE", mhz=144)
+    elif levelx:
+        require(board.name == "ch32v307rct6" and not user_mode, "LevelX 示例仅支持 CH32V307RCT6 纯 M 态")
+        mhz = 96 if storage_mhz is None else storage_mhz
+        require(type(mhz) is int and mhz in STORAGE_CLOCKS, "存储示例仅支持 HSI 8 MHz 或 HSI 倍频至 96 MHz")
+        # 使用同一份局部配置生成 clock.c 和节拍头，保留 V307 系列的通用时钟。
+        hw = dict(hw, clock=STORAGE_CLOCKS[mhz], mhz=mhz)
     march, mabi = abi(board, integer)
     evt = board.evt
     src = evt if board.sdk in {"CH564", "CH581"} else evt / "SRC"
@@ -487,6 +497,9 @@ def prepare_inputs(board, out, timer, integer, package, archive, heap, user_mode
             drivers.extend(["rcc", "eth", "gpio" if board.soc == "ch32v317" else "dbgmcu"])
         elif usbx:
             drivers.append("rcc")
+        elif levelx:
+            # 内部 Flash 驱动由 CMake 按介质选择编译，这里只核对原厂输入。
+            checked(src / "Peripheral/src" / f"{hw['header']}_flash.c")
         for tag in dict.fromkeys(drivers):
             driver = src / "Peripheral/src" / f"{hw['header']}_{tag}.c"
             checked(driver)
@@ -525,14 +538,19 @@ if __name__ == "__main__":
     parser.add_argument("--user-mode", action="store_true")
     component = parser.add_mutually_exclusive_group()
     component.add_argument("--filex", action="store_true")
+    component.add_argument("--levelx", action="store_true")
     component.add_argument("--netx", action="store_true")
     component.add_argument("--usbx", action="store_true")
+    parser.add_argument("--storage-mhz", type=int, choices=tuple(STORAGE_CLOCKS))
     parser.add_argument("--pmp", action="store_true")
     parser.add_argument("--user-code-size", default="auto")
     parser.add_argument("--user-data-size", default="auto")
     args = parser.parse_args()
-    if args.filex:
+    if args.filex or args.levelx:
         filex_sources()
+    if args.levelx:
+        levelx_sources()
     generate(select(args.target), args.output.resolve(), args.timer, args.integer == "1", args.heap,
              user_mode=args.user_mode, pmp=args.pmp,
-             code_size=args.user_code_size, data_size=args.user_data_size, netx=args.netx, usbx=args.usbx)
+             code_size=args.user_code_size, data_size=args.user_data_size, netx=args.netx, usbx=args.usbx,
+             levelx=args.levelx, storage_mhz=args.storage_mhz)
