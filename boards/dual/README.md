@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0
      @file README.md
-     @brief CH32H417QEU6 官方板的启动顺序、串口归属、USBFS 接线和故障现场说明。 -->
+     @brief CH32H417QEU6 官方板的启动顺序、串口归属、USB 接线和故障现场说明。 -->
 
 # H4 双核板级启动（`boards/dual/`）
 
@@ -36,6 +36,14 @@ cmake --build build/examples/h416-release
 CH32H417QEU6-R0 的 V3F 单核 [USBX 示例](../../docs/usbx.md)使用 P1 的 PA11（DM）和 PA12（DP）。PB3、PB4 分别接 CC1、CC2，运行时须留给 P1。移到其他板型前先核对 Type-C 接线和已有的下拉电阻。
 
 [usbfs.c](usbfs.c) 的 `wch_usbfs_clock_init()` 在线程中启用两个 CC 引脚的受电端下拉（Rd），等待 240 ms 让主机识别连接。示例不协商 USB PD，也不控制 VBUS。USBFS 时钟取自 480 MHz USBHS PLL 十分频，USBHS 和 USBSS 控制器均不启动。[设备驱动](../../ports/usbx/usbfs/README.md)准备好 EP0 后才开放 USBFS 中断和 D+ 上拉。
+
+## P2 高速 USB 设备口
+
+CH32H417QEU6-R0 的 P2 使用 USBHS。**P2 的 D+（PB8）和 D−（PB9）与 P3 的 SWCLK 和 SWDIO 共用引脚。** 烧录前拔掉 P2。测试时断开 WCH-LinkE，再用支持 USB 2.0 高速数据的线把 P2 接到电脑。换板时先核对供电接线，避免并联两个电源。
+
+V3F 在 `boot.c` 的 `route_usbhs()` 中把 USBHS 和 TIM6 的中断一起分配给运行 USBX 的核，支持 V3F 单核和 V3F 引导的 V5F 单核。引导阶段保留调试口。示例启动后等待 5 秒，随后由应用核调用 [usbhs.c](usbhs.c) 的 `wch_usbhs_clock_init()`。板载 25 MHz HSE 为 USBHS PLL 提供参考时钟，PLL 锁定后才关闭双线调试并开启 UTMI 和 USBHS 时钟。P2 的超高速通道未启用。
+
+如需重新连接调试器，先断开 P2，接回 WCH-LinkE，复位后在示例的 5 秒等待窗口内连接并暂停。包间隔计时和向量绑定见[芯片层说明](../../soc/dual/README.md)。
 
 ## 故障现场（`wch_fault`）
 

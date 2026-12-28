@@ -4,7 +4,9 @@
 
 # USBX 设备回显
 
-先按 [H417 P1](../dual/README.md#usbx-全速设备)或 [V317 P4 / P6](../single/README.md#usbx-高速虚拟串口) 选择预设、接线并发送一段数据。主机应收到相同字节，调试器中的 `example_count` 按成功写回的字节数递增。
+按 [H417 P1](../dual/README.md#usbx-全速设备)、[H417 P2](../dual/README.md#usbx-高速设备)或 [V317 P4 / P6](../single/README.md#usbx-高速虚拟串口) 选择预设、接线并发送一段数据。主机应收到相同字节，`example_count` 按成功写回的字节数递增。H417 P2 复用调试引脚，运行时断开 LinkE，在主机端检查回显。
+
+H417 P2 启动时等待 5 秒，然后按 40 µs 的空闲间隔交付未收满的整包。若改为定长读取，见[高速端点传输约定](../../ports/usbx/usbhs/README.md#h417-p2-突发传输)。
 
 ## 从回显改成自己的业务
 

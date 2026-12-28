@@ -14,7 +14,12 @@ typedef struct
     ULONG session;
 } EchoBlock;
 
+#if defined(WCH_USBX_H417) && defined(WCH_USBX_HS)
+/* V5F 的 USBHS 缓冲在 NOLOAD 段中。每次接收前先初始化长度和连接代次。 */
+static EchoBlock blocks[BLOCKS] WCH_USBHS_DMA;
+#else
 static EchoBlock blocks[BLOCKS];
+#endif
 static TX_SEMAPHORE free_blocks, ready_blocks;
 static TX_THREAD receiver, sender;
 static _Alignas(16) UCHAR stack[RX_STACK], send_stack[TX_STACK];

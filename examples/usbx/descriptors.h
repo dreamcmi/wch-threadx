@@ -22,9 +22,13 @@
 #define QUALIFIER(cls, sub) 10, 6, LE16(0x0200), cls, sub, 0, 64, 1, 0
 
 #ifdef WCH_USBX_H417
-#define FS_MODEL "H417"
+#define USB_MODEL "H417"
+#define HS_BULK_DEVICE DEVICE(0, 0, 0x0201, 3)
+#define HS_CDC_DEVICE  DEVICE(2, 2, 0x0200, 3)
 #else
-#define FS_MODEL "V317"
+#define USB_MODEL "V317"
+#define HS_BULK_DEVICE DEVICE(0, 0, 0x0101, 3)
+#define HS_CDC_DEVICE  DEVICE(2, 2, 0x0100, 0)
 #endif
 
 static UCHAR languages[] = {0x09, 0x04};
@@ -39,16 +43,19 @@ static UCHAR languages[] = {0x09, 0x04};
 #ifdef WCH_USBX_FS
 static UCHAR full_speed[] = {DEVICE(0, 0, 0x0103, 3), BULK_CONFIG(64)};
 #else
-static UCHAR full_speed[] = {DEVICE(0, 0, 0x0101, 3), QUALIFIER(0, 0), BULK_CONFIG(64)};
-static UCHAR high_speed[] = {DEVICE(0, 0, 0x0101, 3), QUALIFIER(0, 0), BULK_CONFIG(512)};
+static UCHAR full_speed[] = {HS_BULK_DEVICE, QUALIFIER(0, 0), BULK_CONFIG(64)};
+static UCHAR high_speed[] = {HS_BULK_DEVICE, QUALIFIER(0, 0), BULK_CONFIG(512)};
 #endif
 
 /* 字符串格式为语言、索引、字节数、内容。0xEE 的最后一字节是微软请求码。 */
 static UCHAR strings[] =
     "\x09\x04\x01\x03" "WCH"
 #ifdef WCH_USBX_FS
-    "\x09\x04\x02\x11" FS_MODEL " USBX FS Bulk"
-    "\x09\x04\x03\x0a" FS_MODEL "FS0103"
+    "\x09\x04\x02\x11" USB_MODEL " USBX FS Bulk"
+    "\x09\x04\x03\x0a" USB_MODEL "FS0103"
+#elif defined(WCH_USBX_H417)
+    "\x09\x04\x02\x0e" "H417 USBX Bulk"
+    "\x09\x04\x03\x0a" "H417HS0201"
 #else
     "\x09\x04\x02\x0e" "V317 USBX Bulk"
     "\x09\x04\x03\x0a" "V317UX0101"
@@ -72,15 +79,18 @@ static UCHAR strings[] =
 #ifdef WCH_USBX_FS
 static UCHAR full_speed[] = {DEVICE(2, 2, 0x0102, 3), CDC_CONFIG(64, 16)};
 #else
-static UCHAR full_speed[] = {DEVICE(2, 2, 0x0100, 0), QUALIFIER(2, 2), CDC_CONFIG(64, 16)};
-static UCHAR high_speed[] = {DEVICE(2, 2, 0x0100, 0), QUALIFIER(2, 2), CDC_CONFIG(512, 8)};
+static UCHAR full_speed[] = {HS_CDC_DEVICE, QUALIFIER(2, 2), CDC_CONFIG(64, 16)};
+static UCHAR high_speed[] = {HS_CDC_DEVICE, QUALIFIER(2, 2), CDC_CONFIG(512, 8)};
 #endif
 
 static UCHAR strings[] =
     "\x09\x04\x01\x03" "WCH"
 #ifdef WCH_USBX_FS
-    "\x09\x04\x02\x10" FS_MODEL " USBX FS CDC"
-    "\x09\x04\x03\x0a" FS_MODEL "FS0102";
+    "\x09\x04\x02\x10" USB_MODEL " USBX FS CDC"
+    "\x09\x04\x03\x0a" USB_MODEL "FS0102";
+#elif defined(WCH_USBX_H417)
+    "\x09\x04\x02\x0e" "H417 USBX Echo"
+    "\x09\x04\x03\x0a" "H417HS0200";
 #else
     "\x09\x04\x02\x0e" "V317 USBX Echo";
 #endif

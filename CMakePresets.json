@@ -138,6 +138,16 @@
       "inherits": "dual-usbx-fs",
       "cacheVariables": { "WCH_USBX_WINUSB": "ON" }
     },
+    {
+      "name": "dual-usbx-hs",
+      "inherits": "dual-release",
+      "cacheVariables": { "WCH_EXAMPLE": "usbx", "WCH_USBX_PORT": "HS", "WCH_USBX_WINUSB": "OFF" }
+    },
+    {
+      "name": "dual-usbx-hs-winusb",
+      "inherits": "dual-usbx-hs",
+      "cacheVariables": { "WCH_USBX_WINUSB": "ON" }
+    },
     { "name": "h417-debug", "inherits": "dual-debug", "displayName": "兼容旧命令 h417-debug" },
     { "name": "h417-release", "inherits": "dual-release", "displayName": "兼容旧命令 h417-release" },
     { "name": "h417-user", "inherits": "dual-user", "displayName": "兼容旧命令 h417-user" }
@@ -167,6 +177,8 @@
     { "name": "dual-netx-secure-mdns", "configurePreset": "dual-netx-secure-mdns" },
     { "name": "dual-usbx-fs", "configurePreset": "dual-usbx-fs" },
     { "name": "dual-usbx-fs-winusb", "configurePreset": "dual-usbx-fs-winusb" },
+    { "name": "dual-usbx-hs", "configurePreset": "dual-usbx-hs" },
+    { "name": "dual-usbx-hs-winusb", "configurePreset": "dual-usbx-hs-winusb" },
     {
       "name": "h417-debug",
       "configurePreset": "h417-debug"

@@ -1,7 +1,7 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
  * @file ux_user.h
- * @brief CH32H417 的 USBX 全速设备配置，批量端点使用应用缓冲区。
+ * @brief CH32H417 的 USBX 全速或高速设备配置，批量端点使用应用缓冲区。
  */
 #ifndef WCH_H417_UX_USER_H
 #define WCH_H417_UX_USER_H
@@ -13,6 +13,14 @@
 #define UX_MAX_DEVICE_ENDPOINTS 3
 #define UX_SLAVE_REQUEST_CONTROL_MAX_LENGTH 256
 #define UX_DEVICE_ENDPOINT_BUFFER_OWNER 1
+
+/* V5F 运行时只把 DMA 数据放到与 USBHS 共享的 SRAM，使用前由应用或控制器写入。 */
+#if defined(WCH_USBX_HS) && defined(Core_V5F)
+#define WCH_USBHS_DMA __attribute__((section(".usb_dma"), aligned(32)))
+#else
+#define WCH_USBHS_DMA
+#endif
+
 #ifdef WCH_USBX_WINUSB
 #define WCH_USBX_BULK
 #else

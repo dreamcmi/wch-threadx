@@ -8,14 +8,15 @@
 
 当前适配 Eclipse ThreadX USBX `v6.5.2.202603_rel` 设备栈，复用官方 `ports/generic/inc` 通用端口，底层临界区和同步对象走 ThreadX。两种板型共用[回显示例](../examples/usbx/README.md)。[echo.c](../examples/usbx/echo.c) 负责缓冲块交接和回显，构建时为每个端口选用 [CDC ACM](../examples/usbx/cdc_acm.c) 或 [WinUSB](../examples/usbx/winusb.c)。
 
-| 实板 | 已验证的接口 | 构建、接线和主机端检查 |
+| 实板 | 设备口与运行核 | 构建、接线和主机端检查 |
 | --- | --- | --- |
 | CH32H417QEU6-R0-1V1 | P1 USBFS，V3F 单核纯 M 态 | [H417 全速设备](../examples/dual/README.md#usbx-全速设备) |
+| CH32H417QEU6-R0-1V1 | P2 USBHS，V3F 或 V5F 单核纯 M 态 | [H417 高速设备](../examples/dual/README.md#usbx-高速设备) |
 | CH32V317WCU6 | P4 USBHS、P6 USBFS 或双口并发，纯 M 态 | [V317 单口与双口设备](../examples/single/README.md#usbx-高速虚拟串口) |
 
 ## H417 P1 全速设备
 
-`dual-usbx-fs` 和 `dual-usbx-fs-winusb` 分别构建 CDC ACM 和 WinUSB。P1 以 USB 全速 12 Mbps 工作，批量端点最大包长 64 B。板端从 25 MHz 参考时钟经 USBHS PLL 取 480 MHz，再十分频给 USBFS。此处只使用 USBFS 控制器，未接入 H417 的 USBHS、USBSS 或 Host 模式。
+`dual-usbx-fs` 和 `dual-usbx-fs-winusb` 分别构建 CDC ACM 和 WinUSB。P1 以 USB 全速 12 Mbps 工作，批量端点最大包长 64 B。板端从 25 MHz 参考时钟经 USBHS PLL 取 480 MHz，再十分频给 USBFS。P1 预设只启动 USBFS 设备控制器。
 
 ### 接入与收发
 
@@ -58,6 +59,36 @@
 | --- | ---: | ---: |
 | CDC ACM | 0.87273 MB/s | 0.85686 MB/s |
 | WinUSB | 0.87884 MB/s | 0.88341 MB/s |
+
+## H417 P2 高速设备
+
+[P2 构建与接线](../examples/dual/README.md#usbx-高速设备)列出了 CDC ACM 和 WinUSB 预设、镜像选择与主机检查方法。两种预设均为 USB 2.0 设备模式。选 V3F 时由它直接运行应用，选 V5F 时 V3F 只负责引导。P1、USBSS 和 Host 不参与 P2 回显。
+
+主工程的[回显示例](../examples/usbx/echo.c)交替使用两块 8192 B 缓冲。高速协商成功后，批量 OUT 和 IN 最大包长均为 512 B。OUT 等待首包时不轮询，收到短包就交付。若首包是整包且仍有空间，驱动继续用突发 DMA 接收。收满、收到短包或检测到空闲时，线程按实际长度回送。
+
+[H417 构建配置](../cmake/dual/usbx.cmake)选择 `WCH_USBX_PORT=HS`。移植时为 USBHS 保留 TIM6，ThreadX 节拍可用 V3F 的 SysTick0 或 V5F 的 SysTick1。[示例初始化](../examples/usbx/device.c)用 `wch_usbhs_set_rx_gap(40)` 设置收包间隔。首个整包到达且缓冲区仍有空间时，[驱动](../ports/usbx/usbhs/ux_dcd_wch_h417.c)启动 TIM6 单次计时。40 µs 后若接收长度有增长就重新计时。这个间隔只用于交付未满的缓冲区，应用协议需要自行约定消息长度或分隔符。
+
+### P2 排错
+
+| 现象 | 建议先检查 |
+| --- | --- |
+| 上电后没有设备，或 Windows 报端口重置失败 | 等待约 5 秒的调试窗口结束。确认板端 LinkE 线已全部拔下，仅接 P2，再用配套数据线直连电脑重新枚举 |
+| 只能看到全速设备 | 核对序列号是否为 `H417HS0200` 或 `H417HS0201`，检查主机报告的协商速度。高速批量端点的最大包长为 512 B，全速为 64 B |
+| WinUSB 写入整包后读取一直等待 | 按已知回显长度提交读取，特别是 512 B 的整数倍。WinUSB 回显不会为每次整包写入额外补发零长度包 |
+| 切换到 V5F 后没有启动 | 确认从偏移 `0` 烧录了带 V3F 引导的 `v5f_pair.bin`。单独的 `v5f.bin` 缺少引导 |
+
+### P2 WinUSB 单向实测
+
+下表和[两核测速图（PNG）](images/ch32h417-usbhs.png)记录 WinUSB 专项固件的单向吞吐。主工程预设运行回显，收发共用总线，回显速率需另测。
+
+2026-12-28 在 CH32H417QEU6-R0-1V1 上用 Windows WinUSB 直连 P2。两核分别运行，先测电脑写入，再测电脑读取。每个核的每个方向各测 32 轮，每轮 16 MiB，合计 512 MiB。每轮均校验数据，无短读或数据错误。
+
+| 运行核 | 电脑写入板端 OUT 中位数（范围），Mbps | 电脑读取板端 IN 中位数（范围），Mbps |
+| --- | ---: | ---: |
+| V3F 100 MHz | **375.24**（371.15～376.03） | **383.48**（381.66～383.89） |
+| V5F 400 MHz | **377.41**（375.92～378.63） | **387.47**（386.28～387.66） |
+
+单向固件把一个 USBX 请求分成多段 60 KiB DMA，在完成中断里接续。V3F 的 OUT 用两段、IN 用三段，V5F 两个方向均用三段。主机普通写请求为 4 MiB，`RAW_IO` 读请求为 1 MiB，最多同时排队 8 个请求。OUT 计时包含板端校验和完成应答，IN 收齐有效数据即停表，随后由电脑校验。两组均未达到 420 Mbps，未测同时双向满载。CDC ACM 也支持回显，表中数据仅适用于 WinUSB。
 
 ## V317 高速、全速与双口
 

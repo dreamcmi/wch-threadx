@@ -4,18 +4,38 @@
 
 # USBHS 设备控制器
 
-[ux_dcd_wch.h](ux_dcd_wch.h) 声明控制器入口、板级时钟回调和中断回调。[ux_dcd_wch.c](ux_dcd_wch.c) 实现 USBX 设备控制器驱动（DCD）。初始化顺序和 DMA 选择参考 [CH32V307EVT-3.22](https://www.wch.cn/downloads/CH32V307EVT_ZIP.html) 的 `USB/USBHS/DEVICE/SimulateCDC`、`CH372Device_Double_Buffering` 以及《CH32FV2x_V3x 参考手册》第 22 章。
+[ux_dcd_wch.h](ux_dcd_wch.h) 声明控制器入口、板级时钟回调和中断回调。[ux_dcd_wch_common.h](ux_dcd_wch_common.h) 供两个设备控制器驱动（DCD）共用，处理 USBX 同步请求、标准请求、取消和控制线程。每个高速设备实例只编译对应芯片的实现。
+
+| 设备口 | 寄存器和数据传输 | 板级时钟 | 中断向量 |
+| --- | --- | --- | --- |
+| CH32H417 P2 | [端点 DONE 与突发 DMA](ux_dcd_wch_h417.c) | [PB8、PB9 与 USBHS PLL](../../../boards/dual/usbhs.c) | [USBHS、TIM6](../../../soc/dual/usbhs_irq.S) |
+| CH32V317 P4 | [双缓冲 DMA](ux_dcd_wch.c) | [PHY](../../../boards/single/ch32v317/usbhs.c) | [USBHS](../../../soc/single/vectors.S) |
 
 ## 启动和枚举
 
 1. 在线程中依次调用 `ux_system_initialize`、`ux_device_stack_initialize`，注册一个设备类，再调用一次 `wch_usbhs_start()`。设备栈、描述符、参数和 DMA 缓冲在运行期间必须保持有效。
-2. [板级回调](../../../boards/single/ch32v317/usbhs.c) 接通 PHY 时钟。控制器复位后先准备 EP0，再使能中断和上拉。复位等待使用 ThreadX 睡眠，系统节拍使用 SysTick 时禁止调用原厂 SysTick 延时函数。
-3. [中断入口](../../../soc/single/vectors.S) 经 `WCH_THREADX_IRQ` 调用 `wch_usbhs_isr()` 处理控制事务和传输完成。EP0 的 SETUP 和控制写数据先保存在独立缓冲中，优先级 3 的控制线程按实际协商速度选择框架并分派给 USBX。控制读可分多个 64 B 包，SET_ADDRESS 在状态阶段成功后才生效。
-4. 总线复位先停数据端点，再由控制线程调用 `ux_device_stack_disconnect()`，撤销类实例和在途传输。新 SETUP 和复位会使旧响应失效。挂起不等于拔线。若应用要主动断开再连接，需按 EVT 重新复位 SIE、恢复 PHY 和 EP0，再打开上拉。高速连接下只切换 `USBHS_UC_DEV_PU_EN` 可能无法重新枚举。
+2. 板级回调接通 PHY 时钟。控制器复位后先准备 EP0，再使能中断和上拉。复位等待使用 ThreadX 睡眠，系统节拍使用 SysTick 时禁止调用原厂 SysTick 延时函数。
+3. 各芯片的中断入口调用 `wch_usbhs_isr()` 处理控制事务和传输完成。EP0 的 SETUP 和控制写数据先保存在独立缓冲中，优先级 3 的控制线程按实际协商速度选择框架并分派给 USBX。控制读可分多个 64 B 包，SET_ADDRESS 在状态阶段成功后才生效。
+4. 总线复位先停数据端点，再由控制线程调用 `ux_device_stack_disconnect()`，撤销类实例和在途传输。新 SETUP 和复位会使旧响应失效。挂起不等于拔线。若应用要主动断开再连接，需按 EVT 重新复位 SIE、恢复 PHY 和 EP0，再打开上拉。V317 高速连接下只切换 `USBHS_UC_DEV_PU_EN` 可能无法重新枚举。
 
 控制线程补齐 USBX v6.5.2 的几项标准请求处理。重复选择当前配置会重建所有接口，重复选择当前备用设置只重置该接口的端点。受影响的在途请求会被取消，HALT 清除，数据切换位回到 DATA0。查询已配置接口的状态返回两个零字节，查询端点状态时校验完整地址和方向。类型 7 的描述符始终描述另一种速度。全速连接时，由控制线程在同步分派期间选用高速描述符，返回前恢复原框架。
 
-## 整包续传
+## H417 P2 突发传输
+
+参考 CH32H417EVT-1.81 的 `USBHS/DEVICE/SimulateCDC` 和 `UHSIF/UHSIF_SLAVE`。端点号 1～7 各限一个方向。当前仅 EP1 可作数据 OUT，EP2 用于批量 IN，CDC 的 EP3 为通知 IN。高速批量端点的最大包长为 512 B。中断使用 ThreadX 统一入口。
+
+- **定长接收**默认按 USBX 请求等到收满、收到短包、被取消或超时。高速 EP1 OUT 和 EP2 IN 每段最多 60 KiB，长度寄存器为 16 位。大请求在完成中断内接续 DMA，保留硬件翻转的 DATA 位。收到短包后不再排下一段。IN 末尾仅按 USBX 请求补零长度包。
+- **变长接收**由接收线程在下一次读之前调用 `wch_usbhs_set_rx_gap(40)`，单位为微秒。[TIM6](../../../soc/dual/usbhs.c) 只在收到整包且请求尚未收满时启动。长度仍在增长则重新计时，空闲时先暂停 DMA，再交付已确认的字节。调用 `wch_usbhs_set_rx_gap(0)` 可恢复定长行为，设置不影响在途请求。
+- **缓冲区**按 4 字节对齐，OUT 容量是最大包长的正整数倍。一次只向同一端点提交一个请求，返回前不得复用缓冲。V5F 运行时，用 [`WCH_USBHS_DMA`](../../../configs/dual/ux_user.h) 标注静态数据缓冲。该区域位于 V3F 引导核空闲的 SRAM，使用前须由应用或 DMA 写入。
+- **停止和恢复**时先禁止新事务，结算已确认的 OUT 长度。若暂停中的 IN 突发无法取得准确进度，则中止该笔传输以免重发。协议引擎持续忙时关闭 DMA 并复位，控制线程重新连接。无法确认 DMA 已停时，驱动以 `WCH_FAULT_USBHS_DMA` 停机。
+
+接线、调试恢复和镜像选择见 [P2 示例](../../../examples/dual/README.md#usbx-高速设备)，单向传输数据见 [WinUSB 实测](../../../docs/usbx.md#p2-winusb-单向实测)。
+
+## V317 P4 双缓冲传输
+
+以下各节仅适用于 V317。初始化顺序和 DMA 选择参考 [CH32V307EVT-3.22](https://www.wch.cn/downloads/CH32V307EVT_ZIP.html) 的 `USB/USBHS/DEVICE/SimulateCDC`、`CH372Device_Double_Buffering` 以及《CH32FV2x_V3x 参考手册》第 22 章。
+
+### 整包续传
 
 默认纯整数 M 态下，中断入口先保存调用者寄存器，在关中断状态下调用 `wch_usbhs_try_advance()`。只有非零端点的成功整包、下一整包已预装且未检测到总线复位时，才直接应答、更新空闲 DMA 地址并返回。快速入口禁止调用内核服务、阻塞、开中断或切换线程。
 
@@ -23,7 +43,7 @@
 
 配置时传入 `-DWCH_USBHS_FAST_IRQ=OFF` 可单独关闭此优化。关闭 `WCH_FAST_SWITCH`、启用浮点 ABI 或 TraceX 时也走完整路径。将驱动移到其他同 IP 的板型时，可先只绑定 `wch_usbhs_isr()`。复用快速入口前须核对处理器、ABI、非嵌套中断约定以及线程栈余量。
 
-## 端点和缓冲区
+### 端点和缓冲区
 
 | 地址 | 用途 | 高速 / 全速最大包长 |
 | --- | --- | --- |
@@ -44,7 +64,7 @@
 
 未实现等时传输、远程唤醒、同号双向数据端点或 USB Host。若更换设备类，请先核对描述符、[USBX 对象上限](../../../configs/single/ux_user.h)、内存池和端点编号。
 
-## 并行读取
+### 并行读取
 
 多路独立上行数据可以分别使用批量 IN 端点。主机在每条管道上预先排队读取，一路等待下一次请求时，其他路可以继续发送。各管道只保证自身的传输次序。拆分同一个字节流时，需要由应用标记顺序并在主机重组。
 

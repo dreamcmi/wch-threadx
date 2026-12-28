@@ -43,6 +43,11 @@ void usb_echo_start(void)
 #ifdef WCH_USBX_FS
     example_check(wch_usbfs_start());
 #else
+#ifdef WCH_USBX_H417
+    /* P2 与调试口共用 PB8/PB9，切换前保留 5 秒调试接入窗口。 */
+    example_check(tx_thread_sleep(5u * TX_TIMER_TICKS_PER_SECOND));
+    example_check(wch_usbhs_set_rx_gap(40));
+#endif
     example_check(wch_usbhs_start());
 #endif
 }

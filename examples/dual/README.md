@@ -18,7 +18,7 @@
 | `netx_crypto` | [netx_crypto.c](../netx_crypto.c)，AMP 的 V3F 运行 [amp.c](amp.c) | [独立运行 NetX Crypto](../README.md#独立运行-netx-crypto)，无需网线 |
 | `netx_addons` | [netx_addons.c](netx_addons.c) 和 [netx_service.c](netx_service.c) | H417 V5F 提供 HTTP 状态页，运行 DNS、SNTP、MQTT 客户端 |
 | `netx_secure` | [netx_secure.c](netx_secure.c) 和 [netx_service.c](netx_service.c) | H417 V5F 提供带服务器证书的 TLS 1.2 回显 |
-| `usbx` | [usbx/echo.c](../usbx/echo.c) | H417 P1 全速 CDC ACM 或 WinUSB 回显，仅 V3F 单核纯 M 态 |
+| `usbx` | [usbx/echo.c](../usbx/echo.c) | H417 纯 M 态 CDC ACM 或 WinUSB 回显。[P1 全速](#usbx-全速设备)用 V3F，[P2 高速](#usbx-高速设备)可选 V3F 或 V5F |
 
 ## 构建与串口输出
 
@@ -85,6 +85,35 @@ cmake --build --preset $preset
 WinUSB 接口 GUID 为 `{F7ADB823-FFAC-4625-A5EA-28D0368F363A}`。两种模式都使用演示 VID/PID `1A86:FE0C`，产品须换用授权标识。调试器中 `example_count` 累计成功回显的字节数。
 
 [回显示例](../usbx/README.md)的批量端点最大包长 64 B，[config.h](../usbx/config.h) 分配四块 1 KiB 缓冲区和 8 KiB USBX 内存池。TIM6 专用于 155 µs 包间空闲检测，系统节拍默认使用 SysTick0。需要用常规中断入口对照时，配置时加 `-DWCH_USBFS_FAST_IRQ=OFF`。实现和实测见 [USBX 移植说明](../../docs/usbx.md)。
+
+## USBX 高速设备
+
+CH32H417QEU6-R0-1V1 的 **P2 与 P3 调试口共用 PB8、PB9**。烧录和运行时要分开接线。两个预设都选择 `WCH_USBX_PORT=HS`，一次只在一个核运行 USBX 回显。
+
+```powershell
+python tools/fetch.py --target ch32h417qeu6 --usbx
+$preset = 'dual-usbx-hs'    # WinUSB 改为 'dual-usbx-hs-winusb'
+cmake --preset $preset
+cmake --build --preset $preset
+```
+
+在 `build/examples/$preset/` 里按运行核选择一份镜像。两个预设都不生成 AMP 镜像。
+
+| 运行 USBX 的核 | 从程序区偏移 `0` 写入 | 启动方式 |
+| --- | --- | --- |
+| V3F | `v3f.bin` | V3F 直接运行 ThreadX 和 USBX |
+| V5F | `v5f_pair.bin` | 组合镜像包含 `v5f_boot` 和 `v5f`，V3F 完成引导后由 V5F 运行应用 |
+
+1. **烧录**时断开 P1、P2，只接 WCH-LinkE。用[原厂工具](../../tools/README.md#用原厂工具烧录)写入所选镜像并回读校验。
+2. **运行**时从板端拔掉 LinkE 的整组调试线和供电线，保持 P1 断开。用这款开发板配套的 USB-A 转 USB-A 数据线将 P2 直接接到电脑。上电后先等约 5 秒，固件预留这段时间给调试器，随后切换引脚并启动 USBHS。
+3. **重新烧录**时先拔 P2，再只接 LinkE。若调试器无法连接，按板上复位键，在启动后的 5 秒窗口内连接。
+
+| 预设 | Windows 设备与序列号 | 回显检查 |
+| --- | --- | --- |
+| `dual-usbx-hs` | `H417 USBX Echo`，`H417HS0200` | 打开 CDC ACM 虚拟串口，关闭本地回显，发送 `H417` 后应收到相同内容 |
+| `dual-usbx-hs-winusb` | `H417 USBX Bulk`，`H417HS0201` | 在 WinUSB 接口 0 向 `0x01` 写入，从 `0x82` 按已知长度读回并逐字节比对 |
+
+两种模式使用演示 VID/PID `1A86:FE0C`。WinUSB 接口 GUID 为 `{F7ADB823-FFAC-4625-A5EA-28D0368F363A}`，不会出现 COM 口。高速连接时可依次收发 511、512、513 B，分别检查短包、整包和跨包回显。详见 [P2 排错与专项实测](../../docs/usbx.md#h417-p2-高速设备)。
 
 ## NetX Duo 直连回显
 

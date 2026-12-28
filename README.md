@@ -19,7 +19,7 @@
 | FileX | [docs/filex.md](docs/filex.md) | V317 的 8 KiB FAT12 RAM 盘已上板验证读写和重挂载，V203 的 4 KiB 盘已通过离线仿真 |
 | NetX Duo | [docs/netxduo.md](docs/netxduo.md) | CH32V307（10M）、CH32V317（100M）与双核 CH32H417（100M，V3F/V5F/AMP）共用驱动，V317 实测 TCP 92.9 Mbps / UDP 94.8 Mbps，H417 双核 AMP 长流回显实测 TCP 93.9 Mbps / UDP 94.8 Mbps |
 | NetX Duo Addons、NetX Secure、NetX Crypto | [H417 应用服务](examples/dual/README.md#netx-duo-应用服务)、[独立 Crypto](examples/README.md#独立运行-netx-crypto) | HTTP 状态页、DNS、SNTP、MQTT、可选 mDNS、TLS 1.2 服务器，独立 SHA-256、HMAC 和 AES-GCM 示例无需网口 |
-| USBX | [docs/usbx.md](docs/usbx.md) | CH32H417 P1 全速设备（V3F，CDC ACM / WinUSB），CH32V317 P4 高速口和 P6 全速口（支持双口并发），P4 写 39.1 MB/s、三管读 325.7 Mbps |
+| USBX | [docs/usbx.md](docs/usbx.md) | CH32H417 P1 全速（V3F）、[P2 高速](docs/usbx.md#p2-winusb-单向实测)（V3F 或 V5F），均支持 CDC ACM / WinUSB。CH32V317 P4 高速口和 P6 全速口支持双口并发，P4 写 39.1 MB/s、三管读 325.7 Mbps |
 
 ## 内核支持进度
 
@@ -88,7 +88,7 @@ NetX Duo 以太网先运行 `python tools/fetch.py --target <料号> --netx`，�
 
 [USBX 设备栈](docs/usbx.md)提供 CDC ACM 和 WinUSB 回显。
 
-- [CH32H417 P1 全速口](examples/dual/README.md#usbx-全速设备)先运行 `python tools/fetch.py --target ch32h417qeu6 --usbx`，选择 `dual-usbx-fs` 或 `dual-usbx-fs-winusb`。两个预设都只生成 V3F 单核镜像，独占 TIM6。
+- CH32H417 先运行 `python tools/fetch.py --target ch32h417qeu6 --usbx`。[P1 全速口](examples/dual/README.md#usbx-全速设备)选 `dual-usbx-fs` 或 `dual-usbx-fs-winusb`，仅运行在 V3F。[P2 高速口](examples/dual/README.md#usbx-高速设备)选 `dual-usbx-hs` 或 `dual-usbx-hs-winusb`，可运行在 V3F 或 V5F。P2 与调试口共用引脚，请按示例分开接线。两种控制器均独占 TIM6。
 - [CH32V317](examples/single/README.md#usbx-高速虚拟串口)先运行 `python tools/fetch.py --target ch32v317wcu6 --usbx`，可选 `single-usbx-v317`（P4 CDC）、`single-usbx-v317-winusb`、`single-usbx-v317-fs`（P6 CDC）、`single-usbx-v317-fs-winusb` 和 `single-usbx-v317-dual`（双口并发，插两根线前先确认 VBUS 隔离）。
 
 TraceX 事件追踪直接编 `single-trace`（V307）或 `dual-trace`（H417），或在已有配置加 `-DWCH_TRACE=ON`，导出 `.trx` 方法见 [docs/tracex.md](docs/tracex.md)。

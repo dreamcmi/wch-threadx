@@ -10,7 +10,7 @@
 - [dual/](dual/README.md)：双核示例，拆分为 `basic`（单线程）、`timer`（定时器 + 信号量）、`queue`（双线程消息队列）、`amp`（双核 AMP 握手）、`user_mode`（M/U 混合态）以及 [`netx`（CH32H417QEU6 直连回显）](dual/README.md#netx-duo-直连回显)。混合态的 AMP 镜像自动选用 `user_amp.c`。单双核的 NetX Duo 示例共用 [netx_echo.h](netx_echo.h)。
 - CH32H417QEU6 上的 [NetX Duo Addons（`netx_addons`）和 NetX Secure（`netx_secure`）](dual/README.md#netx-duo-应用服务) 分别使用 `dual-netx-addons` 和 `dual-netx-secure` 预设。要在同一镜像中通过 mDNS 发布 TLS 服务器地址，使用 `dual-netx-secure-mdns`。
 - [NetX Crypto（`netx_crypto`）](#独立运行-netx-crypto) 由单核和双核共用，无需网卡。
-- [USBX 回显示例](usbx/README.md)由 [H417 P1](dual/README.md#usbx-全速设备)与 [V317 P4/P6](single/README.md#usbx-高速虚拟串口) 共用。收发线程在 [echo.c](usbx/echo.c)，CDC ACM 和 WinUSB 各自实现设备类。
+- [USBX 回显示例](usbx/README.md)由 H417 的 [P1](dual/README.md#usbx-全速设备)、[P2](dual/README.md#usbx-高速设备)与 [V317 P4/P6](single/README.md#usbx-高速虚拟串口) 共用。收发线程在 [echo.c](usbx/echo.c)，CDC ACM 和 WinUSB 各自实现设备类。
 
 ## 独立运行 NetX Crypto
 

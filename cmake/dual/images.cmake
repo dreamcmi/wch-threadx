@@ -10,7 +10,8 @@ if(NOT WCH_TARGET STREQUAL "ch32h417qeu6")
     # 这四个封装共用双核启动和时钟。缺少具体板型接线，禁止默认配置 QEU6 的串口。
     target_compile_definitions(abi INTERFACE WCH_H4_NO_UART)
 endif()
-if(WCH_INLINE_IRQ AND WCH_V5F_SINGLE_CSR_RESTORE AND NOT WCH_EXAMPLE STREQUAL "usbx")
+if(WCH_INLINE_IRQ AND WCH_V5F_SINGLE_CSR_RESTORE AND
+   NOT (WCH_EXAMPLE STREQUAL "usbx" AND WCH_USBX_PORT STREQUAL "FS"))
     # 保持同一份上游代码及归档顺序，仅 V5F 的库使用一次 CSR 恢复。
     get_target_property(v5_sources threadx SOURCES)
     add_library(threadx_v5f STATIC ${v5_sources})
@@ -81,6 +82,9 @@ ASSERT(__tx_free_memory_start < __tx_free_memory_end, \"No ThreadX application R
 ")
     if(WCH_USER_MODE AND NOT name STREQUAL "v5f_boot")
         dual_user_sections(script ${core})
+    endif()
+    if(WCH_EXAMPLE STREQUAL "usbx" AND WCH_USBX_PORT STREQUAL "HS")
+        dual_usbhs_sections(script ${name})
     endif()
     set(linker "${CMAKE_CURRENT_BINARY_DIR}/${name}.ld")
     file(CONFIGURE OUTPUT "${linker}" CONTENT "${script}" @ONLY)
@@ -166,14 +170,12 @@ endfunction()
 if(NOT dual_netx_service)
     dual_image(v3f V3F 0)
 endif()
-if(WCH_EXAMPLE STREQUAL "usbx")
-    # USBFS 只接入 V3F 单核，不登记 V5F、AMP 或组合镜像。
+if(WCH_EXAMPLE STREQUAL "usbx" AND WCH_USBX_PORT STREQUAL "FS")
+    # P1 只接入 V3F 单核。
     return()
 endif()
 dual_image(v5f_boot V3F 1)
 dual_image(v5f V5F 1)
-dual_image(amp_v3f V3F 2)
-dual_image(amp_v5f V5F 2)
 
 # @brief 按模式配对。依赖实际 BIN，清理或更新任一输入后，Ninja 都能重新生成对应整包。
 function(dual_pair target output v3 v5 mode role3 role5)
@@ -187,4 +189,10 @@ function(dual_pair target output v3 v5 mode role3 role5)
     add_custom_target(${target} ALL DEPENDS "${output}")
 endfunction()
 dual_pair(single_v5f v5f_pair.bin v5f_boot v5f 1 boot ${standalone_example})
+if(WCH_EXAMPLE STREQUAL "usbx")
+    # P2 单独运行在任一核上，不能由两个核同时控制。
+    return()
+endif()
+dual_image(amp_v3f V3F 2)
+dual_image(amp_v5f V5F 2)
 dual_pair(amp amp_pair.bin amp_v3f amp_v5f 2 ${amp_v3f_example} ${amp_v5f_example})

@@ -18,9 +18,9 @@ V3F 和 V5F 两个调度器共用这两个头文件，但编出来的镜像各�
 
 ## H417 USBX 设备
 
-[ux_user.h](ux_user.h) 由 `UX_INCLUDE_USER_DEFINE_FILE` 引入。设备栈只注册一个类，允许两个接口、三个非控制端点和 256 B 的控制请求。CDC ACM 使用同步零拷贝读写，开启写入自动补零长度包。`WCH_USBX_WINUSB` 改用示例的自定义批量类。两个预设的端点数据都由应用提供缓冲区。
+[ux_user.h](ux_user.h) 由 `UX_INCLUDE_USER_DEFINE_FILE` 引入。设备栈只注册一个类，允许两个接口、三个非控制端点和 256 B 的控制请求。CDC ACM 使用同步零拷贝读写，开启写入自动补零长度包。`WCH_USBX_WINUSB` 改用示例的自定义批量类。两种设备类都由应用提供数据缓冲区。
 
-[P1 全速示例](../../examples/dual/README.md#usbx-全速设备)独占 TIM6 检测包间空闲。保持默认 SysTick0 即可，改用外设节拍时须避开 TIM6。
+[P1 全速](../../examples/dual/README.md#usbx-全速设备)和 [P2 高速](../../examples/dual/README.md#usbx-高速设备)示例都独占 TIM6 检测包间空闲。保持各核默认 SysTick 即可。P2 在 V5F 运行时，给静态 DMA 缓冲标注 `WCH_USBHS_DMA`，使其进入[链接脚本](../../cmake/dual/usbx.cmake)指定的共享 SRAM。该段不由启动代码清零。
 
 ## 怎么临时换节拍定时器
 

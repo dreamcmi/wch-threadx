@@ -12,7 +12,9 @@
 /* clang-format off */
 enum
 {
-#if defined(WCH_USBX_H417)
+#if defined(WCH_USBX_H417) && defined(WCH_USBX_HS)
+    BLOCKS = 2, BLOCK_SIZE = 8192,  POOL_SIZE = 16384, RX_STACK = 4096, TX_STACK = 4096,
+#elif defined(WCH_USBX_H417)
     BLOCKS = 4, BLOCK_SIZE = 1024,  POOL_SIZE = 8192, RX_STACK = 4096, TX_STACK = 4096,
 #elif defined(WCH_USBX_DUAL) && defined(WCH_USBX_FS) && defined(__OPTIMIZE__)
     BLOCKS = 2, BLOCK_SIZE = 768,   POOL_SIZE = 2304, RX_STACK = 1024, TX_STACK = 1024,

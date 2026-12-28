@@ -162,7 +162,7 @@ void wch_log(const char *event, uint32_t value)
 #endif
 #endif
 
-/** @brief 在 V3F 一次性分配所有启用的硬件定时器，避免双核同时读改写 HB1 时钟。 */
+/** @brief 在 V3F 一次性分配两核的节拍定时器，避免双核同时读改写 HB1 时钟。 */
 #ifdef Core_V3F
 static void route_timers(void)
 {
@@ -175,6 +175,22 @@ static void route_timers(void)
     NVIC_SetAllocateIRQ(WCH_TIM_IRQ(WCH_V5F_TIM), Core_ID_V5F);
 #endif
 }
+
+#if defined(WCH_USBX_H417) && defined(WCH_USBX_HS)
+/** @brief 在启动应用核前统一分配 P2 和包间隔定时器的中断，不改变调试引脚。 */
+static void route_usbhs(void)
+{
+#if Run_Core == Run_Core_V3F
+    const uint8_t owner = Core_ID_V3F;
+#elif Run_Core == Run_Core_V5F
+    const uint8_t owner = Core_ID_V5F;
+#else
+#error "H417 USBHS requires a standalone application core"
+#endif
+    NVIC_SetAllocateIRQ(USBHS_IRQn, owner);
+    NVIC_SetAllocateIRQ(TIM6_IRQn, owner);
+}
+#endif
 
 #ifdef WCH_H4_ETH
 /** @brief 在唤醒 V5F 前一次性启动 ETH PLL、时钟与 PF0/PF2 端口时钟，并固定 ETH 中断归属核。 */
@@ -208,6 +224,9 @@ int main(void)
 #ifdef Core_V3F
     SystemInit();
     route_timers();
+#if defined(WCH_USBX_H417) && defined(WCH_USBX_HS)
+    route_usbhs();
+#endif
 #ifdef WCH_H4_ETH
     route_eth();
 #endif
