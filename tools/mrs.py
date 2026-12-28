@@ -30,6 +30,7 @@ ONE_WIRE = {"V003", "V006", "CH641", "M030", "V205", "V407", "X315",
 H4 = {"V3Only": ("v3f",), "V5Only": ("v5f_boot", "v5f"), "AMP": ("amp_v3f", "amp_v5f")}
 NETX_SERVICES = ("netx_addons", "netx_secure")
 NETX_NETWORK = ("netx", *NETX_SERVICES)
+USBX_EXAMPLE = ROOT / "examples/usbx"
 NX = ROOT / "third_party" / ("netxduo-" + VERSIONS["NX_TAG"].removeprefix("v"))
 FX = ROOT / "third_party" / ("filex-" + VERSIONS["FX_TAG"].removeprefix("v"))
 # 仅对应示例替换指定源码。普通 NetX 和 TLS 示例选用 Web 时仍编译上游 HTTP 服务端。
@@ -73,8 +74,13 @@ class Build:
         self.network = self.example in NETX_NETWORK
         self.service = self.example in NETX_SERVICES
         require(not self.service or board.series == "dual", "NetX 服务示例需要 H417 V5F")
-        images = ["single"] if board.series == "single" else [
-            n for group in H4.values() for n in group if not (self.service and n == "v3f")]
+        if board.series == "single":
+            images = ["single"]
+        elif self.example == "usbx":
+            images = list(H4["V3Only"])
+        else:
+            images = [n for group in H4.values() for n in group if not (self.service and n == "v3f")]
+        self.images = images
         fields = dict(series=board.series, soc=board.soc, port=board.port, evt=board.lock["WCH_LABEL"],
                       threadx=board.lock["TX_TAG"], commit=board.lock["TX_REV"], images=images,
                       kernels=[n for n in images if n != "v5f_boot"])
@@ -159,7 +165,7 @@ class Build:
 
         units = {self.board.port, "threadx", *images, *self.libraries}
         units.update(name + "_evt" for name in images)
-        if self.board.series == "dual":
+        if "v5f" in images:
             units.add(self.v5_kernel)
         require(units <= self.units.keys(), f"缺少编译目标 {units - self.units.keys()}，请重新配置")
         pattern = re.compile(r"(?:^|\s)-D((?:TX_ENABLE_EVENT_TRACE|WCH_TRACE_(?:BYTES|OBJECTS|TIMER))"
@@ -206,7 +212,9 @@ class Build:
                         "NetX Duo 示例仅支持 CH32V307VCT6 和 CH32V317WCU6")
                 role = choice
         elif choice == "usbx":
-            require(self.board.name == "ch32v317wcu6", "USBX 示例仅支持 CH32V317WCU6")
+            require(self.board.name == "ch32v317wcu6" or
+                    (self.board.name == "ch32h417qeu6" and name == "v3f" and self.usbx_port == "FS"),
+                    "USBX 示例仅支持 CH32V317WCU6 或 CH32H417QEU6 的 V3F USBFS")
             role = choice
         elif choice == "filex":
             require(self.board.series == "single", "FileX RAM 盘示例仅支持单核")
@@ -220,6 +228,9 @@ class Build:
         expected = [] if role == "boot" else [folder / (role + ".c")]
         if role == "netx_crypto":
             expected = [ROOT / "examples/netx_crypto.c"]
+        elif role == "usbx":
+            device_class = "winusb.c" if self.winusb else "cdc_acm.c"
+            expected = [USBX_EXAMPLE / unit for unit in ("echo.c", "device.c", device_class)]
         elif role in NETX_SERVICES:
             expected.append(folder / "netx_service.c")
         require(sorted(examples) == sorted(expected), f"{name}: 示例源码与配置不符")
@@ -488,23 +499,87 @@ def compile_options(commands, board):
     return list(symbols), includes
 
 
+def check_usbx(build, sources, symbols, paths):
+    """@brief 核对 USBX 设备类、控制器和中断入口，返回工程要链接的 USBX 源目录和头文件目录。"""
+    board = build.board
+    expected_usb = {"WCH_USBX_WINUSB"} if build.winusb else set()
+    if build.component == "usbx":
+        expected_usb.update(("WCH_USBX", "UX_INCLUDE_USER_DEFINE_FILE"))
+    if build.usbx_port == "FS":
+        expected_usb.add("WCH_USBX_FS")
+        if board.series == "dual":
+            expected_usb.add("WCH_USBX_H417")
+            fast = build.options.get("WCH_USBFS_FAST_IRQ_ACTIVE")
+            require(fast in ("ON", "OFF"), "缺少 H417 USBFS 中断配置，请重新配置")
+            if fast == "ON":
+                require(cmake_enabled(build.options.get("WCH_USBFS_FAST_IRQ", "OFF")) and
+                        not cmake_enabled(build.options.get("WCH_TRACE", "OFF")),
+                        "H417 USBFS 快速中断与缓存不符，请重新配置")
+                expected_usb.add("WCH_USBFS_FAST_IRQ")
+    elif (build.component == "usbx" and build.integer and
+          cmake_enabled(build.options.get("WCH_USBHS_FAST_IRQ", "OFF")) and
+          cmake_enabled(build.options["WCH_FAST_SWITCH"]) and
+          not cmake_enabled(build.options.get("WCH_TRACE", "OFF"))):
+        expected_usb.add("WCH_USBHS_FAST_IRQ")
+    selectors = {"WCH_USBX", "UX_INCLUDE_USER_DEFINE_FILE", "WCH_USBX_WINUSB", "WCH_USBX_FS",
+                 "WCH_USBX_DUAL", "WCH_USBX_H417", "WCH_USBHS_FAST_IRQ", "WCH_USBFS_FAST_IRQ"}
+    require(sorted(s for s in symbols if s.partition("=")[0] in selectors) == sorted(expected_usb),
+            "USBX 控制器、设备类或中断入口与构建配置不符")
+    if build.component != "usbx":
+        return
+    if board.series == "dual":
+        # 双核系列按目标合并宏。导出前逐个检查 USBX 宏，避免合并时掩盖汇编和 C 的差异。
+        pattern = re.compile(r"(?:^|\s)-D((?:" + "|".join(selectors) + r")(?:=\S*)?)(?=\s|$)")
+        for rows in build.units.values():
+            for row in rows:
+                require(sorted(pattern.findall(row["command"])) == sorted(expected_usb),
+                        f"{row['file']}: USBX 宏与构建配置不符，请重新配置")
+    ux = ROOT / "third_party" / ("usbx-" + VERSIONS["UX_TAG"].removeprefix("v"))
+    core, classes = ux / "common/core", ux / "common/usbx_device_classes"
+    controller = "usb" + build.usbx_port.lower()
+    dcd = ROOT / "ports/usbx" / controller
+    driver = "ux_dcd_wch_usbfs" if build.usbx_port == "FS" else "ux_dcd_wch"
+    board_dir = ROOT / "boards" / board.series
+    if board.series == "single":
+        board_dir /= board.soc
+        require((board_dir / "usb_phy.h").is_file(), "缺少 V317 USB PHY 配置，请重新配置")
+    headers = (core / "inc/ux_api.h", classes / "inc/ux_device_class_cdc_acm.h",
+               ux / "ports/generic/inc/ux_port.h", ROOT / "configs" / board.series / "ux_user.h",
+               dcd / (driver + ".h"))
+    require(all(p.parent in paths and p.is_file() for p in headers), "USBX 配置不完整，请重新配置")
+    drivers = {board_dir / (controller + ".c"), dcd / (driver + ".c")}
+    peripheral = board.evt / "SRC/Peripheral/src"
+    if board.series == "dual":
+        drivers.update((ROOT / "soc/dual/usbfs.c", ROOT / "soc/dual/usbfs_irq.S"))
+        require("WCH_V3F_TIM=6" not in symbols and peripheral / "ch32h417_gpio.c" in sources,
+                "H417 USBFS 需要独占 TIM6 和原厂 GPIO 驱动，请重新配置")
+        rcc = peripheral / "ch32h417_rcc.c"
+    else:
+        rcc = peripheral / "ch32v30x_rcc.c"
+    actual = {p for p in sources if p.name in {"usbfs.c", "usbhs.c", "usbfs_irq.S"}
+              or p.is_relative_to(dcd.parent)}
+    required = {core / "src/ux_system_initialize.c", core / "src/ux_device_stack_initialize.c",
+                core / "src/ux_device_stack_transfer_request.c"}
+    if build.winusb:
+        required.add(core / "src/ux_device_stack_microsoft_extension_register.c")
+    else:
+        required.update((classes / "src").glob("ux_device_class_cdc_acm_*.c"))
+        required.add(classes / "src/ux_device_class_cdc_acm_entry.c")
+    units = {Path(r["file"]) for r in build.units["usbx"]}
+    require(actual == drivers and rcc in sources and required <= units and
+            {p for p in sources if p.is_relative_to(classes)} == {p for p in required if p.is_relative_to(classes)},
+            "USBX 设备栈、设备类或控制器驱动与配置不符，请重新配置")
+    groups = {"USBX": core / "src", "USBXClasses": classes / "src", "USBXPort": dcd}
+    return groups, [p for p in paths if p.is_relative_to(ux) or p == dcd]
+
+
 def export_single(build):
     """@brief 每个构建目录只生成一个单核项目。导出后只用 MRS 打开 .wvproj 即可。"""
     directory, board = build.directory, build.board
     sources, commands = project_sources(build, "single")
     require(len(commands) == sum(map(len, build.units.values())), "单核工程包含未识别的编译目标")
     symbols, paths = compile_options(commands, board)
-    expected_usb = {"WCH_USBX_WINUSB"} if build.winusb else set()
-    if build.usbx_port == "FS":
-        expected_usb.add("WCH_USBX_FS")
-    elif (build.component == "usbx" and build.integer and
-          cmake_enabled(build.options.get("WCH_USBHS_FAST_IRQ", "OFF")) and
-          cmake_enabled(build.options["WCH_FAST_SWITCH"]) and
-          not cmake_enabled(build.options.get("WCH_TRACE", "OFF"))):
-        expected_usb.add("WCH_USBHS_FAST_IRQ")
-    selectors = {"WCH_USBX_WINUSB", "WCH_USBX_FS", "WCH_USBX_DUAL", "WCH_USBHS_FAST_IRQ"}
-    require(sorted(s for s in symbols if s.partition("=")[0] in selectors) == sorted(expected_usb),
-            "USBX 控制器、设备类或中断入口与构建配置不符")
+    check_usbx(build, sources, symbols, paths)
     series, part, flash, svd = chip(board)
     name = "ThreadX_" + board.name.upper()
     output = directory / "mrs3" / name
@@ -541,33 +616,6 @@ def export_single(build):
                 {p for p in sources if p.name in driver_names} == drivers,
                 "NetX Duo 的 ETH 端口、芯片配置或 PHY 与板型不符，请重新配置")
         generated[device / "nx_port.h"] = "nx_port.h"
-    elif build.component == "usbx":
-        ux = ROOT / "third_party" / ("usbx-" + VERSIONS["UX_TAG"].removeprefix("v"))
-        core, classes = ux / "common/core", ux / "common/usbx_device_classes"
-        controller = "usb" + build.usbx_port.lower()
-        dcd = ROOT / "ports/usbx" / controller
-        driver = "ux_dcd_wch_usbfs" if build.usbx_port == "FS" else "ux_dcd_wch"
-        board_dir = ROOT / "boards/single" / board.soc
-        headers = (core / "inc/ux_api.h", classes / "inc/ux_device_class_cdc_acm.h",
-                   ux / "ports/generic/inc/ux_port.h", ROOT / "configs/single/ux_user.h",
-                   dcd / (driver + ".h"))
-        require({"WCH_USBX", "UX_INCLUDE_USER_DEFINE_FILE"} <= set(symbols) and
-                (board_dir / "usb_phy.h").is_file() and
-                all(p.parent in paths and p.is_file() for p in headers), "USBX 配置不完整，请重新配置")
-        drivers = {board_dir / (controller + ".c"), dcd / (driver + ".c")}
-        actual = {p for p in sources if p.name in {"usbfs.c", "usbhs.c"} or p.is_relative_to(dcd.parent)}
-        required = {core / "src/ux_system_initialize.c", core / "src/ux_device_stack_initialize.c",
-                    core / "src/ux_device_stack_transfer_request.c"}
-        if build.winusb:
-            required.add(core / "src/ux_device_stack_microsoft_extension_register.c")
-        else:
-            required.update((classes / "src").glob("ux_device_class_cdc_acm_*.c"))
-            required.add(classes / "src/ux_device_class_cdc_acm_entry.c")
-        units = {Path(r["file"]) for r in build.units["usbx"]}
-        require(actual == drivers and board.evt / "SRC/Peripheral/src/ch32v30x_rcc.c" in sources and
-                required <= units and
-                {p for p in sources if p.is_relative_to(classes)} == {p for p in required if p.is_relative_to(classes)},
-                "USBX 设备栈、设备类或控制器驱动与配置不符，请重新配置")
     elif build.component == "filex":
         headers = (FX / "common/inc/fx_api.h", FX / "ports/generic/inc/fx_port.h",
                    ROOT / "configs/single/fx_user.h")
@@ -629,9 +677,10 @@ def export_core(build, folder, target, core, mode):
         kernel = build.v5_kernel if core == "V5F" else "threadx"
     uses_library = build.component == "netxduo" and target not in ("v5f_boot", "amp_v3f")
     uses_network = uses_library and build.network
+    uses_usbx = build.component == "usbx"
     hardware_rng = build.example == "netx_secure" or (
         build.example == "netx_crypto" and board.name == "ch32h417qeu6")
-    sources, entries = project_sources(build, target, kernel=kernel, component=uses_library)
+    sources, entries = project_sources(build, target, kernel=kernel, component=uses_library or uses_usbx)
     defines = sorted({d for c in entries for d in re.findall(r" -D([\w=]+)", c["command"])})
     keys = {d.split("=")[0] for d in defines}
     required = {"TX_INCLUDE_USER_DEFINE_FILE", "WCH_V3F_TIM", "WCH_V5F_TIM", f"Core_{core}"}
@@ -664,6 +713,14 @@ def export_core(build, folder, target, core, mode):
         includes.extend(build.netx_includes)
         if hardware_rng and not uses_network:
             generated[directory / "crypto/nx_crypto_port.h"] = "nx_crypto_port.h"
+    if uses_usbx:
+        require(len(entries) == sum(map(len, build.units.values())), "H417 USBFS 工程应仅包含 V3F 独立镜像")
+        _, paths = compile_options(build.units["usbx"], board)
+        usb_groups, usb_includes = check_usbx(build, sources, defines, paths)
+        # 只链接应用子目录，避免 MRS3 从 examples/ 重复扫描或编译未选中的设备类。
+        groups["SharedExample"] = USBX_EXAMPLE
+        groups.update(usb_groups)
+        includes.extend(usb_includes)
     if uses_network:
         mac = ROOT / "ports/netxduo/eth"
         nx_required = {"WCH_NETX", "WCH_NETX_PAYLOAD=1568u", "NX_DISABLE_IPV6",
@@ -680,6 +737,7 @@ def export_core(build, folder, target, core, mode):
         # 将构建副本列为生成文件，write_project 会据源码清单排除同名原版。
         generated.update(build.netx_generated)
         includes.append(mac)
+    if uses_network or uses_usbx:
         config, = proj["buildConfig"]["configurations"]
         for kind in ("clinker", "cpplinker"):
             misc = config[kind]["miscellaneous"]
@@ -696,7 +754,7 @@ def export_dual(build):
     if build.example == "netx_secure":
         print("注意：V5F 工程的 Generated/netx_credentials.h 和固件含测试私钥，请勿提交或分发。")
     for mode, (name, targets) in enumerate(H4.items()):
-        if build.service and mode == 0:
+        if targets[0] not in build.images:
             continue
         folder = build.directory / "mrs3" / name
         for target, core in zip(targets, ("V3F", "V5F")):

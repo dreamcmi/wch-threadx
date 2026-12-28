@@ -16,6 +16,12 @@ V3F 和 V5F 两个调度器共用这两个头文件，但编出来的镜像各�
   - 默认使用各核自带的 SysTick，释放全部硬件 TIM 给应用外设。
   - **注意**：使用 SysTick 作为 RTOS 时基时，内核启动后严禁调用原厂 SDK 的 `Delay_Init` / `Delay_Us` / `Delay_Ms`（会改写 SysTick 寄存器导致 RTOS 节拍停振或异常），任务内延时请使用 `tx_thread_sleep()`。
 
+## H417 USBX 设备
+
+[ux_user.h](ux_user.h) 由 `UX_INCLUDE_USER_DEFINE_FILE` 引入。设备栈只注册一个类，允许两个接口、三个非控制端点和 256 B 的控制请求。CDC ACM 使用同步零拷贝读写，开启写入自动补零长度包。`WCH_USBX_WINUSB` 改用示例的自定义批量类。两个预设的端点数据都由应用提供缓冲区。
+
+[P1 全速示例](../../examples/dual/README.md#usbx-全速设备)独占 TIM6 检测包间空闲。保持默认 SysTick0 即可，改用外设节拍时须避开 TIM6。
+
 ## 怎么临时换节拍定时器
 
 除了直接改 `wch_timers.h`，也可以在 CMake 配置时用命令行参数覆盖（命令行显式参数优先级高于头文件）：

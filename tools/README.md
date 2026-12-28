@@ -17,6 +17,7 @@
 | [`python tools/fetch.py --target ch32h417qeu6 --netx`](fetch.py) | 准备 H417 的 `dual-netx`、`dual-netx-crypto`、`dual-netx-secure` 和 `dual-netx-secure-mdns` 预设依赖 |
 | [`python tools/fetch.py --target ch32h417qeu6 --netx --filex`](fetch.py) | 准备 `dual-netx-addons` 所需的 NetX Duo 和 FileX，默认 Web 服务端也需要 FileX |
 | [`python tools/fetch.py --target ch32v317wcu6 --usbx`](fetch.py) | 准备 [USBX 单口和双口预设](../cmake/single/README.md#usbx-设备)使用的设备栈、设备类和 Generic 端口 |
+| [`python tools/fetch.py --target ch32h417qeu6 --usbx`](fetch.py) | 准备 H417 的 `dual-usbx-fs` 和 `dual-usbx-fs-winusb` 预设依赖 |
 | [`python tools/mrs.py <构建目录>`](mrs.py) | 读取 CMake 配置和编译清单，核对目标、源码和 ABI，导出单核或双核 MRS3 工程 |
 
 用 `python tools/fetch.py --list-targets` 查看板型。省略料号时准备默认 H417 开发板，`--all` 准备所有板型的原厂包和 ThreadX。按需追加 `--filex`、`--netx` 或 `--usbx` 下载相应组件。导出时可加 `--target <料号>` 核对构建目录。
@@ -64,8 +65,9 @@ python tools/mrs.py build/examples/dual-release
 
 执行完会在 `build/examples/dual-release/mrs3/` 下生成 `V3Only`、`V5Only`、`AMP` 三个独立目录，用 MRS3 打开对应目录里的 `.wvsln` 即可（`V5Only` 里也会同时带上 V3F 的引导工程 `v5f_boot`）。导出时所有路径都写成相对路径，不会把你本机绝对路径写死进去。
 
-导出混合态或 NetX Duo 示例时，把构建目录换成 `build/examples/dual-user` 或 `build/examples/dual-netx`。
+导出其他示例时换用对应的构建目录，例如 `build/examples/dual-user` 或 `build/examples/dual-netx`。
 
+- H417 USBFS 只导出 `V3Only`。CDC ACM 用 `python tools/mrs.py build/examples/dual-usbx-fs`，WinUSB 用 `python tools/mrs.py build/examples/dual-usbx-fs-winusb`。打开对应目录下的 `mrs3/V3Only/ThreadX_V3Only.wvsln`。导出器按 CMake 的实际配置选择快速中断入口。保留 `Board/usbfs.c` 和 `SoC/usbfs.c` 两个同名文件，分别负责 P1 接线和 TIM6 计时。用 CMake 产物烧录时选 `v3f.bin`。
 - `single-netx-crypto-v317` 和 `dual-netx-crypto` 只引入独立 Crypto 库，无需以太网。双核预设保留三种模式，AMP 由 V5F 运行 Crypto 示例。
 - `dual-netx-addons`、`dual-netx-secure` 和 `dual-netx-secure-mdns` 仅导出 `V5Only`、`AMP`。网络服务在 V5F 上运行。导出器按 CMake 选择的组件加入源码和 FileX 依赖。状态页使用[只读 HTTP 回调副本](../docs/netxduo.md#只读-http-回调)，TLS 工程使用[接收副本](../docs/netxduo.md#tls-连接关闭)，上游同名文件不重复编译。保留工程的 `-Os` 优化设置，控制 V5F 代码体积。
 
@@ -82,5 +84,6 @@ python tools/mrs.py build/examples/dual-netx-secure
 使用已导出的工程时，请注意以下事项。
 
 - 新增示例源文件、修改 Addons 列表、整数模式、定时器编号、[TraceX 追踪选项](../docs/tracex.md)或切换 Debug / Release 预设后，先确认 CMake 配置成功，再运行 `mrs.py` 重新导出，避免旧工程自动编译无关文件。
-- 旧工程可能自动扫描到新增的 USBX 示例和 V317 板级源文件。未定义 `WCH_USBX` 时，这些文件不引入 USBX 头文件，也不产生代码。使用 USBX 时，从对应的[单口预设](../cmake/single/README.md#usbx-设备)重新导出。双口预设需要两套不同的编译宏和静态库符号重命名，`mrs.py` 会拒绝导出，请直接使用 CMake 构建。
+- H417 USBFS 和 [V317 单口预设](../cmake/single/README.md#usbx-设备)使用同一套 [USBX 示例](../examples/usbx/README.md)。导出时保留 `echo.c`、`device.c`，再按预设选用 `cdc_acm.c` 或 `winusb.c`。切换设备类后请重新配置并导出，避免旧工程选错源文件。
+- V317 双口预设需要两套不同的编译宏和静态库符号重命名，`mrs.py` 会拒绝导出，请直接使用 CMake 构建。
 - 仓库的自动化验证针对 CMake 产物。`mrs.py` 已验证工程导出，MRS3 图形界面里的编译、烧录和单步调试列在[适配计划](../ROADMAP.md)中。

@@ -128,6 +128,16 @@
       "inherits": "dual-netx-secure",
       "cacheVariables": { "WCH_NETX_TLS_MDNS": "ON" }
     },
+    {
+      "name": "dual-usbx-fs",
+      "inherits": "dual-release",
+      "cacheVariables": { "WCH_EXAMPLE": "usbx", "WCH_USBX_PORT": "FS", "WCH_USBX_WINUSB": "OFF" }
+    },
+    {
+      "name": "dual-usbx-fs-winusb",
+      "inherits": "dual-usbx-fs",
+      "cacheVariables": { "WCH_USBX_WINUSB": "ON" }
+    },
     { "name": "h417-debug", "inherits": "dual-debug", "displayName": "兼容旧命令 h417-debug" },
     { "name": "h417-release", "inherits": "dual-release", "displayName": "兼容旧命令 h417-release" },
     { "name": "h417-user", "inherits": "dual-user", "displayName": "兼容旧命令 h417-user" }
@@ -155,6 +165,8 @@
     { "name": "dual-netx-addons", "configurePreset": "dual-netx-addons" },
     { "name": "dual-netx-secure", "configurePreset": "dual-netx-secure" },
     { "name": "dual-netx-secure-mdns", "configurePreset": "dual-netx-secure-mdns" },
+    { "name": "dual-usbx-fs", "configurePreset": "dual-usbx-fs" },
+    { "name": "dual-usbx-fs-winusb", "configurePreset": "dual-usbx-fs-winusb" },
     {
       "name": "h417-debug",
       "configurePreset": "h417-debug"

@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0
      @file README.md
-     @brief CH32H417 芯片级驱动：节拍、中断向量与双核 AMP 通信。 -->
+     @brief CH32H417 的节拍、中断向量、以太网、USBFS 和双核 AMP 通信。 -->
 
 # H4 双核芯片支持（`soc/dual/`）
 
@@ -13,6 +13,8 @@
 | [timer_select.h](timer_select.h) | 读取 [wch_timers.h](../../configs/dual/wch_timers.h) 或 CMake 传入的时基配置（默认 `WCH_TIM_SYSTICK=255`，可选 `2`～`7`），拼出 SysTick0/SysTick1 或 `TIMx` 宏、IRQ 号和向量名，编译期拦截非法配置和两核 TIM 冲突 |
 | [tick.c](tick.c) | 节拍驱动。默认配置 `SysTick0`（V3F）/`SysTick1`（V5F）按 `HCLKClock` 产生 1 kHz 节拍，并对共享 `SysTick0->ISR`（RW0）执行单次原子写清标志；切到硬件 TIM 时分频为 1 MHz 基准。`wch_tick_isr()` 递增 `wch_ticks` 后调用 `_tx_timer_interrupt()`（开 `WCH_COMPACT_TICK` 时走 `advance_tick()`） |
 | [vectors.S](vectors.S) | 用 `WCH_THREADX_IRQ` 把选中的节拍向量绑定到 `wch_tick_isr`；开启 `WCH_NETX` 时同时将 `ETH_IRQHandler` 绑定到 `wch_eth_isr` |
+| [usbfs.c](usbfs.c) | CH32H417QEU6 的 V3F 单核 USBX 示例独占 TIM6。`wch_usbfs_gap_init()` 配置 1 MHz 单次计时，EP1 OUT 收到满包且还能继续接收时重新计时 155 µs，停表或续收时清除旧的到期标志 |
+| [usbfs_irq.S](usbfs_irq.S) | 将 USBFS（IRQ 67）与 TIM6（IRQ 100）接入 [USBFS 设备驱动](../../ports/usbx/usbfs/README.md)。启用 `WCH_USBFS_FAST_IRQ` 时，可直接续传的整包走快速入口，其余事务和 TIM6 到期处理走 ThreadX 统一入口 |
 | [ethernet.h](ethernet.h)、[ethernet.c](ethernet.c) | 为共用 [ETH MAC 端口](../../ports/netxduo/eth/README.md) 配置收发槽（回显 16 / 64，服务 8 / 16）、32 字节接收尾余量、IPv4 直递与硬件接收校验和，实现出厂 MAC 读取、MDIO 读和 100 MHz HCLK 下的 MAC 初始化 |
 | [netx_random.h](netx_random.h)、[netx_random.c](netx_random.c) | CH32H417QEU6 的 NetX Secure 和独立 NetX Crypto 硬件随机数源。V3F 使能 RNG 并等待就绪，运行应用的核取数。超时或时钟、种子异常时以 `0x14` 停机，检查 `wch_fault_detail` 的 RNG 状态 |
 | [fault.S](fault.S) | 纯 M 态和 V3F 引导镜像的 HardFault、NMI 入口。保存异常 CSR，重建 `gp` 和本核启动栈，再进入[板级停机处理](../../boards/dual/README.md#故障现场wch_fault) |
@@ -21,5 +23,6 @@
 ## 常用改动提示
 
 - 换节拍源直接改 [configs/dual/wch_timers.h](../../configs/dual/wch_timers.h) 或在 CMake 传 `-DWCH_V3F_TIM=.. -DWCH_V5F_TIM=..`（`systick` 或 `2`～`7`），不要手改 `vectors.S` 里的向量名。使用 SysTick 时禁止在内核启动后调用原厂 SDK 的 `Delay_Init` / `Delay_Us` / `Delay_Ms`。
-- `tick.c` 里不操作 `RCC`。所有定时器的时钟使能和 `NVIC_SetAllocateIRQ` 都在 V3F 唤醒 V5F 前由 `boot.c` 的 `route_timers()` 一次性完成，避免两核并发读改写 RCC。
+- `tick.c` 里不操作 `RCC`。两核的节拍定时器由 `boot.c` 的 `route_timers()` 在 V3F 唤醒 V5F 前统一开启时钟并分配中断，避免两核并发读改写 RCC。
+- [H417 USBFS](../../boards/dual/README.md#p1-全速-usb-设备口) 在应用线程中单独开启 TIM6 时钟并分配中断。`WCH_V3F_TIM` 不能选 `6`，建议保留默认的 SysTick0。USBFS 中断优先级为 `0x90`，先于 TIM6 的 `0xA0` 处理已完成的包。
 - 接入自己的外设中断时，不要往 `vectors.S` 里塞业务代码，在应用目录另建 `.S` 文件用 `WCH_THREADX_IRQ` 绑定即可，写法见 [ThreadX 外设中断接入](../../docs/threadx.md#5-接节拍和自己的外设中断)。

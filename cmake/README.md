@@ -15,7 +15,8 @@
 | [threadx.cmake](threadx.cmake) | 构建公共 ThreadX 库，配置可选的 [TraceX 追踪](../docs/tracex.md)，登记镜像与内核库，按引导程序或具体示例设置 `WCH_IMAGE_ROLE`，供[板级入口](../boards/image_id.h)标记固件用途 |
 | [netx.cmake](netx.cmake) | NetX Duo、独立及集成模式 Crypto、NetX Secure 的静态库和端口头校验，生成青稞 `nx_port.h` 和 [TLS 接收副本](../docs/netxduo.md#tls-连接关闭) |
 | [netx-addons.cmake](netx-addons.cmake) | 选择 IPv4 Addons 源文件和头路径，按需链接 FileX，为状态页生成[只读 HTTP 回调](../docs/netxduo.md#只读-http-回调)所需的服务端副本 |
-| [dual/](dual/README.md) | 处理双核 H4 的时基、启动、链接脚本、引导、AMP 与 NetX Duo 装配 |
+| [usbx.cmake](usbx.cmake) | 为 V317 和 H417 共用的[回显示例](../examples/usbx/echo.c)装配 USBX 设备栈、Generic 端口与可选的 CDC ACM 类 |
+| [dual/](dual/README.md) | 处理双核 H4 的时基、启动、链接脚本、引导、AMP、NetX Duo 与 USBFS 装配 |
 | [single/](single/README.md) | 从单核清单取料号参数，检查选项，准备原厂文件副本并构建单一镜像 |
 
 默认查找 MounRiver Studio 3 自带的工具链。H417 使用 GCC 12，其他安装位置可设置 `WCH_GCC_BIN`，指向包含 `riscv-wch-elf-gcc.exe` 的目录。

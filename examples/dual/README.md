@@ -18,6 +18,7 @@
 | `netx_crypto` | [netx_crypto.c](../netx_crypto.c)，AMP 的 V3F 运行 [amp.c](amp.c) | [独立运行 NetX Crypto](../README.md#独立运行-netx-crypto)，无需网线 |
 | `netx_addons` | [netx_addons.c](netx_addons.c) 和 [netx_service.c](netx_service.c) | H417 V5F 提供 HTTP 状态页，运行 DNS、SNTP、MQTT 客户端 |
 | `netx_secure` | [netx_secure.c](netx_secure.c) 和 [netx_service.c](netx_service.c) | H417 V5F 提供带服务器证书的 TLS 1.2 回显 |
+| `usbx` | [usbx/echo.c](../usbx/echo.c) | H417 P1 全速 CDC ACM 或 WinUSB 回显，仅 V3F 单核纯 M 态 |
 
 ## 构建与串口输出
 
@@ -28,7 +29,7 @@ cmake --preset dual-release -B build/examples/dual-queue -DWCH_EXAMPLE=queue
 cmake --build build/examples/dual-queue
 ```
 
-构建时会自动生成[组合镜像](../../docs/threadx.md#6-双核-h417-和排错速查)。V3F 单核用 `v3f.bin`，V5F 单核用 `v5f_pair.bin`，双核 AMP 用 `amp_pair.bin`。三种镜像都从程序区偏移 `0` 写入，写完回读比对，详见[原厂工具烧录](../../tools/README.md#用原厂工具烧录)。
+默认构建会自动生成[组合镜像](../../docs/threadx.md#6-双核-h417-和排错速查)。V3F 单核用 `v3f.bin`，V5F 单核用 `v5f_pair.bin`，双核 AMP 用 `amp_pair.bin`。三种镜像都从程序区偏移 `0` 写入，写完回读比对，详见[原厂工具烧录](../../tools/README.md#用原厂工具烧录)。
 
 烧录后接好 USART2（PA2 接串口模块 RX，115200 8N1）。输出第一列为核编号（`3` 为 V3F，`5` 为 V5F），中间为事件名，末尾为 8 位十六进制数：
 
@@ -62,6 +63,28 @@ cmake --build --preset dual-user
 `user_amp.c` 的 M 线程每次最多等队列 1 秒。若返回 `TX_QUEUE_EMPTY`，它仍调用 `amp_poll()`，再记录 `counter stopped` 和本核最近的 `wch_user_fault.cause`。因此单侧 U 线程退出或异常终止后，M 线程仍可回应对核。若对核确实停止应答，超过 5 秒仍会报 `0xA1`。
 
 官方板 AMP 模式只有 V3F 发送串口日志。V5F 计数停止时，用调试器查看 V5F 的 `producer` 和 `wch_user_fault`。单核运行的 `user_mode.c` 一直等待队列，计数停止时也需用调试器检查。具体见[出错先查哪里](../../docs/user-mode.md#出错先查哪里)。
+
+## USBX 全速设备
+
+在 CH32H417QEU6-R0-1V1 上用能传数据的 USB-A 转 Type-C 线把电脑接到 **P1**。PA11、PA12 分别接 DM、DP，PB3、PB4 用于 CC 下拉。板上另一个 Type-C 口不参与本示例。接线和时钟见[板级说明](../../boards/dual/README.md)。
+
+```powershell
+python tools/fetch.py --target ch32h417qeu6 --usbx
+$preset = 'dual-usbx-fs'    # WinUSB 改为 'dual-usbx-fs-winusb'
+cmake --preset $preset
+cmake --build --preset $preset
+```
+
+两个预设都只生成 V3F 单核纯 M 态程序。按[原厂工具烧录](../../tools/README.md#用原厂工具烧录)写入 `build/examples/$preset/v3f.bin`，从程序区偏移 `0` 启动。需要 MRS3 工程时运行 `python tools/mrs.py build/examples/$preset --target ch32h417qeu6`，打开 `V3Only` 工程。
+
+| 预设 | Windows 枚举结果 | 如何检查 |
+| --- | --- | --- |
+| `dual-usbx-fs` | `H417 USBX FS CDC`，序列号 `H417FS0102` | 打开新出现的虚拟串口，关闭本地回显，发送 `H417` 应原样返回。不要选 LinkE 的调试串口 |
+| `dual-usbx-fs-winusb` | `H417 USBX FS Bulk`，序列号 `H417FS0103` | 在接口 0 从 `0x01` 写入，从 `0x82` 读回相同字节。整包读按已知长度提交，设备不额外发送结束包 |
+
+WinUSB 接口 GUID 为 `{F7ADB823-FFAC-4625-A5EA-28D0368F363A}`。两种模式都使用演示 VID/PID `1A86:FE0C`，产品须换用授权标识。调试器中 `example_count` 累计成功回显的字节数。
+
+[回显示例](../usbx/README.md)的批量端点最大包长 64 B，[config.h](../usbx/config.h) 分配四块 1 KiB 缓冲区和 8 KiB USBX 内存池。TIM6 专用于 155 µs 包间空闲检测，系统节拍默认使用 SysTick0。需要用常规中断入口对照时，配置时加 `-DWCH_USBFS_FAST_IRQ=OFF`。实现和实测见 [USBX 移植说明](../../docs/usbx.md)。
 
 ## NetX Duo 直连回显
 

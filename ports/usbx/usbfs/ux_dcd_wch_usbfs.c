@@ -9,9 +9,24 @@
 #include "ux_system.h"
 #include "ux_utility.h"
 #include "wch_fault.h"
+#ifdef WCH_USBX_H417
+#include "ch32h417.h"
+#include "ch32h417_usb.h"
+#else
 #include "ch32v30x.h"
 #include "ch32v30x_usb.h"
+#endif
 #include <string.h>
+
+/* 快速续传只执行整数操作，内联检查和屏障，跨文件仅调用芯片层的计时器重启函数。 */
+#ifdef WCH_USBFS_FAST_IRQ
+#if !defined(WCH_USBX_H417) || !defined(Core_V3F) || defined(WCH_USER_MODE)
+#error "USBFS fast IRQ requires CH32H417 V3F machine mode"
+#endif
+#define USBFS_FAST_INLINE static inline __attribute__((always_inline))
+#else
+#define USBFS_FAST_INLINE static inline
+#endif
 
 enum
 {
@@ -31,13 +46,20 @@ _Static_assert(TOGGLE == USBFS_UEP_R_TOG && NAK == USBFS_UEP_R_RES_NAK &&
                    STALL == USBFS_UEP_R_RES_STALL,
                "USBFS IN/OUT control bits must match");
 
+/* H417 的 EP1、EP2 发送长度寄存器为字节，EP3 仍按半字访问。 */
+#ifdef WCH_USBX_H417
+typedef uint8_t WCH_TX_LENGTH;
+#else
+typedef uint16_t WCH_TX_LENGTH;
+#endif
+
 typedef struct
 {
     UX_SLAVE_ENDPOINT *endpoint;
     UX_SLAVE_TRANSFER *active;
     volatile uint8_t *response;
     volatile uint32_t *dma;
-    volatile uint16_t *length;
+    volatile WCH_TX_LENGTH *length;
     uint16_t packet_size;
     uint16_t last;
     uint8_t toggle;
@@ -48,7 +70,10 @@ typedef struct
 static WCH_ENDPOINT endpoints[ENDPOINTS];
 static TX_THREAD controller;
 static TX_EVENT_FLAGS_GROUP events;
-#ifdef __OPTIMIZE__
+#ifdef WCH_USBX_H417
+/* V3F 硬浮点构建为 EP0 分派和异步抢占保留完整栈帧。 */
+static _Alignas(16) UCHAR worker_stack[4096];
+#elif defined(__OPTIMIZE__)
 static _Alignas(16) UCHAR worker_stack[1024];
 #else
 /* 未优化的 USBX 控制请求分派调用层次较深，须留出异步抢占的完整帧。 */
@@ -68,8 +93,30 @@ static volatile ULONG bus_resets, setup_count;
 
 static void connect_device(void);
 
+#ifdef WCH_USBX_H417
+/* 两个中断均分配给 V3F，互不嵌套。线程也必须关中断后才能更改请求归属。 */
+static UX_SLAVE_TRANSFER *gap_owner;
+
+/** @brief 暂停、撤销或完成请求时停止计时，防止到期后再次归还同一块缓冲区。 */
+static inline void gap_stop(void)
+{
+    wch_usbfs_gap_stop();
+    gap_owner = UX_NULL;
+}
+
+/** @brief 只有 EP1 OUT 在满包后继续接收时需要计时，空请求保持阻塞。 */
+USBFS_FAST_INLINE void gap_restart(WCH_ENDPOINT *slot, UX_SLAVE_TRANSFER *request)
+{
+    if (slot == &endpoints[1] && !slot->in)
+    {
+        gap_owner = request;
+        wch_usbfs_gap_restart();
+    }
+}
+#endif
+
 /** @brief USBFS 无数据缓存。发布 DMA 地址和缓冲后再交出 ACK，完成后再读取数据。 */
-static inline void dma_fence(void)
+USBFS_FAST_INLINE void dma_fence(void)
 {
     __asm__ volatile("fence iorw, iorw" ::: "memory");
 }
@@ -105,7 +152,7 @@ static UINT create_endpoint(UX_SLAVE_ENDPOINT *ep)
         slot->response = (volatile uint8_t *)((uintptr_t)(slot->in ? &USBFSD->UEP0_TX_CTRL
                                                                    : &USBFSD->UEP0_RX_CTRL) +
                                               offset);
-        slot->length = (volatile uint16_t *)((uintptr_t)&USBFSD->UEP0_TX_LEN + offset);
+        slot->length = (volatile WCH_TX_LENGTH *)((uintptr_t)&USBFSD->UEP0_TX_LEN + offset);
         slot->dma = (volatile uint32_t *)((uintptr_t)&USBFSD->UEP0_DMA + offset);
         slot->mode = (slot->in ? USBFS_UEP2_TX_EN : USBFS_UEP2_RX_EN) << ((number & 1u) * 4u);
         TX_INTERRUPT_SAVE_AREA
@@ -128,14 +175,19 @@ static inline void arm_packet(WCH_ENDPOINT *slot, UX_SLAVE_TRANSFER *request)
     if (slot->in)
     {
         slot->last = remaining < slot->packet_size ? remaining : slot->packet_size;
-        *slot->length = slot->last;
+#ifdef WCH_USBX_H417
+        if (slot == &endpoints[3])
+            USBFSD->UEP3_TX_LEN = slot->last;
+        else
+#endif
+            *slot->length = slot->last;
     }
     dma_fence();
     *slot->response = slot->toggle;
 }
 
 /** @brief 按 INT_ST 判断事务。OUT 只接受与期望 DATA 位匹配的包，重传不计数。 */
-static inline UINT packet_accepted(const WCH_ENDPOINT *slot, uint8_t status)
+USBFS_FAST_INLINE UINT packet_accepted(const WCH_ENDPOINT *slot, uint8_t status)
 {
     if (status & USBFS_UIS_IS_NAK)
         return 0;
@@ -159,6 +211,10 @@ static inline UINT account_packet(WCH_ENDPOINT *slot, UX_SLAVE_TRANSFER *request
 /** @brief 只有整笔请求完成才归还缓冲并唤醒调用线程。 */
 static inline void complete(WCH_ENDPOINT *slot, UX_SLAVE_TRANSFER *request)
 {
+#ifdef WCH_USBX_H417
+    if (slot == &endpoints[1])
+        gap_stop();
+#endif
     dma_fence();
     slot->active = UX_NULL;
     request->ux_slave_transfer_request_status = UX_TRANSFER_STATUS_COMPLETED;
@@ -180,6 +236,9 @@ static UINT wait_for_sie(void)
     /* 锁住所有端点，不能只把当前端点改成 NAK 就交还在途的 DMA 缓冲。
      * 先撤上拉并强制复位 SIE，保持复位直到工作线程已撤销所有 USBX 请求。 */
     resetting = SIE_RECOVERY;
+#ifdef WCH_USBX_H417
+    gap_stop();
+#endif
     NVIC_DisableIRQ(USBFS_IRQn);
     USBFSD->INT_EN = 0;
     USBFSD->UDEV_CTRL = 0;
@@ -201,6 +260,10 @@ static UINT wait_for_sie(void)
 static UINT pause_endpoint(WCH_ENDPOINT *slot)
 {
     UX_SLAVE_TRANSFER *request = slot->active;
+#ifdef WCH_USBX_H417
+    if (slot == &endpoints[1])
+        gap_stop();
+#endif
     if (!request || resetting)
         return 0;
     UINT finished = 0;
@@ -232,6 +295,39 @@ static UINT pause_endpoint(WCH_ENDPOINT *slot)
     dma_fence();
     return finished;
 }
+
+#ifdef WCH_USBX_H417
+/** @brief 到期时先 NAK 并等待 SIE，只有硬件不再写入时才能归还缓冲。
+ *  @details 若暂停期间又确认了一满包且还有空间，继续原请求。短包、ZLP、收满或
+ *           确实空闲时才完成。总线复位及 SIE 回收仍由控制线程撤销请求。
+ */
+void wch_usbfs_gap_isr(void)
+{
+    if (!wch_usbfs_gap_elapsed())
+        return;
+    WCH_ENDPOINT *slot = &endpoints[1];
+    UX_SLAVE_TRANSFER *request = gap_owner;
+    gap_owner = UX_NULL;
+    if (!request || slot->active != request || !slot->endpoint || slot->in || resetting ||
+        (USBFSD->INT_FG & USBFS_UIF_BUS_RST) ||
+        slot->endpoint->ux_slave_endpoint_state == UX_ENDPOINT_HALTED ||
+        request->ux_slave_transfer_request_status != UX_TRANSFER_STATUS_PENDING)
+        return;
+    ULONG before = request->ux_slave_transfer_request_actual_length;
+    if (!before || before >= request->ux_slave_transfer_request_requested_length)
+        return;
+    UINT finished = pause_endpoint(slot);
+    if (resetting || (USBFSD->INT_FG & USBFS_UIF_BUS_RST) || slot->active != request)
+        return;
+    if (!finished && request->ux_slave_transfer_request_actual_length > before)
+    {
+        arm_packet(slot, request);
+        gap_restart(slot, request);
+        return;
+    }
+    complete(slot, request);
+}
+#endif
 
 /** @brief USBX 自己通知被取消的线程，DCD 不得再释放一次信号量。 */
 static void cancel(WCH_ENDPOINT *slot)
@@ -369,7 +465,13 @@ static UINT dispatch(UX_SLAVE_DCD *dcd, UINT command, VOID *arg)
             {
                 slot->toggle = 0;
                 if (slot->active)
+                {
                     arm_packet(slot, slot->active);
+#ifdef WCH_USBX_H417
+                    if (slot->active->ux_slave_transfer_request_actual_length)
+                        gap_restart(slot, slot->active);
+#endif
+                }
                 else
                     *slot->response = NAK;
             }
@@ -581,6 +683,47 @@ static void worker(ULONG input)
     }
 }
 
+#ifdef WCH_USBFS_FAST_IRQ
+/** @brief 纯 M 态下只续传连续的批量整包。短包、末包、复位和其他事件走完整入口。
+ *  @details 入口已关中断，仅使用整数。清 TRANSFER 前 INT_BUSY 冻结事务，确认后
+ *           先发布下一包 DMA 地址和 DATA 位，再解除冻结。此处不能调用内核服务。
+ *  @return 已经确认并续传时返回 1。返回 0 时未修改请求和硬件。
+ */
+__attribute__((noinline)) UINT wch_usbfs_try_advance(void)
+{
+    uint8_t flags = USBFSD->INT_FG;
+    /* 设备模式的 HST_SOF 不是中断源。其余设备异常事件留给常规入口。 */
+    const uint8_t sources =
+        USBFS_UIF_FIFO_OV | USBFS_UIF_SUSPEND | USBFS_UIF_TRANSFER | USBFS_UIF_BUS_RST;
+    if ((flags & sources) != USBFS_UIF_TRANSFER || resetting)
+        return 0;
+    uint8_t status = USBFSD->INT_ST;
+    UINT number = status & USBFS_UIS_ENDP_MASK;
+    if (number != 1 && number != 2)
+        return 0;
+    WCH_ENDPOINT *slot = &endpoints[number];
+    UX_SLAVE_TRANSFER *request = slot->active;
+    if (!request || slot->in != (number == 2 ? DIRECTION : 0) || slot->packet_size != 64 ||
+        !packet_accepted(slot, status) || (slot->in ? slot->last : USBFSD->RX_LEN) != 64 ||
+        request->ux_slave_transfer_request_status != UX_TRANSFER_STATUS_PENDING ||
+        !slot->endpoint || slot->endpoint->ux_slave_endpoint_state == UX_ENDPOINT_HALTED)
+        return 0;
+    ULONG actual = request->ux_slave_transfer_request_actual_length;
+    ULONG requested = request->ux_slave_transfer_request_requested_length;
+    if (actual > requested || requested - actual < 128)
+        return 0;
+    slot->toggle ^= TOGGLE;
+    request->ux_slave_transfer_request_actual_length = actual + 64;
+    /* 连续两个 64 B 整包，IN 的 TX_LEN 和 last 均已是 64。 */
+    *slot->dma = (uintptr_t)(request->ux_slave_transfer_request_data_pointer + actual + 64);
+    dma_fence();
+    *slot->response = slot->toggle;
+    USBFSD->INT_FG = USBFS_UIF_TRANSFER;
+    gap_restart(slot, request);
+    return 1;
+}
+#endif
+
 /** @brief 完成一个批量或中断事务。只在整个传输结束时通知 USBX。 */
 static inline void data_done(UINT number, uint8_t status)
 {
@@ -589,7 +732,14 @@ static inline void data_done(UINT number, uint8_t status)
     if (request && packet_accepted(slot, status))
     {
         if (!account_packet(slot, request))
+        {
             arm_packet(slot, request);
+#ifdef WCH_USBX_H417
+            USBFSD->INT_FG = USBFS_UIF_TRANSFER;
+            gap_restart(slot, request);
+            return;
+#endif
+        }
         else
         {
             *slot->response = slot->toggle | NAK;
@@ -636,6 +786,9 @@ static void control_out(void)
 /** @brief 总线复位后仅开放 EP0。其余端点由 SET_CONFIGURATION 按描述符建立。 */
 static void reset_device(void)
 {
+#ifdef WCH_USBX_H417
+    gap_stop();
+#endif
     USBFSD->DEV_ADDR = 0;
     USBFSD->UEP4_1_MOD = 0;
     USBFSD->UEP2_3_MOD = 0;
@@ -765,6 +918,9 @@ UINT wch_usbfs_start(void)
     dcd->ux_slave_dcd_controller_hardware = endpoints;
     dcd->ux_slave_dcd_status = UX_DCD_STATUS_OPERATIONAL;
     wch_usbfs_clock_init();
+#ifdef WCH_USBX_H417
+    wch_usbfs_gap_init();
+#endif
     USBFSD->BASE_CTRL = USBFS_UC_CLR_ALL | USBFS_UC_RESET_SIE;
     /* 超过原厂要求的 10 us，不占用 ThreadX 的 SysTick。 */
     tx_thread_sleep(2);

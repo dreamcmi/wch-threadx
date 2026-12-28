@@ -49,7 +49,9 @@ cmake --build --preset dual-trace
 | `WCH_TRACE_OBJECTS` | `16`，FileX 示例为 `6` | 每核对象表项数（包含系统定时器线程） |
 | `WCH_TRACE_CLOCK` | `timer` | `timer` 复用节拍计数器，`sequence` 按序号递增 |
 
-各内置示例至少需要的对象表项数：`basic` / `amp` 需 2 项，`timer` / `queue` / M-U 需 4 项（开启 `TX_TIMER_PROCESS_IN_ISR` 的小容量型号减 1 项）。NetX Duo 需 13 项（32 KiB RAM 建议把 `WCH_TRACE_BYTES` 设为 `1536`）；USBX 单口 WinUSB 需 11 项、CDC ACM 需 16 项（32 KiB RAM 可用 `WCH_TRACE_BYTES=4096`、`WCH_TRACE_OBJECTS=32`）。
+`basic` / `amp` 至少需 2 项，`timer` / `queue` / M-U 需 4 项（开启 `TX_TIMER_PROCESS_IN_ISR` 的小容量型号减 1 项）。NetX Duo 需 13 项（32 KiB RAM 建议把 `WCH_TRACE_BYTES` 设为 `1536`）。
+
+V317 USBX 单口 WinUSB 至少需 11 项、CDC ACM 需 16 项（32 KiB RAM 可用 `WCH_TRACE_BYTES=4096`、`WCH_TRACE_OBJECTS=32`）。[H417 P1 全速设备](usbx.md#h417-p1-全速设备)多用一个信号量等待设备配置，WinUSB 至少需 12 项、CDC ACM 需 17 项。开启追踪后整包也走 ThreadX 统一中断入口。
 
 [FileX RAM 盘](filex.md#怎么看读写结果)固定用 6 项，分别登记系统定时器线程、应用线程、FileX 定时器、介质互斥锁、介质和文件。
 

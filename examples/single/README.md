@@ -15,7 +15,7 @@
 | `filex` | [filex.c](filex.c) | [在 RAM 盘上写文件，重新挂载后读回](../../docs/filex.md) | 纯 M 态，至少 20 KiB RAM |
 | `netx` | [netx.c](netx.c)（复用 [netx_echo.h](../netx_echo.h)） | 片内 PHY 的 IPv4 Ping、UDP 和 TCP 回显 | CH32V307VCT6、CH32V317WCU6（纯 M 态） |
 | `netx_crypto` | [netx_crypto.c](../netx_crypto.c) | SHA-256、HMAC-SHA-256 和 AES-128-GCM 加解密 | 纯 M 态，至少 16 KiB RAM 和 64 KiB Flash |
-| `usbx` | [usbx.c](usbx.c) | P4 高速 / P6 全速 / 双口 CDC ACM 与 WinUSB 回显 | CH32V317WCU6（纯 M 态） |
+| `usbx` | [usbx/echo.c](../usbx/echo.c) | P4 高速 / P6 全速 / 双口 CDC ACM 与 WinUSB 回显 | CH32V317WCU6（纯 M 态） |
 
 ## 构建内核示例与看结果
 
@@ -110,4 +110,4 @@ try {
 
 WinUSB 模式下 Windows 会自动绑定系统 WinUSB 驱动，不分配 COM 口，接口 GUID 为 `{F7ADB823-FFAC-4625-A5EA-28D0368F363A}`，`0x01` OUT 写入、`0x82` IN 读回。双口并发会同时枚举 P4 `V317 USBX Bulk`（序列号 `V317UX0101`）和 P6 串口（`V317FS0102`），`example_count` 计 P4 字节数，`usbfs_example_count` 计 P6 字节数。
 
-[usbx.c](usbx.c) 会按构建模式自动切换 DMA 缓冲尺寸：单口优化 WinUSB 用 2×10 KiB，单口 CDC 或未优化 WinUSB 用 2×9 KiB，单口开 TraceX 用 3×3 KiB（P6 为 3×1 KiB）；双口优化用 P4 2×6 KiB + P6 2×768 B，双口 Debug 用 P4 2×4608 B + P6 2×768 B，并将六个线程栈增至 1536 B。
+收发流程见[回显示例](../usbx/README.md)。[config.h](../usbx/config.h) 按构建模式选择 DMA 缓冲大小。P4 单口优化 WinUSB 用 2×10 KiB，CDC 或未优化 WinUSB 用 2×9 KiB，开启 TraceX 用 3×3 KiB。P6 单口用 3×1 KiB。双口优化用 P4 2×6 KiB 和 P6 2×768 B，双口 Debug 用 P4 2×4608 B 和 P6 2×768 B，并将六个线程栈增至 1536 B。

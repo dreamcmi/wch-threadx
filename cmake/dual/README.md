@@ -11,6 +11,11 @@
 | [merge.cmake](merge.cmake) | 核对两个 BIN 的分区大小、料号、运行核、模式和示例用途，用 WCH objcopy 补齐核间空隙并合并 |
 | [user-mode.cmake](user-mode.cmake) | 开启混合态时为用户代码、用户栈和向量表安排地址，并加入链接断言 |
 | [netx.cmake](netx.cmake) | 调用[共用装配](../netx.cmake)建立 `netxduo` 静态库（设 `WCH_NETX_PAYLOAD=1568u`、双包池、低水位和硬件接收校验和），仅为运行 NetX Duo 的镜像挂载 ETH HAL、芯片层、板级 PHY 和共用驱动 |
+| [usbx.cmake](usbx.cmake) | 在[共用 USBX 设备栈](../usbx.cmake)上接入 H417 的 P1 接线、TIM6 包间隔计时、USBFS 中断入口和[控制器驱动](../../ports/usbx/usbfs/ux_dcd_wch_usbfs.c) |
+
+`dual-usbx-fs`（CDC ACM）和 `dual-usbx-fs-winusb`（WinUSB）只生成 CH32H417QEU6 的 V3F 单核纯 M 态镜像 `v3f.elf` / `v3f.bin`，不生成 V5F、AMP 和组合镜像。两者均选择 `WCH_USBX_PORT=FS`，使用[双核系列配置](../../configs/dual/ux_user.h)。USBFS 独占 TIM6，`WCH_V3F_TIM` 可保留默认 SysTick0 或改用其他空闲定时器。
+
+两个预设默认允许在中断入口直接续传整包。设置 `-DWCH_USBFS_FAST_IRQ=OFF` 可强制使用 ThreadX 通用中断入口。Debug、无优化或启用 `WCH_TRACE` 时会自动回退，配置输出的 `fast IRQ` 和缓存的 `WCH_USBFS_FAST_IRQ_ACTIVE` 显示实际状态。H417 用信号量等待设备配置完成，启用 TraceX 时 CDC ACM 和 WinUSB 分别至少需要 17 和 12 项对象表。
 
 [Addons 和 Secure](../../examples/dual/README.md#netx-duo-应用服务) 预设使用 `-Os`，只生成 V5F 单核及 AMP 的四个子镜像和两个组合 BIN。V3F 的代码区为 64 KiB，承担引导或 AMP 心跳。独立 `netx_crypto` 使用 [Crypto 源码](../netx.cmake) 且保留三种运行模式，无需以太网。CH32H417QEU6 的 TLS 和独立 Crypto 均由 V3F 在启动时初始化 RNG。
 

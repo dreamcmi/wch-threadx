@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0
      @file README.md
-     @brief CH32H417QEU6 官方板的启动顺序、串口归属和故障现场说明。 -->
+     @brief CH32H417QEU6 官方板的启动顺序、串口归属、USBFS 接线和故障现场说明。 -->
 
 # H4 双核板级启动（`boards/dual/`）
 
@@ -30,6 +30,12 @@ cmake --build build/examples/h416-release
 ## 串口接线
 
 使用 `dual-debug`、`dual-release` 或 `dual-user` 时，将 PA2 接到 WCH-Link 或 USB 转串口模块的 RX 引脚，两端共地，串口配置为 115200 8N1。
+
+## P1 全速 USB 设备口
+
+CH32H417QEU6-R0 的 V3F 单核 [USBX 示例](../../docs/usbx.md)使用 P1 的 PA11（DM）和 PA12（DP）。PB3、PB4 分别接 CC1、CC2，运行时须留给 P1。移到其他板型前先核对 Type-C 接线和已有的下拉电阻。
+
+[usbfs.c](usbfs.c) 的 `wch_usbfs_clock_init()` 在线程中启用两个 CC 引脚的受电端下拉（Rd），等待 240 ms 让主机识别连接。示例不协商 USB PD，也不控制 VBUS。USBFS 时钟取自 480 MHz USBHS PLL 十分频，USBHS 和 USBSS 控制器均不启动。[设备驱动](../../ports/usbx/usbfs/README.md)准备好 EP0 后才开放 USBFS 中断和 D+ 上拉。
 
 ## 故障现场（`wch_fault`）
 

@@ -40,7 +40,7 @@
 - [CDC ACM](https://github.com/eclipse-threadx/rtos-docs/blob/main/rtos-docs/usbx/usbx-device-stack-5.md) 使用 `UX_DEVICE_ENDPOINT_BUFFER_OWNER=1` 和 `UX_DEVICE_CLASS_CDC_ACM_ZERO_COPY`。WinUSB 配置由自定义类直接提交 USBX 传输请求。两种模式的批量数据直接由 DMA 收发，控制传输仍通过 EP0 暂存。
 - 超时、暂停或重置端点时先拒绝新事务，检查 SIE 和尚未处理的完成标志。已获 ACK 的数据计入实际长度。清除 HALT 后从 DATA0 重排两组地址。取消时由 USBX 通知等待线程。
 - 如果写入 NAK 前后任一次等待 SIE 空闲超限，驱动会停止整个控制器的 DMA、禁用端点并读回确认，再归还缓冲。控制线程撤销旧连接，等待 600 ms 后重新枚举。应用应按断线处理，主机需重新打开设备。若无法确认 DMA 已停，驱动以 `WCH_FAULT_USBHS_DMA` 停机保护缓冲。
-- [示例](../../../examples/single/usbx.c)中收发线程的抢占阈值均为 3，防止在查找端点和提交请求之间被控制线程拆除接口。中断保持可用，阻塞时允许控制线程运行。修改线程优先级时需一起核对阈值。
+- [示例](../../../examples/usbx/echo.c)中收发线程的抢占阈值均为 3，防止在查找端点和提交请求之间被控制线程拆除接口。中断保持可用，阻塞时允许控制线程运行。修改线程优先级时需一起核对阈值。
 
 未实现等时传输、远程唤醒、同号双向数据端点或 USB Host。若更换设备类，请先核对描述符、[USBX 对象上限](../../../configs/single/ux_user.h)、内存池和端点编号。
 

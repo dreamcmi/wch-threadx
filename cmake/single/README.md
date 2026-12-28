@@ -47,8 +47,8 @@ USBX 预设用于 CH32V317WCU6 纯 M 态。先运行 `python tools/fetch.py --ta
 | `single-usbx-v317-fs-winusb` | `FS` | `ON` | 关闭 | WinUSB |
 | `single-usbx-v317-dual` | `BOTH` | `ON` | WinUSB | CDC ACM |
 
-[usbx.cmake](usbx.cmake) 为同一份 [USBX 示例](../../examples/single/usbx.c)选择 [USBHS](../../ports/usbx/usbhs/ux_dcd_wch.c) 或 [USBFS](../../ports/usbx/usbfs/ux_dcd_wch_usbfs.c) 控制器驱动。单口的 WinUSB 模式使用 USBX 的 Microsoft 扩展请求注册接口，不编译 CDC ACM 类。所有预设使用官方 Generic 端口和 [ux_user.h](../../configs/single/ux_user.h)，只编译设备栈。
+[usbx.cmake](usbx.cmake) 为[共用 USBX 示例](../../examples/usbx/echo.c)选择 [USBHS](../../ports/usbx/usbhs/ux_dcd_wch.c) 或 [USBFS](../../ports/usbx/usbfs/ux_dcd_wch_usbfs.c) 控制器驱动。单口的 WinUSB 模式使用 USBX 的 Microsoft 扩展请求注册接口，不编译 CDC ACM 类。V317 的五个预设通过[共用装配](../usbx.cmake)使用官方 Generic 端口和 [ux_user.h](../../configs/single/ux_user.h)，只编译设备栈。
 
-双口预设固定使用表中的组合，共用一个 ThreadX 内核。CMake 定义 `WCH_USBX_DUAL`，将示例和官方 USBX 设备栈分别编译两次。只有全速库额外定义 `WCH_USBX_FS`，使用 CDC ACM。[usbx-isolate.cmake](usbx-isolate.cmake) 调用 WCH GCC 的 `nm` 和 `objcopy`，统一重命名全速库内 USBX 符号及其引用，保留板级、ThreadX 和中断入口。两套栈各自管理设备状态和内存池。双口请使用 CMake 构建，暂不支持 MRS3 导出或 TraceX。
+双口预设共用一个 ThreadX 内核。CMake 定义 `WCH_USBX_DUAL`，把 [echo.c](../../examples/usbx/echo.c)、[device.c](../../examples/usbx/device.c) 和官方 USBX 设备栈分别编译两次。高速口编入 `winusb.c`，全速库额外定义 `WCH_USBX_FS` 并编入 `cdc_acm.c`。[usbx-isolate.cmake](usbx-isolate.cmake) 调用 WCH GCC 的 `nm` 和 `objcopy`，统一重命名全速库内的 USBX 和 `usb_echo_*` 符号及其引用，保留板级、ThreadX 和中断入口。两套栈各自管理设备状态和内存池。双口请使用 CMake 构建，暂不支持 MRS3 导出或 TraceX。
 
 单口启用 [TraceX](../../docs/tracex.md) 时，CDC ACM 和 WinUSB 分别至少预留 16 和 11 个对象表项。32 KiB SRAM 下可用 `-DWCH_TRACE=ON -DWCH_TRACE_BYTES=4096 -DWCH_TRACE_OBJECTS=32`，高速口示例会缩小收发缓冲区，给追踪数据预留空间。
