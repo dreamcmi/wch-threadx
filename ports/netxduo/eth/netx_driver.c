@@ -1,7 +1,7 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
  * @file netx_driver.c
- * @brief WCH ETH MAC 的 NetX Duo IPv4 驱动，链式 DMA 直接读写包池。
+ * @brief WCH ETH MAC 的 NetX Duo IPv4 驱动，支持链式描述符和连续接收环。
  */
 #include "netx_driver.h"
 #include "nx_packet.h"
@@ -22,8 +22,10 @@
 /* 以太头 14 字节，PPPoE 头 6 字节，PPP 协议号 2 字节，再给对齐保留 2 字节。 */
 _Static_assert(NX_PHYSICAL_HEADER >= 24, "PPPoE requires NX_PHYSICAL_HEADER >= 24");
 _Static_assert(NX_LINK_PPPOE_DISCOVERY_SEND != WCH_NETX_POLL &&
-                   NX_LINK_PPPOE_SESSION_SEND != WCH_NETX_POLL,
-               "PPPoE command overlaps PHY poll");
+                   NX_LINK_PPPOE_SESSION_SEND != WCH_NETX_POLL &&
+                   NX_LINK_PPPOE_DISCOVERY_SEND != WCH_NETX_TX_FREE &&
+                   NX_LINK_PPPOE_SESSION_SEND != WCH_NETX_TX_FREE,
+               "PPPoE command overlaps WCH driver command");
 enum
 {
     PPPOE_DISCOVERY = 0x8863,
@@ -86,7 +88,7 @@ enum
     ARP = 0x0806,
     RARP = 0x8035,
     DMA_IRQ = ETH_DMA_IT_NIS | ETH_DMA_IT_AIS | ETH_DMA_IT_R | ETH_DMA_IT_T | ETH_DMA_IT_RBU |
-        ETH_DMA_IT_FBE | ETH_DMA_IT_TU,
+              ETH_DMA_IT_FBE | ETH_DMA_IT_TU,
     IRQ_MASK = DMA_IRQ | WCH_ETH_PHY_IRQ
 };
 
@@ -95,9 +97,9 @@ _Static_assert(NX_PHYSICAL_HEADER >= HEADER + OFFSET &&
                    WCH_NETX_PAYLOAD >= OFFSET + RX_BYTES + WCH_ETH_RX_TAIL_PAD,
                "NetX Ethernet packet layout");
 
-static _Alignas(32) ETH_DMADESCTypeDef rx[RX_COUNT], tx[TX_COUNT];
+static _Alignas(32) WCH_NETX_DMA ETH_DMADESCTypeDef rx[RX_COUNT], tx[TX_COUNT];
 #if WCH_ETH_TX_ALIGN_4
-static _Alignas(32) UCHAR tx_bounce[TX_COUNT][TX_STRIDE];
+static _Alignas(32) WCH_NETX_DMA UCHAR tx_bounce[TX_COUNT][TX_STRIDE];
 #endif
 static NX_PACKET *rx_packet[RX_COUNT], *tx_packet[TX_COUNT];
 static NX_IP *owner;
@@ -115,6 +117,12 @@ static ULONG stopped_at;
 static struct
 {
     ULONG received, sent, errors, exhausted, copied_chains, restarts;
+#if WCH_ETH_TX_ALIGN_4
+    ULONG tx_full; /* 已计入 errors，单列便于区分发送环饱和与硬件错误。 */
+#endif
+#if WCH_ETH_RX_GAP_RECOVERY
+    ULONG rx_gaps, rx_max_gap; /* 跨过的槽数和最大连续间隔，不代表实际丢包数。 */
+#endif
 } stats;
 
 /** @brief 设备寄存器与无数据缓存的 SRAM 之间也要排序，避免 OWN 先于地址和数据可见。 */
@@ -205,6 +213,10 @@ void wch_eth_isr(void)
     if (flags & ETH_DMA_IT_RBU)
     {
         ++rx_unavailable;
+#if WCH_ETH_RX_RING
+        /* DMA 尚未拿到接收槽前可能重复报告 RBU，先让 IP 线程有机会回收描述符。 */
+        ETH->DMAIER &= ~ETH_DMA_IT_RBU;
+#endif
         resume_rx = 1;
     }
     if (flags & (ETH_DMA_IT_FBE | ETH_DMA_IT_TU))
@@ -263,8 +275,14 @@ static UINT prepare_mac(void)
             release_ring();
             return NX_NO_PACKET;
         }
+#if WCH_ETH_RX_RING
+        /* MAC 软复位后的 DSL 为零。每帧仅一个缓冲区，末槽由硬件回绕到 DMARDLAR。 */
+        rx[i].ControlBufferSize = RX_BYTES | (i + 1 == RX_COUNT ? ETH_DMARxDesc_RER : 0u);
+        rx[i].Buffer2NextDescAddr = 0;
+#else
         rx[i].ControlBufferSize = ETH_DMARxDesc_RCH | RX_BYTES;
         rx[i].Buffer2NextDescAddr = (uintptr_t)&rx[(i + 1) % RX_COUNT];
+#endif
         arm_rx(i, packet);
     }
     for (UINT i = 0; i < TX_COUNT; ++i)
@@ -491,7 +509,13 @@ static UINT send_frame(NX_IP_DRIVER *request, UINT type)
     NX_PACKET *packet = request->nx_ip_driver_packet;
     reclaim_tx(0);
     if (tx_used == TX_COUNT)
+    {
         reclaim_tx(1);
+#if WCH_ETH_TX_ALIGN_4
+        if (tx_used == TX_COUNT)
+            ++stats.tx_full;
+#endif
+    }
     if (!interface->nx_interface_link_up || tx_used == TX_COUNT || packet->nx_packet_length > MTU ||
         (!WCH_ETH_TX_ALIGN_4 &&
          packet->nx_packet_prepend_ptr - packet->nx_packet_data_start < HEADER))
@@ -636,7 +660,30 @@ static int checksum_valid(const UCHAR *ip, UINT length, uint32_t status)
 }
 #endif
 
-/** @brief 每次最多扫一圈。先补充新包再投递旧包，包池耗尽时直接复用原槽。 */
+#if WCH_ETH_RX_GAP_RECOVERY
+/** @brief 在剩余的扫描范围内找首个已完成槽，保持 DMA 对所有空槽的所有权。
+ *  @param limit 本次尚未处理的槽数，包含 rx_head。
+ *  @return 从队头到首个完成槽的距离，未找到时返回 limit。
+ */
+static UINT rx_ready_offset(UINT limit)
+{
+    /* H417 连续收短 ACK 时可能留下多个仍置 OWN 的描述符。仅在队头未完成时查找。 */
+    UINT gap = 1;
+    while (gap < limit && (rx[(rx_head + gap) % RX_COUNT].Status & ETH_DMARxDesc_OWN))
+        ++gap;
+    if (gap == limit)
+        return limit;
+
+    /* 观察到后面的完成标志后，按原顺序复核前缀。并发到达的正常帧须优先递交。 */
+    dma_fence();
+    UINT offset = 0;
+    while (offset < gap && (rx[(rx_head + offset) % RX_COUNT].Status & ETH_DMARxDesc_OWN))
+        ++offset;
+    return offset;
+}
+#endif
+
+/** @brief 每次最多处理一圈。先补充新包再投递旧包，包池耗尽时直接复用原槽。 */
 static void receive_frames(void)
 {
     static const UCHAR broadcast[] = {255, 255, 255, 255, 255, 255};
@@ -645,7 +692,21 @@ static void receive_frames(void)
         UINT slot = rx_head;
         uint32_t status = rx[slot].Status;
         if (status & ETH_DMARxDesc_OWN)
+        {
+#if WCH_ETH_RX_GAP_RECOVERY
+            UINT gap = rx_ready_offset(RX_COUNT - n);
+            if (gap == RX_COUNT - n)
+                break;
+            stats.rx_gaps += gap;
+            if (gap > stats.rx_max_gap)
+                stats.rx_max_gap = gap;
+            n += gap;
+            slot = (slot + gap) % RX_COUNT;
+            status = rx[slot].Status;
+#else
             break;
+#endif
+        }
         dma_fence();
         rx_head = (slot + 1) % RX_COUNT;
         NX_PACKET *packet = rx_packet[slot], *replacement;
@@ -717,6 +778,18 @@ static void receive_frames(void)
         }
 #endif
         dma_fence();
+#if WCH_ETH_RX_RING
+        uintptr_t current = ETH->DMACHRDR;
+        if (current < (uintptr_t)rx || current >= (uintptr_t)&rx[RX_COUNT] ||
+            (current - (uintptr_t)rx) % sizeof(rx[0]))
+        {
+            /* 异常地址不能继续轮询。交给链路线程按总线错误路径复位 MAC。 */
+            bus_error = 1;
+            return;
+        }
+        ETH->DMASR = ETH_DMA_IT_RBU;
+        ETH->DMAIER |= ETH_DMA_IT_RBU;
+#endif
         ETH->DMARPDR = 0;
     }
 }
@@ -788,6 +861,18 @@ static UINT handle_request(NX_IP_DRIVER *request)
         *request->nx_ip_driver_return_ptr = interface->nx_interface_link_up;
         return NX_SUCCESS;
     }
+#if WCH_ETH_TX_ALIGN_4
+    case WCH_NETX_TX_FREE:
+        /* 在 IP 锁内只取快照。满环时和 send_frame 一样收回已完成的 DMA 槽，
+           调用方退出驱动、释放 IP 锁后才能等待，不能阻塞收包和 ACK。 */
+        if (!request->nx_ip_driver_return_ptr)
+            return NX_PTR_ERROR;
+        if (!ready || !enabled || !interface->nx_interface_link_up)
+            return NX_NOT_SUCCESSFUL;
+        reclaim_tx(tx_used == TX_COUNT);
+        *request->nx_ip_driver_return_ptr = TX_COUNT - tx_used;
+        return NX_SUCCESS;
+#endif
     case NX_LINK_DEFERRED_PROCESSING:
         if (ready && interface->nx_interface_link_up)
         {

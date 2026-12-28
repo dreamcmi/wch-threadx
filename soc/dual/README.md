@@ -18,7 +18,7 @@
 | [usbfs_irq.S](usbfs_irq.S) | 将 USBFS（IRQ 67）与 TIM6（IRQ 100）接入 [USBFS 设备驱动](../../ports/usbx/usbfs/README.md)。启用 `WCH_USBFS_FAST_IRQ` 时，可直接续传的整包走快速入口，其余事务和 TIM6 到期处理走 ThreadX 统一入口 |
 | [usbhs.c](usbhs.c) | USBHS 的 `wch_hs_gap_start(us)` 按驱动指定的空闲时长重新计时，同时清零计数器和预分频器。确认到期后调用 `wch_hs_gap_elapsed()` |
 | [usbhs_irq.S](usbhs_irq.S) | USBHS（IRQ 56）和 TIM6（IRQ 100）经运行核的 ThreadX 统一入口分别调用 `wch_usbhs_isr()` 和 `wch_hs_gap_isr()` |
-| [ethernet.h](ethernet.h)、[ethernet.c](ethernet.c) | 为共用 [ETH MAC 端口](../../ports/netxduo/eth/README.md) 配置收发槽（回显 16 / 64，服务 8 / 16）、32 字节接收尾余量、IPv4 直递与硬件接收校验和，实现出厂 MAC 读取、MDIO 读和 100 MHz HCLK 下的 MAC 初始化 |
+| [ethernet.h](ethernet.h)、[ethernet.c](ethernet.c) | 为共用 [ETH MAC 端口](../../ports/netxduo/eth/README.md) 配置收发槽（回显 16 / 64，服务 8 / 16）、32 字节接收尾余量、[接收游标恢复](../../ports/netxduo/eth/README.md#h417-接收游标恢复)、IPv4 直递与硬件接收校验和，实现出厂 MAC 读取、MDIO 读和 100 MHz HCLK 下的 MAC 初始化 |
 | [netx_random.h](netx_random.h)、[netx_random.c](netx_random.c) | CH32H417QEU6 的 NetX Secure 和独立 NetX Crypto 硬件随机数源。V3F 使能 RNG 并等待就绪，运行应用的核取数。超时或时钟、种子异常时以 `0x14` 停机，检查 `wch_fault_detail` 的 RNG 状态 |
 | [fault.S](fault.S) | 纯 M 态和 V3F 引导镜像的 HardFault、NMI 入口。保存异常 CSR，重建 `gp` 和本核启动栈，再进入[板级停机处理](../../boards/dual/README.md#故障现场wch_fault) |
 | [amp.c](amp.c) | 双核 AMP 握手演示（仅 `Run_Core == 2` 时编入）。V3F 在唤醒 V5F 前通过 `amp_init()` 初始化 IPC 通道 0/1 和 `0x2017F000` 处的 4 KiB 共享 RAM；运行后两端轮询 `amp_poll()`，用 `HSEM_ID1` 互斥保护共享计数并加 `fence iorw, iorw` 屏障，超过 5 秒无进展报 `0xA1`，数据或序号校验失败报 `0xA2` / `0xA3` |

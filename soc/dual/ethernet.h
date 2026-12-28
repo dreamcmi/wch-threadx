@@ -22,6 +22,10 @@
 #endif
 #define WCH_ETH_RX_BYTES 1524u
 #define WCH_ETH_RX_TAIL_PAD 32u
+/* 连续短帧下可能遇到当前槽仍为 DMA 所有、下一槽已完成的情况。 */
+#define WCH_ETH_RX_GAP_RECOVERY 1
+/* RX 使用连续描述符和末槽 RER 回绕，避免连续短帧时 DMA 链指针跑出接收表。 */
+#define WCH_ETH_RX_RING 1
 #define WCH_ETH_TX_ALIGN_4 1
 #define WCH_ETH_DIRECT_RX 1
 #define WCH_ETH_RX_CHECKSUM 1

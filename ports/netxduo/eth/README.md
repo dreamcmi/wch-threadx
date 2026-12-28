@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0
      @file README.md
-     @brief WCH ETH MAC 的 NetX Duo 接口、链式 DMA 和包所有权。 -->
+     @brief WCH ETH MAC 的 NetX Duo 接口、DMA 描述符和包所有权。 -->
 
 # WCH ETH MAC 端口
 
@@ -9,7 +9,7 @@
 ## 中断与链路
 
 - [单核向量](../../../soc/single/vectors.S)与[双核向量](../../../soc/dual/vectors.S)通过统一的 ThreadX 入口调用 `wch_eth_isr()`。ISR 确认中断并调用 `_nx_ip_driver_deferred_processing()`，包处理在 IP 线程的 `NX_LINK_DEFERRED_PROCESSING` 命令内完成。
-- [CH32V30x 芯片层](../../../soc/single/ch32v30x/README.md)与[H4 双核芯片层](../../../soc/dual/README.md)通过 `ethernet.h` 提供 ETH 寄存器定义、收发选项、MAC 初始化和 PHY 接口。端口使用 16 字节链式描述符，按 OWN 位交接缓冲区。
+- [CH32V30x 芯片层](../../../soc/single/ch32v30x/README.md)与[H4 双核芯片层](../../../soc/dual/README.md)通过 `ethernet.h` 提供 ETH 寄存器定义、收发选项、MAC 初始化和 PHY 接口。端口使用 16 字节描述符，按 OWN 位交接缓冲区。发送及 V307 / V317 接收用链式描述符，H417 接收采用连续环。
 - 应用线程约每 10 ms 调用 `nx_ip_driver_direct_command()` 发送 `WCH_NETX_POLL`，与 IP 线程共用 NetX 的互斥保护。[V307](../../../boards/single/ch32v307/README.md)、[V317](../../../boards/single/ch32v317/README.md) 和 [H417](../../../boards/dual/README.md) 各自推进协商。断链、PHY 读取失败、DMA 总线错误或发送下溢时先停 MAC，再收回所有在途包，重建描述符后重新协商。
 
 ## IPv4 组播
@@ -41,6 +41,43 @@
 TCP 窗口按字节计量，多个短段可能在窗口用完前占满包池，导致对端 ACK 无法换包递交。示例用 `nx_packet_pool_low_watermark_set()` 将主池低水位设为 2。低于该值时，NetX 可拒收新数据并通告 TCP 零窗口，待空包恢复后继续接收。UDP 在需要排队时也会检查水位。此阈值不保证始终空闲两个包。
 
 示例用 `nx_ip_auxiliary_packet_pool_set()` 另挂载荷为 80 字节的小包，V307 / V317 配 4 个，H417 配 8 个，供 TCP 控制报文和 ARP 优先使用。辅助池用完后 NetX 会尝试主池。接收 DMA 始终从主池换包，连续数据仍走原来的零拷贝路径。突发短段仍可能引发重传，判断是否断流应核对回显内容和连接状态。
+
+### H417 接收游标恢复
+
+V5F 发送长帧、同时接收短 ACK 时，ETH DMA 访问 V5F DTCM 的布局在直连压测中出现过接收空洞和描述符指针越界。V5F 网络镜像定义 `WCH_NETX_DMA_SRAM`，通过 `WCH_NETX_DMA` 将收发描述符、`tx_bounce` 和零拷贝接收主包池一起放到[系统 SRAM](../../../cmake/dual/README.md#v5f-的-netx-以太网内存)。自建应用要在传给 `nx_packet_pool_create()` 的主池存储数组上使用相同标记，仅调整 `NX_PACKET_POOL` 控制块的位置无效。控制包复制到发送槽后才交给 DMA，辅助池可留在 DTCM。
+
+H417 启用接收存储转发和 `WCH_ETH_RX_RING`。表内各槽连续排列，每帧只用一个缓冲区，最后一槽用 RER 回到表头。保留 MAC 软复位后的零描述符间隔。遇到接收缓冲区不可用（RBU），ISR 暂时屏蔽该中断，IP 线程处理完成后核对 `DMACHRDR` 的范围和对齐，再恢复中断及接收轮询。若指针已偏离接收表，则通过现有的总线错误处理路径停止并重建 MAC。
+
+连续接收短 TCP ACK 时，软件队头可能仍置 OWN，后面已有一个或多个完成槽。如果只等队头，后续确认会滞留在环中。H417 通过 `WCH_ETH_RX_GAP_RECOVERY` 开启检查。驱动在本轮剩余范围内找出第一个完成槽，执行内存屏障并按原顺序复核前面的槽，优先处理刚刚完成的帧。对仍归 DMA 的槽，驱动只推进软件游标，保留原描述符和接收包，下一圈再检查。每次调用最多处理一圈。
+
+调试时可对照 `rx_head`、`ETH->DMACHRDR` 和各槽的 OWN 位。`stats.rx_gaps` 统计跨过的槽位总数，`stats.rx_max_gap` 记录最大连续间隔。实际缺包应从应用序号或 TCP 重传记录判断。
+
+### H417 连续发送 UDP
+
+H417 复制 UDP 数据后就归还原包，包池有余量时发送环仍可能已满。连续发包的应用线程可在分配下一包前查询 `WCH_NETX_TX_FREE`（命令号 54）。驱动在 IP 锁内回收已完成的发送槽，返回当前可用槽数。链路未就绪时返回错误。调试时 `stats.tx_full` 单列因满环而拒绝的帧数，已计入 `stats.errors`。
+
+以下代码适合单个连续发包线程。调用返回后才能等待，避免阻塞 IP 线程处理接收和 ACK。链路维护应由其他线程继续推进。
+
+```c
+/* 在应用线程内等候空槽，最多重试约 250 ms。 */
+ULONG start = tx_time_get();
+for (;;)
+{
+    ULONG slots;
+    UINT status = nx_ip_driver_direct_command(&ip, WCH_NETX_TX_FREE, &slots);
+    if (status != NX_SUCCESS)
+        return status;
+    if (slots)
+        break;
+    if (tx_time_get() - start >= TX_TIMER_TICKS_PER_SECOND / 4u)
+        return NX_NOT_SUCCESSFUL;
+    if (tx_thread_sleep(1) != TX_SUCCESS)
+        return NX_NOT_SUCCESSFUL;
+}
+/* 接下来分配、填充并发送一个 UDP 包，按原有规则处理发送失败。 */
+```
+
+查询不预留槽位。多个发送线程应协调突发流量，并给 ARP、ACK 等控制包留出余量。UDP 发送调用成功也无法证明对端收到数据，端到端核对应以接收端序号和内容为准。
 
 ## 百兆收发（V317 与 H417）
 

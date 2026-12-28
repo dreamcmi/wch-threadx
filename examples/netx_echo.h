@@ -42,7 +42,8 @@ static NX_UDP_SOCKET echo_socket;
 static NX_TCP_SOCKET stream;
 static _Alignas(16) UCHAR app_stack[APP_STACK_BYTES], ip_stack[IP_STACK_BYTES],
     tcp_stack[TCP_STACK_BYTES];
-static _Alignas(16) UCHAR packets[PACKET_COUNT * (sizeof(NX_PACKET) + WCH_NETX_PAYLOAD)];
+static _Alignas(16)
+    WCH_NETX_DMA UCHAR packets[PACKET_COUNT * (sizeof(NX_PACKET) + WCH_NETX_PAYLOAD)];
 static _Alignas(16) UCHAR controls[CONTROL_COUNT * (sizeof(NX_PACKET) + CONTROL_PAYLOAD)];
 static NX_ARP arp_cache[ARP_COUNT];
 volatile ULONG example_count;

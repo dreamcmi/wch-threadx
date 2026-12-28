@@ -22,7 +22,7 @@ static NX_IP ip;
 static NX_ARP arp_cache[8];
 static TX_THREAD manager, worker;
 static _Alignas(16) UCHAR manager_stack[3072], ip_stack[4096], service_stack[16384];
-static _Alignas(16) UCHAR packets[40 * (sizeof(NX_PACKET) + WCH_NETX_PAYLOAD)];
+static _Alignas(16) WCH_NETX_DMA UCHAR packets[40 * (sizeof(NX_PACKET) + WCH_NETX_PAYLOAD)];
 static _Alignas(16) UCHAR controls[8 * (sizeof(NX_PACKET) + 80)];
 static volatile UINT link_up;
 static const char *volatile last_event;

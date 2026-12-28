@@ -62,8 +62,38 @@ endif()
 include("${PROJECT_SOURCE_DIR}/cmake/netx-addons.cmake")
 wch_netx_addons("${WCH_NETX_ROOT}")
 
+# @brief V5F 发长帧并收短 ACK 时，避免 ETH DMA 访问 V5F DTCM。
+# @param var 链接脚本变量名。V3F 引导和 AMP 心跳都要为 V5F 留出相同区间。
+# @param limit V3F 可供 ThreadX 分配的内存上界变量名。
+# @param core 当前子镜像的内核。V3F 独立运行时不调用。
+function(dual_netx_sections var limit core)
+    set(ld "${${var}}")
+    set(dma_end 0x2017E000)
+    if(dual_netx_service)
+        set(dma_start 0x20166000) # 96 KiB
+    else()
+        set(dma_start 0x2014A000) # 208 KiB
+    endif()
+    if(core STREQUAL "V3F")
+        set(${limit} ${dma_start} PARENT_SCOPE)
+        string(APPEND ld "
+ASSERT(_susrstack >= ${dma_end}, \"ETH DMA overlaps V3F stack\")
+")
+    else()
+        string(APPEND ld "
+MEMORY { ETH_DMA (rw) : ORIGIN = ${dma_start}, LENGTH = ${dma_end} - ${dma_start} }
+SECTIONS { .eth_dma (NOLOAD) : { *(.eth_dma) } >ETH_DMA }
+ASSERT(SIZEOF(.eth_dma) > 0, \"Missing ETH DMA buffers\")
+")
+    endif()
+    set(${var} "${ld}" PARENT_SCOPE)
+endfunction()
+
 # @brief 为运行 NetX Duo 的 H4 镜像装配 ETH HAL、芯片层、板级 PHY 和共用零拷贝驱动。
 function(dual_attach_netx name)
+    if(NOT name STREQUAL "v3f")
+        target_compile_definitions(${name} PRIVATE WCH_NETX_DMA_SRAM)
+    endif()
     target_sources(${name}_evt PRIVATE "${SRC}/Peripheral/src/ch32h417_eth.c")
     target_sources(${name} PRIVATE "${WCH_BOARD_DIR}/ethernet.c"
         "${WCH_SOC_DIR}/ethernet.c" "${WCH_NETX_MAC}/netx_driver.c")

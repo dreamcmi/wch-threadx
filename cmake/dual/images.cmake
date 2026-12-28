@@ -73,10 +73,14 @@ function(dual_image name core mode)
     if(script MATCHES "_heap_end" OR NOT script MATCHES "_end = ALIGN\\(_ebss")
         message(FATAL_ERROR "Check EVT heap symbols before building")
     endif()
+    set(free_end _susrstack)
+    if(dual_network AND NOT mode EQUAL 0)
+        dual_netx_sections(script free_end ${core})
+    endif()
     string(APPEND script "
 _heap_end = ALIGN(_end + ${WCH_LIBC_HEAP_SIZE}, 16);
 __tx_free_memory_start = _heap_end;
-__tx_free_memory_end = _susrstack;
+__tx_free_memory_end = ${free_end};
 ASSERT(_ebss <= _end && _end <= _heap_end, \"RAM overflow\")
 ASSERT(__tx_free_memory_start < __tx_free_memory_end, \"No ThreadX application RAM\")
 ")

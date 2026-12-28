@@ -12,7 +12,7 @@
 
 | 层级 | 文件 | 职责 |
 | --- | --- | --- |
-| NetX 驱动层 | [ports/netxduo/eth/netx_driver.c](../ports/netxduo/eth/netx_driver.c)、[netx_driver.h](../ports/netxduo/eth/netx_driver.h) | 处理 NetX 驱动命令、16 字节链式 DMA 描述符和 `NX_PACKET` 包所有权，V307、V317 与 H417 共用 |
+| NetX 驱动层 | [ports/netxduo/eth/netx_driver.c](../ports/netxduo/eth/netx_driver.c)、[netx_driver.h](../ports/netxduo/eth/netx_driver.h) | 处理 NetX 驱动命令、16 字节 DMA 描述符和 `NX_PACKET` 包所有权，V307、V317 与 H417 共用 |
 | 芯片公共层 | [soc/single/ch32v30x/ethernet.h](../soc/single/ch32v30x/ethernet.h)、[ethernet_common.c](../soc/single/ch32v30x/ethernet_common.c)；[soc/dual/ethernet.h](../soc/dual/ethernet.h)、[ethernet.c](../soc/dual/ethernet.c) | 读出厂 MAC、封装带超时判断的 MDIO 读事务、MAC 复位、帧过滤与收发选项，处理 V307 0x10 RBU 恢复与 H417 DMA 对齐/尾余量参数 |
 | 板级 PHY 层 | [boards/single/ch32v307/ethernet.c](../boards/single/ch32v307/ethernet.c)、[ch32v317/ethernet.c](../boards/single/ch32v317/ethernet.c)；[boards/dual/ethernet.c](../boards/dual/ethernet.c)、[boot.c](../boards/dual/boot.c) | 引脚、时钟/ETH PLL 与 IRQ 核分配、PHY 复位和 10 ms 周期的链路协商与掉线重连 |
 
@@ -48,7 +48,7 @@ H417 的状态页仅接受 GET 和 HEAD。其他已处理的方法返回 405，�
 
 ## 直连回显的驱动和缓冲区
 
-收包走链式 DMA 零拷贝。DMA 直接写到 `NX_PACKET` 数据区偏移 +2 字节处，越过 14 字节以太头刚好让 IP / ARP 首地址 4 字节对齐。ETH 中断（V307/V317 为 IRQ77，H417 为 IRQ110）经 `WCH_THREADX_IRQ` 进 `wch_eth_isr()`，只清中断并通知 IP 线程延后处理。
+收包走 DMA 零拷贝，V307 / V317 使用链式描述符，H417 使用[连续接收环](../ports/netxduo/eth/README.md#h417-接收游标恢复)。DMA 直接写到 `NX_PACKET` 数据区偏移 +2 字节处，越过 14 字节以太头刚好让 IP / ARP 首地址 4 字节对齐。ETH 中断（V307/V317 为 IRQ77，H417 为 IRQ110）经 `WCH_THREADX_IRQ` 进 `wch_eth_isr()`，由 IP 线程延后处理收发。
 
 V307 与 V317 都按 32 KiB RAM 布局，包池容量很紧：主池每包 1536 B，V307 配 9 个包和 4 个 TX 槽，V317 配 11 个包和 8 个 TX 槽，各常驻 4 个 RX 槽，发送单个连续包直接在预留区填以太头零拷贝提交，遇到多段包链才另取一包合并。TCP 窗口按字节计，连续短包可能在窗口用完前吃干包池，导致对端 ACK 进不来；示例把主池低水位设成了 `2`，紧张时 TCP 会通告零窗口，另挂 4 个 80 B 辅助控制包专门给 TCP 控制报文和 ARP 用。
 
@@ -57,6 +57,16 @@ V317 与 H417 的百兆模式均开启 IPv4 延后线程直递（`_nx_ip_packet_
 - **发送对齐与缓冲**。V307/V317 支持 2 字节对齐的发送缓冲区。H417 ETH TX DMA 忽略 `Buffer1Addr` 低 2 位，因此开启 `WCH_ETH_TX_ALIGN_4=1`，用 64 个独立发送槽吸收突发流量。UDP 和控制包复制后即可归还原包，TCP 数据包的回收规则见[包和 DMA](../ports/netxduo/eth/README.md#包和-dma)。H417 关闭发送存储转发，启用第二帧操作。
 - **接收尾余量**。H417 RX DMA 结束时可能写至下一个 32 字节边界。设置 `WCH_ETH_RX_BYTES=1524u`、`WCH_ETH_RX_TAIL_PAD=32u` 与 `WCH_NETX_PAYLOAD=1568u`，用编译期静态断言防止覆写相邻 `NX_PACKET` 头。主池有 64 包，16 个接收槽常驻，TCP 窗口为 36 × 1460 字节，UDP 队列深度为 32，ARP 表有 8 项。
 - **空闲 `wfi` 行为**：实板测到 V307 片内 PHY 在 CPU 空闲执行 `wfi` 时会丢收包进度，因此单核网络示例固定定义 `TX_NO_WFI`；H417 在默认 SysTick0/SysTick1 与 `wfi` 空闲下 DMA 和中断唤醒均稳定工作，无需 `TX_NO_WFI`。
+
+### H417 单向直连吞吐
+
+若大多数轮次已接近线速，偶尔停顿数秒并伴随重传，先核对发送板接收 ACK 的路径。检查 ETH 的 RBU、`stats.rx_gaps` 和 `DMACHRDR` 是否越出接收表。使用 V5F 时，从 ELF 或 map 确认 `rx`、`tx`、`tx_bounce` 与接收主包池都位于[系统 SRAM 的 DMA 区](../cmake/dual/README.md#v5f-的-netx-以太网内存)。排查时保留原始计数，详见[接收游标恢复](../ports/netxduo/eth/README.md#h417-接收游标恢复)。
+
+回显的反向数据可以携带 TCP 确认。单向传输常在连接开始时等 ACK，尤其当初始拥塞窗口小于接收窗口的一半时。默认配置下，NetX Duo 会在接收线程释放足够的窗口空间后主动更新窗口，否则可能等到延迟确认定时器到期。排查时可同时观察前几次 ACK 的时间、通告窗口和重传次数。
+
+对两端都能配置的低时延直连，单独创建收发大块数据的 TCP 套接字时，可将 `nx_tcp_socket_create()` 的 `window_size` 设为 `6u * 1460u`（IPv4、MTU 1500、MSS 1460）。应用应及时取包并释放。这样约三段即可触发半窗更新。该值只控制本端接收，两个方向都需要在相应接收端设置。回显连接仍用原有的 36 段窗口。往返时延较长或中断聚合较强的链路应按带宽和时延重新选窗。
+
+连续发送 UDP 时，包池可用数不能表示 DMA 的发送余量。可用 [H417 发送槽查询](../ports/netxduo/eth/README.md#h417-连续发送-udp)控制生产速度，并在对端核对序号。
 
 ## 适配效果
 

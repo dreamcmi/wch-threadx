@@ -23,4 +23,10 @@
 
 `v5f_boot` 只负责唤醒 V5F，登记时内核名和示例名均传空字符串。它和纯 M 态的运行核都使用 [fault.S](../../soc/dual/fault.S) 处理 HardFault 与 NMI。其余四个镜像都链接 ThreadX，启用 M/U 时由 [context.S](../../ports/threadx/qingke/i/context.S) 接管异常。启用 `WCH_EXAMPLE=netx`（仅 `ch32h417qeu6` 纯 M 态）时，`v3f`、`v5f` 与 `amp_v5f` 链接 `netxduo` 并编译[双核回显示例](../../examples/dual/netx.c)；`v5f_boot` 与 `amp_v3f` 仅定义 `WCH_H4_ETH` 负责 ETH 时钟与中断路由，不引入网络协议栈。因 V3F 沿用 64 KiB 代码分区，`dual-netx` 预设继承 `dual-release`（仍带 `-g3` 调试符号）；无优化的 `Debug`（`-O0`）仅 `v5f` 与 `amp_v5f` 可放入 128 KiB 分区。
 
+### V5F 的 NetX 以太网内存
+
+在 V5F 单核和 AMP 模式下，[netx.cmake](netx.cmake) 为以太网 DMA 单独划出系统 SRAM。回显示例使用 `[0x2014A000, 0x2017E000)`，共 208 KiB。服务示例的包池和收发槽较小，使用 `[0x20166000, 0x2017E000)`，共 96 KiB。两种配置都在 V3F 启动栈下方，避开 `0x2017F000` 起的共享区。
+
+V3F 引导和 AMP 心跳镜像把 `__tx_free_memory_end` 限制在 DMA 区起点。链接脚本检查 C 库堆和启动栈边界，V5F 的 `.eth_dma` 段超出容量时链接失败。此段为 `NOLOAD`，包池创建和 MAC 初始化各自建立元数据。修改池大小或槽数后须同时重建两核镜像，检查各自的 map。V3F 独立运行时仍用本核原有布局。
+
 默认构建生成五个独立 BIN 和[两个组合 BIN](../../docs/threadx.md#6-双核-h417-和排错速查)。单独构建 `single_v5f` 或 `amp` 时，只生成对应的组合镜像和所需输入。V5F 在文件中的偏移为 `0x10000`，前一段尾部至此处填 `0xFF`。修改时基后请完整构建，移植验收时在仓库外核对两核的 `wch_h4_timers` 和 ELF 加载段。
