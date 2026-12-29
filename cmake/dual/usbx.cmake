@@ -2,14 +2,12 @@
 ## @file usbx.cmake
 # @brief 为 CH32H417QEU6 的单核运行镜像选择 USBFS 或 USBHS 设备栈和中断入口。
 include("${PROJECT_SOURCE_DIR}/cmake/usbx.cmake")
-target_compile_definitions(abi INTERFACE WCH_USBX_H417 WCH_USBX_${WCH_USBX_PORT})
+target_compile_definitions(abi INTERFACE WCH_USBX_H417)
 if(trace_definitions)
     target_compile_definitions(usbx PRIVATE ${trace_definitions})
 endif()
 
 if(WCH_USBX_PORT STREQUAL "HS")
-    set(usbhs "${PROJECT_SOURCE_DIR}/ports/usbx/usbhs")
-    target_include_directories(abi INTERFACE "${usbhs}")
     set(WCH_USBFS_FAST_IRQ_ACTIVE OFF CACHE INTERNAL "当前配置未使用 USBFS")
 
     function(dual_usbhs_sections var image)
@@ -32,13 +30,13 @@ SECTIONS { .usb_dma (NOLOAD) : { *(.usb_dma) } >USB_DMA }
     function(dual_attach_usbx target)
         wch_attach_usbx(${target})
         target_sources(${target} PRIVATE "${WCH_BOARD_DIR}/usbhs.c" "${WCH_SOC_DIR}/usbhs.c"
-            "${WCH_SOC_DIR}/usbhs_irq.S" "${usbhs}/ux_dcd_wch_h417.c")
+            "${WCH_SOC_DIR}/usbhs_irq.S" "${ux_dcd_source}")
     endfunction()
     message(STATUS "USBX ${UX_TAG}, CH32H417 V3F/V5F USBHS Device classes=${WCH_EXAMPLE_USBX_CLASSES}")
     return()
 endif()
 
-target_include_directories(abi INTERFACE "${usbfs}")
+target_compile_definitions(abi INTERFACE WCH_USBFS_RX_GAP)
 
 string(TOUPPER "${CMAKE_BUILD_TYPE}" ux_config)
 string(REGEX MATCHALL "(^|[ \t])-O([0-3gsz]|fast)?" ux_optimizations
@@ -60,6 +58,6 @@ set(WCH_USBFS_FAST_IRQ_ACTIVE "${ux_fast}" CACHE INTERNAL "H417 USBFS 整包快�
 function(dual_attach_usbx target)
     wch_attach_usbx(${target})
     target_sources(${target} PRIVATE "${WCH_BOARD_DIR}/usbfs.c" "${WCH_SOC_DIR}/usbfs.c"
-        "${WCH_SOC_DIR}/usbfs_irq.S" "${usbfs}/ux_dcd_wch_usbfs.c")
+        "${WCH_SOC_DIR}/usbfs_irq.S" "${ux_dcd_source}")
 endfunction()
 message(STATUS "USBX ${UX_TAG}, CH32H417 V3F USBFS Device classes=${WCH_EXAMPLE_USBX_CLASSES}, fast IRQ=${ux_fast}")

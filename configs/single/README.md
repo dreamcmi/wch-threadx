@@ -10,7 +10,7 @@
 
 [lx_user.h](lx_user.h) 由 `LX_INCLUDE_USER_DEFINE_FILE` 启用。库和应用统一定义 `LX_NOR_ENABLE_CONTROL_BLOCK_FOR_DRIVER_INTERFACE`，让每个回调通过控制块找到所属分区。NOR 卷关闭扩展缓存，全部读操作经过驱动，不能打开 `LX_DIRECT_READ`。
 
-[ux_user.h](ux_user.h) 由 [USBX 构建入口](../../cmake/single/usbx.cmake) 启用。纯 CDC ACM 使用同步零拷贝接口，缓冲由应用提供。V317 每次选择 USBHS 或 USBFS 单个控制器，复合设备的多个接口共用 USBHS。
+[ux_user.h](ux_user.h) 由 [USBX 构建入口](../../cmake/single/usbx.cmake) 启用。[公共配置](../ux_device_common.h)为纯 CDC ACM 启用同步零拷贝接口，缓冲由应用提供。X315 使用 USBHS，DMA 缓冲放在普通 SRAM 中。V317 每次选择 USBHS 或 USBFS 单个控制器，复合设备的多个接口共用 USBHS。
 
 每套栈默认支持一个类、两个接口和三个非控制端点，EP0 数据阶段最多 256 B。USBHS 可通过 `UX_MAX_DEVICE_ENDPOINTS` 调整端点上限，详见[并行读取](../../ports/usbx/usbhs/README.md#并行读取)。[USBFS 驱动](../../ports/usbx/usbfs/README.md)仍只使用 EP1 至 EP3。修改描述符或设备类时须同时核对端点编号和内存池容量。
 

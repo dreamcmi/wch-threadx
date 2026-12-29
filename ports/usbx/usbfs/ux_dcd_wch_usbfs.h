@@ -1,7 +1,7 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
  * @file ux_dcd_wch_usbfs.h
- * @brief WCH USBFS 全速设备控制器与 USBX 的连接接口。
+ * @brief USBFS 单缓冲设备接口，适用于 CH32H417QEU6 和 CH32V317WCU6。
  */
 #ifndef WCH_UX_DCD_USBFS_H
 #define WCH_UX_DCD_USBFS_H
@@ -19,7 +19,7 @@ void wch_usbfs_clock_init(void);
 /** @brief 经 ThreadX 统一中断入口调用，只处理硬件事务和通知线程。 */
 void wch_usbfs_isr(void);
 
-#ifdef WCH_USBX_H417
+#ifdef WCH_USBFS_RX_GAP
 /** @brief 连接 USBFS 前初始化 EP1 OUT 的单次计时器，保持停止状态。 */
 void wch_usbfs_gap_init(void);
 

@@ -1,7 +1,9 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
- * @file ux_dcd_wch_usbfs.c
- * @brief WCH USBFS 设备控制器。EP0 在工作线程分派请求，数据端点直接 DMA。
+ * @file ux_dcd_wch_usbfs_single_buffer.c
+ * @brief USBFS 单缓冲 DMA 设备控制器，适用于 CH32H417QEU6 和 CH32V317WCU6。
+ * @details 两款芯片共用逐包 DMA、软件 DATA 翻转和 EP0 请求处理。发送长度寄存器
+ *          按各自的位宽访问。当前只有 H417 接入了 TIM6、快速中断和等时 IN。
  */
 #ifdef WCH_USBX_FS
 #include "ux_dcd_wch_usbfs.h"
@@ -74,15 +76,7 @@ typedef struct
 static WCH_ENDPOINT endpoints[ENDPOINTS];
 static TX_THREAD controller;
 static TX_EVENT_FLAGS_GROUP events;
-#ifdef WCH_USBX_H417
-/* V3F 硬浮点构建为 EP0 分派和异步抢占保留完整栈帧。 */
-static _Alignas(16) UCHAR worker_stack[4096];
-#elif defined(__OPTIMIZE__)
-static _Alignas(16) UCHAR worker_stack[1024];
-#else
-/* 未优化的 USBX 控制请求分派调用层次较深，须留出异步抢占的完整帧。 */
-static _Alignas(16) UCHAR worker_stack[1536];
-#endif
+static _Alignas(16) UCHAR worker_stack[WCH_USBX_CONTROL_STACK_SIZE];
 _Static_assert(sizeof(worker_stack) >= TX_MINIMUM_STACK, "USBFS control stack too small");
 static _Alignas(4) UCHAR ep0[CONTROL_SIZE];
 /* EP0 收发共用一块硬件缓冲。把 SETUP 和数据保存到下一次请求前，允许新 SETUP 打断旧传输。 */
@@ -97,7 +91,7 @@ static volatile ULONG bus_resets, setup_count;
 
 static void connect_device(void);
 
-#ifdef WCH_USBX_H417
+#ifdef WCH_USBFS_RX_GAP
 /* 两个中断均分配给 V3F，互不嵌套。线程也必须关中断后才能更改请求归属。 */
 static UX_SLAVE_TRANSFER *gap_owner;
 
@@ -251,7 +245,7 @@ static inline UINT account_packet(WCH_ENDPOINT *slot, UX_SLAVE_TRANSFER *request
 /** @brief 只有整笔请求完成才归还缓冲并唤醒调用线程。 */
 static inline void complete(WCH_ENDPOINT *slot, UX_SLAVE_TRANSFER *request)
 {
-#ifdef WCH_USBX_H417
+#ifdef WCH_USBFS_RX_GAP
     if (slot == &endpoints[1])
         gap_stop();
 #endif
@@ -282,7 +276,7 @@ static UINT wait_for_sie(void)
     /* 锁住所有端点，不能只把当前端点改成 NAK 就交还在途的 DMA 缓冲。
      * 先撤上拉并强制复位 SIE，保持复位直到工作线程已撤销所有 USBX 请求。 */
     resetting = SIE_RECOVERY;
-#ifdef WCH_USBX_H417
+#ifdef WCH_USBFS_RX_GAP
     gap_stop();
 #endif
     NVIC_DisableIRQ(USBFS_IRQn);
@@ -329,7 +323,7 @@ static UINT iso_pause(WCH_ENDPOINT *slot)
 static UINT pause_endpoint(WCH_ENDPOINT *slot)
 {
     UX_SLAVE_TRANSFER *request = slot->active;
-#ifdef WCH_USBX_H417
+#ifdef WCH_USBFS_RX_GAP
     if (slot == &endpoints[1])
         gap_stop();
 #endif
@@ -365,7 +359,7 @@ static UINT pause_endpoint(WCH_ENDPOINT *slot)
     return finished;
 }
 
-#ifdef WCH_USBX_H417
+#ifdef WCH_USBFS_RX_GAP
 /** @brief 到期时先 NAK 并等待 SIE，只有硬件不再写入时才能归还缓冲。
  *  @details 若暂停期间又确认了一满包且还有空间，继续原请求。短包、ZLP、收满或
  *           确实空闲时才完成。总线复位及 SIE 回收仍由控制线程撤销请求。
@@ -572,7 +566,7 @@ static UINT dispatch(UX_SLAVE_DCD *dcd, UINT command, VOID *arg)
                 if (slot->active)
                 {
                     arm_packet(slot, slot->active);
-#ifdef WCH_USBX_H417
+#ifdef WCH_USBFS_RX_GAP
                     if (slot->active->ux_slave_transfer_request_actual_length)
                         gap_restart(slot, slot->active);
 #endif
@@ -640,82 +634,7 @@ static void control_in(UCHAR toggle)
     USBFSD->UEP0_TX_CTRL = toggle;
 }
 
-/** @brief 处理标准接口请求。只重置被重新选择的接口，不影响同一配置的其他接口。 */
-static UINT interface_request(UX_SLAVE_TRANSFER *request, UINT index, UINT value, UINT length)
-{
-    UX_SLAVE_DEVICE *device = &_ux_system_slave->ux_system_slave_device;
-    UX_SLAVE_INTERFACE *itf = device->ux_slave_device_first_interface;
-    while (itf && itf->ux_slave_interface_descriptor.bInterfaceNumber != index)
-        itf = itf->ux_slave_interface_next_interface;
-    if (!itf || device->ux_slave_device_state != UX_DEVICE_CONFIGURED)
-        return UX_INTERFACE_HANDLE_UNKNOWN;
-    if (request->ux_slave_transfer_request_setup[1] == UX_GET_STATUS)
-    {
-        /* USB 2.0 §9.4.5，已配置接口的两个状态字节均为零。 */
-        if (value || length != 2)
-            return UX_INVALID_PARAMETER;
-        memset(request->ux_slave_transfer_request_data_pointer, 0, 2);
-        request->ux_slave_transfer_request_phase = UX_TRANSFER_PHASE_DATA_OUT;
-        return ux_device_stack_transfer_request(request, 2, 2);
-    }
-    if (length)
-        return UX_INVALID_PARAMETER;
-    if (value != itf->ux_slave_interface_descriptor.bAlternateSetting)
-        return _ux_device_stack_control_request_process(request);
-    /* USBX 同值时直接返回。先通知等待的调用者，再清除 HALT 并从 DATA0 开始。 */
-    for (UX_SLAVE_ENDPOINT *ep = itf->ux_slave_interface_first_endpoint; ep;
-         ep = ep->ux_slave_endpoint_next_endpoint)
-    {
-#ifdef WCH_USBFS_ISO_IN
-        /* 重复选择同一个 Alt 不会重新触发类的 change 回调，保留正在运行的流。 */
-        if ((ep->ux_slave_endpoint_descriptor.bmAttributes & UX_MASK_ENDPOINT_TYPE) ==
-            UX_ISOCHRONOUS_ENDPOINT)
-            continue;
-#endif
-        ux_device_stack_transfer_abort(&ep->ux_slave_endpoint_transfer_request,
-                                       UX_TRANSFER_BUS_RESET);
-        if (resetting || dispatch(&_ux_system_slave->ux_system_slave_dcd, UX_DCD_RESET_ENDPOINT,
-                                  ep) != UX_SUCCESS)
-            return UX_TRANSFER_ERROR;
-        ep->ux_slave_endpoint_state = UX_ENDPOINT_RESET;
-    }
-    return UX_SUCCESS;
-}
-
-/** @brief 补齐 USBX v6.5.2 标准请求的边界行为。类请求和厂商请求仍由 USBX 处理。 */
-static UINT standard_request(UX_SLAVE_TRANSFER *request)
-{
-    UX_SYSTEM_SLAVE *system = _ux_system_slave;
-    UCHAR *setup = request->ux_slave_transfer_request_setup;
-    UINT type = setup[0], command = setup[1];
-    UINT value = _ux_utility_short_get(setup + 2);
-    UINT index = _ux_utility_short_get(setup + 4);
-    UINT length = _ux_utility_short_get(setup + 6);
-    if ((type == UX_REQUEST_TARGET_INTERFACE && command == UX_SET_INTERFACE) ||
-        (type == (UX_REQUEST_IN | UX_REQUEST_TARGET_INTERFACE) && command == UX_GET_STATUS))
-        return interface_request(request, index, value, length);
-    if (type == (UX_REQUEST_IN | UX_REQUEST_TARGET_ENDPOINT) && command == UX_GET_STATUS)
-    {
-        /* 上游按端点号查询前先核对完整地址。只有 EP0 可共用两个方向。 */
-        UINT number = index & ~DIRECTION;
-        if (value || length != 2 || number >= ENDPOINTS || !endpoints[number].endpoint ||
-            (number && endpoints[number].in != (index & DIRECTION)))
-            return UX_INVALID_PARAMETER;
-    }
-    if (type == UX_REQUEST_TARGET_DEVICE && command == UX_SET_CONFIGURATION && value &&
-        value == system->ux_system_slave_device.ux_slave_device_configuration_selected)
-    {
-        /* USB 2.0 §9.4.5，同值配置也要复位全部端点。让 USBX 撤销类和旧请求后重建。 */
-        if (index || length || ux_device_stack_configuration_set(0) != UX_SUCCESS || resetting)
-            return UX_TRANSFER_ERROR;
-    }
-    /* USBFS 只支持全速。上游收到类型 7 时总会尝试发送全速配置。 */
-    if (type == UX_REQUEST_IN && command == UX_GET_DESCRIPTOR &&
-        ((value >> 8) == UX_OTHER_SPEED_DESCRIPTOR_ITEM ||
-         (value >> 8) == UX_DEVICE_QUALIFIER_DESCRIPTOR_ITEM))
-        return UX_FUNCTION_NOT_SUPPORTED;
-    return _ux_device_stack_control_request_process(request);
-}
+#include "../ux_dcd_wch_requests.h"
 
 /** @brief 协议栈分派 SETUP 时允许中断，新复位或新 SETUP 到达后放弃旧响应。 */
 static void process_setup(void)
@@ -873,7 +792,7 @@ static inline void data_done(UINT number, uint8_t status)
         if (!account_packet(slot, request))
         {
             arm_packet(slot, request);
-#ifdef WCH_USBX_H417
+#ifdef WCH_USBFS_RX_GAP
             USBFSD->INT_FG = USBFS_UIF_TRANSFER;
             gap_restart(slot, request);
             return;
@@ -925,7 +844,7 @@ static void control_out(void)
 /** @brief 总线复位后仅开放 EP0。其余端点由 SET_CONFIGURATION 按描述符建立。 */
 static void reset_device(void)
 {
-#ifdef WCH_USBX_H417
+#ifdef WCH_USBFS_RX_GAP
     gap_stop();
 #endif
     USBFSD->DEV_ADDR = 0;
@@ -1061,7 +980,7 @@ UINT wch_usbfs_start(void)
     dcd->ux_slave_dcd_controller_hardware = endpoints;
     dcd->ux_slave_dcd_status = UX_DCD_STATUS_OPERATIONAL;
     wch_usbfs_clock_init();
-#ifdef WCH_USBX_H417
+#ifdef WCH_USBFS_RX_GAP
     wch_usbfs_gap_init();
 #endif
     USBFSD->BASE_CTRL = USBFS_UC_CLR_ALL | USBFS_UC_RESET_SIE;

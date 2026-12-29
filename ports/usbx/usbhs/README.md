@@ -4,12 +4,15 @@
 
 # USBHS 设备控制器
 
-[ux_dcd_wch.h](ux_dcd_wch.h) 声明控制器入口、板级时钟回调和中断回调。[ux_dcd_wch_common.h](ux_dcd_wch_common.h) 供两个设备控制器驱动（DCD）共用，处理 USBX 同步请求、标准请求、取消和控制线程。每个高速设备实例只编译对应芯片的实现。
+[ux_dcd_wch.h](ux_dcd_wch.h) 声明驱动入口、板级时钟和中断回调。[构建脚本](../../../cmake/usbx.cmake)为高速口定义 `WCH_USBX_HS`，再按 IP 选择 `WCH_USBHS_BURST` 或 `WCH_USBHS_DOUBLE_BUFFER`，两者只能选一个。启用整包空闲检测时另定义 `WCH_USBHS_RX_GAP`。
+
+两个驱动共用 [ux_dcd_wch_common.h](ux_dcd_wch_common.h) 和[标准请求处理](../ux_dcd_wch_requests.h)。销毁数据端点时，驱动先让 USBX 取消在途请求并唤醒等待线程，再关闭硬件端点、解除映射。
 
 | 设备口 | 寄存器和数据传输 | 板级时钟 | 中断向量 |
 | --- | --- | --- | --- |
-| CH32H417 P2 | [端点 DONE 与突发 DMA](ux_dcd_wch_h417.c) | [PB8、PB9 与 USBHS PLL](../../../boards/dual/usbhs.c) | [USBHS、TIM6](../../../soc/dual/usbhs_irq.S) |
-| CH32V317 P4 | [双缓冲 DMA](ux_dcd_wch.c) | [PHY](../../../boards/single/ch32v317/usbhs.c) | [USBHS](../../../soc/single/vectors.S) |
+| CH32H417 P2 | [端点 DONE 与突发 DMA](ux_dcd_wch_usbhs_burst.c) | [PB8、PB9 与 USBHS PLL](../../../boards/dual/usbhs.c) | [USBHS、TIM6](../../../soc/dual/usbhs_irq.S) |
+| CH32V317 P4 | [双缓冲 DMA](ux_dcd_wch_usbhs_double_buffer.c) | [PHY](../../../boards/single/ch32v317/usbhs.c) | [USBHS](../../../soc/single/vectors.S)、[CDC ACM 回显用的 TIM2](../../../soc/single/ch32v317/README.md) |
+| CH32X315 P1 | [端点 DONE 与突发 DMA](ux_dcd_wch_usbhs_burst.c) | [UTMI 和 USBHS](../../../boards/single/ch32x315/usbhs.c) | [USBHS、TIM2](../../../soc/single/vectors.S) |
 
 ## 启动和枚举
 
@@ -19,6 +22,16 @@
 4. 总线复位先停数据端点，再由控制线程调用 `ux_device_stack_disconnect()`，撤销类实例和在途传输。新 SETUP 和复位会使旧响应失效。挂起不等于拔线。若应用要主动断开再连接，需按 EVT 重新复位 SIE、恢复 PHY 和 EP0，再打开上拉。V317 高速连接下只切换 `USBHS_UC_DEV_PU_EN` 可能无法重新枚举。
 
 控制线程补齐 USBX v6.5.2 的几项标准请求处理。重复选择当前配置会重建所有接口，重复选择当前备用设置只重置该接口的端点。受影响的在途请求会被取消，HALT 清除，数据切换位回到 DATA0。查询已配置接口的状态返回两个零字节，查询端点状态时校验完整地址和方向。类型 7 的描述符始终描述另一种速度。全速连接时，由控制线程在同步分派期间选用高速描述符，返回前恢复原框架。
+
+## X315 P1 突发传输
+
+X315 与 H417 共用 EP0、端点 DONE 处理和突发 DMA。[CDC ACM 示例](../../../examples/USBX/Device/CdcAcmEcho/README.md#ch32x315mcu6)在普通 SRAM 中分配两块按 4 字节对齐的缓冲，交替收发。普通回显每块 4 KiB，连续回显每块 10.5 KiB，可装 21 个高速整包。EP1 OUT 先收一包，首包为 512 B 时再用突发 DMA 接收后续数据。EP2 IN 发送超过一包的数据时启用突发，零长度包单独发送。
+
+X315 和 H417 切换接收模式时，先让 EP1 返回 NAK，再同步设置 `UEP_RX_BURST` 和 `UEP_RX_RES_MODE` 的 EP1 位。突发接收时两位置 1。回到单包等待、销毁端点或总线复位时，两位都清零。
+
+如果主机和设备已约定每次传输的长度，接收线程可在两次读之间调用 `wch_usbhs_set_rx_gap(0)`。高速端口一次读多个整包时，从首包起就能用突发 DMA。此时空闲不会结束接收，主机少发数据且最后一包为整包时，需补 ZLP，否则设备会继续等待。
+
+短包或满块立即交付。收到整包但缓冲未满时，[TIM2](../../../soc/single/ch32x315/README.md) 开始单次计时。普通回显等 128 µs，连续回显等 80 µs。到期时若接收长度仍在增加，就重新计时。若没有进展，先暂停 DMA，再交付已确认的字节。这个间隔用于判断空闲，不能用来划分消息或推算往返延迟上限。
 
 ## H417 P2 突发传输
 
@@ -34,6 +47,12 @@
 ## V317 P4 双缓冲传输
 
 以下各节仅适用于 V317。初始化顺序和 DMA 选择参考 [CH32V307EVT-3.22](https://www.wch.cn/downloads/CH32V307EVT_ZIP.html) 的 `USB/USBHS/DEVICE/SimulateCDC`、`CH372Device_Double_Buffering` 以及《CH32FV2x_V3x 参考手册》第 22 章。
+
+### 整包空闲检测
+
+[P4 高速 CDC ACM 回显](../../../examples/USBX/Device/CdcAcmEcho/README.md#ch32v317wcu6-和-ch32h417qeu6)默认调用 `wch_usbhs_set_rx_gap(40)`。EP1 OUT 等待首包时不计时。首个整包到达且缓冲未满时，驱动先回填 DMA 地址，再启动 [TIM2](../../../soc/single/ch32v317/README.md)。之后每隔 40 µs 检查一次已收字节数。有新数据就重新计时，连续整包无需逐包重装 TIM2。短包、零长度包或满块直接结束接收。
+
+若字节数没有增加，驱动先让端点返回 NAK，等协议引擎空闲，再核对尚未处理的 ACK。若此时刚收到整包且仍有空间，就按新的偏移和 DATA 位重新装入两组 DMA 地址，继续接收。否则按实际长度交付。暂停、取消和复位时均停表。40 µs 是检查间隔，不能据此推算往返延迟上限。
 
 ### 整包续传
 

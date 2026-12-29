@@ -1,9 +1,13 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
- * @file ux_dcd_wch.c
- * @brief CH32V317 USBHS 设备控制器，使用双缓冲 DMA 和可选的整包快速中断入口。
+ * @file ux_dcd_wch_usbhs_double_buffer.c
+ * @brief USBHS 双缓冲 DMA 设备控制器，适用于 CH32V317WCU6。
+ * @details DATA0/1 选择两组 DMA 地址。INT_BUSY 保护事务状态，整包可走快速中断入口。
  */
 #include "ux_dcd_wch.h"
+#ifndef WCH_USBHS_DOUBLE_BUFFER
+#error "This USBHS driver requires double-buffer DMA"
+#endif
 #include "ux_device_stack.h"
 #include "ux_system.h"
 #include "ux_utility.h"
@@ -49,16 +53,26 @@ typedef struct
     uint8_t toggle;
     uint8_t in;
     uint8_t paired;
+#ifdef WCH_USBHS_RX_GAP
+    UINT gap_us;
+#endif
 } WCH_ENDPOINT;
 
 static WCH_ENDPOINT endpoints[ENDPOINTS];
+#ifdef WCH_USBHS_RX_GAP
+/* 只有 EP1 OUT 使用定时器。快中断与定时器中断均不嵌套，共享同一份进度快照。 */
+static ULONG gap_observed;
+
+/** @brief 在关中断状态下记录已确认的字节数，再开始一次空闲检测。 */
+static inline void watch_gap(const WCH_ENDPOINT *slot, ULONG actual)
+{
+    gap_observed = actual;
+    wch_hs_gap_start(slot->gap_us);
+}
+#endif
 static TX_THREAD controller;
 static TX_EVENT_FLAGS_GROUP events;
-#if defined(WCH_USBX_DUAL) && defined(__OPTIMIZE__)
-static _Alignas(16) UCHAR worker_stack[1024];
-#else
-static _Alignas(16) UCHAR worker_stack[1536];
-#endif
+static _Alignas(16) UCHAR worker_stack[WCH_USBX_CONTROL_STACK_SIZE];
 _Static_assert(sizeof(worker_stack) >= TX_MINIMUM_STACK, "USB control stack too small");
 static _Alignas(4) UCHAR ep0[CONTROL_SIZE];
 /* EP0 收发共用一块硬件缓冲。把 SETUP 和数据保存到下一次请求前，允许新 SETUP 打断旧传输。 */
@@ -143,6 +157,11 @@ static inline void arm_packet(WCH_ENDPOINT *slot, UX_SLAVE_TRANSFER *request)
     }
     dma_fence();
     *slot->response = slot->toggle | AUTO_TOGGLE;
+#ifdef WCH_USBHS_RX_GAP
+    /* 新请求不等首包超时。清除 HALT 或暂停后续收时，已有整包需要重新计时。 */
+    if (slot->gap_us && request->ux_slave_transfer_request_actual_length)
+        watch_gap(slot, request->ux_slave_transfer_request_actual_length);
+#endif
 }
 
 /** @brief 仅非零端点启用硬件自动翻转。成功事务才会切换双缓冲。
@@ -157,6 +176,10 @@ static inline UINT packet_accepted(const WCH_ENDPOINT *slot)
 /** @brief 只有整笔请求完成才归还缓冲并唤醒调用线程。 */
 static inline void complete(WCH_ENDPOINT *slot, UX_SLAVE_TRANSFER *request)
 {
+#ifdef WCH_USBHS_RX_GAP
+    if (slot->gap_us)
+        wch_hs_gap_stop();
+#endif
     dma_fence();
     slot->active = UX_NULL;
     request->ux_slave_transfer_request_status = UX_TRANSFER_STATUS_COMPLETED;
@@ -178,6 +201,9 @@ static UINT wait_for_sie(void)
     /* 锁住所有端点，不能只把当前端点改成 NAK 就交还在途的 DMA 缓冲。
      * 先撤上拉并强制复位 SIE，保持复位直到工作线程已撤销所有 USBX 请求。 */
     resetting = SIE_RECOVERY;
+#ifdef WCH_USBHS_RX_GAP
+    wch_hs_gap_stop();
+#endif
     NVIC_DisableIRQ(USBHS_IRQn);
     USBHSD->INT_EN = 0;
     USBHSD->CONTROL = USBHS_UC_CLR_ALL | USBHS_UC_RESET_SIE;
@@ -200,6 +226,10 @@ static UINT pause_endpoint(WCH_ENDPOINT *slot)
     if (!request || resetting)
         return 0;
     UINT finished = 0;
+#ifdef WCH_USBHS_RX_GAP
+    if (slot->gap_us)
+        wch_hs_gap_stop();
+#endif
 
     /* 先等正在处理的包结束，不能用软件保存的旧 DATA 位覆盖硬件翻转。
      * 改为 NAK 的同时也可能收到新令牌，写入后再确认一次才归还缓冲。 */
@@ -235,11 +265,41 @@ static UINT pause_endpoint(WCH_ENDPOINT *slot)
     return finished;
 }
 
-/** @brief 端点注销前停妥 DMA，再解除双缓冲和对应方向的使能。 */
+#ifdef WCH_USBHS_RX_GAP
+/** @brief 在统一中断入口检查 EP1 OUT，连续整包只更新快照，停稳 DMA 后才能交付。 */
+void wch_hs_gap_elapsed(void)
+{
+    WCH_ENDPOINT *slot = &endpoints[1];
+    UX_SLAVE_TRANSFER *request = slot->active;
+    if (resetting || !request || !slot->gap_us ||
+        slot->endpoint->ux_slave_endpoint_state == UX_ENDPOINT_HALTED ||
+        (USBHSD->INT_FG & USBHS_UIF_BUS_RST))
+        return;
+
+    ULONG actual = request->ux_slave_transfer_request_actual_length;
+    if (!actual)
+        return;
+    if (actual != gap_observed)
+    {
+        watch_gap(slot, actual);
+        return;
+    }
+
+    /* 上次采样后可能又有一包获 ACK。由暂停路径结算长度和 DATA 位，若是续传的
+     * 整包，按新偏移重新预装两组地址，避免在计时边界拆包或重复交付。 */
+    UINT finished = pause_endpoint(slot);
+    if (resetting || (USBHSD->INT_FG & USBHS_UIF_BUS_RST))
+        return;
+    if (!finished && request->ux_slave_transfer_request_actual_length != actual)
+        arm_packet(slot, request);
+    else
+        complete(slot, request);
+}
+#endif
+
+/** @brief 公共层撤销在途请求后，解除双缓冲和对应方向的使能。 */
 static inline void disable_endpoint(WCH_ENDPOINT *slot)
 {
-    (void)pause_endpoint(slot);
-    slot->active = UX_NULL;
     USBHSD->BUF_MODE &= ~(USBHS_UEP0_BUF_MOD << (slot - endpoints));
     USBHSD->ENDP_CONFIG &= ~endpoint_mask(slot, slot - endpoints);
 }
@@ -276,6 +336,11 @@ static inline void advance_pair(WCH_ENDPOINT *slot, UX_SLAVE_TRANSFER *request, 
             (uintptr_t)(request->ux_slave_transfer_request_data_pointer + actual + length);
         dma_fence();
     }
+#ifdef WCH_USBHS_RX_GAP
+    /* 两条中断路径都从这里续传。先回填空闲地址，只在首个整包后启动计时器。 */
+    if (slot->gap_us && actual == length)
+        watch_gap(slot, actual);
+#endif
 }
 
 #ifdef WCH_USBHS_FAST_IRQ
@@ -386,6 +451,9 @@ static void control_out(void)
 /** @brief 总线复位后仅开放 EP0。其余端点由 SET_CONFIGURATION 按描述符建立。 */
 static void reset_device(void)
 {
+#ifdef WCH_USBHS_RX_GAP
+    wch_hs_gap_stop();
+#endif
     USBHSD->DEV_AD = 0;
     USBHSD->ENDP_CONFIG = 0;
     USBHSD->ENDP_TYPE = 0;
@@ -523,6 +591,9 @@ UINT wch_usbhs_start(void)
     dcd->ux_slave_dcd_controller_hardware = endpoints;
     dcd->ux_slave_dcd_status = UX_DCD_STATUS_OPERATIONAL;
     wch_usbhs_clock_init();
+#ifdef WCH_USBHS_RX_GAP
+    wch_hs_gap_init();
+#endif
     USBHSD->CONTROL = USBHS_UC_CLR_ALL | USBHS_UC_RESET_SIE;
     /* 超过原厂要求的 10 us，不占用 ThreadX 的 SysTick。 */
     tx_thread_sleep(2);

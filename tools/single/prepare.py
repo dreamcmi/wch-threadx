@@ -413,9 +413,15 @@ def prepare_inputs(board, out, timer, integer, package, archive, heap, user_mode
         # 与 CH32V307EVT 的 MAC_RAW 示例一致，8 MHz 外部晶振同时供系统 PLL 和 PHY 的 PLL3 使用。
         hw = dict(hw, clock="SYSCLK_FREQ_96MHz_HSE", mhz=96)
     elif usbx:
-        require(board.name == "ch32v317wcu6" and not user_mode, "USBX 示例仅支持 CH32V317WCU6 纯 M 态")
-        # USBHS 使用独立 PHY PLL。系统时钟选原厂 8 MHz HSE 倍频至 144 MHz 的配置。
-        hw = dict(hw, clock="SYSCLK_FREQ_144MHz_HSE", mhz=144)
+        require(board.name in ("ch32v317wcu6", "ch32x315mcu6") and not user_mode,
+                "USBX 示例仅支持 CH32V317WCU6 和 CH32X315MCU6 纯 M 态")
+        if board.name == "ch32x315mcu6":
+            require(parse_timer(board, timer) != 2, "CH32X315 USBHS 独占 TIM2，请选 SysTick、TIM3 或 TIM4")
+            # 同原厂 USBHS/Device/SimulateCDC，20 MHz HSE 驱动 USBHS PLL，二分频给内核与总线。
+            hw = dict(hw, clock="SYSCLK_240M_CoreCLK_240M_HCLK_240M_HSE", mhz=240)
+        else:
+            # V317 使用独立的 PHY PLL，系统时钟从 8 MHz HSE 倍频至 144 MHz。
+            hw = dict(hw, clock="SYSCLK_FREQ_144MHz_HSE", mhz=144)
     elif levelx:
         require(board.name == "ch32v307rct6" and not user_mode, "LevelX 示例仅支持 CH32V307RCT6 纯 M 态")
         mhz = 96 if storage_mhz is None else storage_mhz

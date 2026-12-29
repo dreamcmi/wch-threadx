@@ -83,14 +83,19 @@ class Build:
         # 配置失败时缓存可能已经更新，不能用旧工程掩盖无效的控制器选项。
         require(self.options.get("WCH_USBX_PORT", "HS") in ("HS", "FS"),
                 "WCH_USBX_PORT 必须为 HS 或 FS，请重新配置")
-        winusb = self.options.get("WCH_USBX_WINUSB", "OFF").upper()
-        require(cmake_enabled(winusb) or winusb in {"OFF", "FALSE", "NO", "N", "0"},
-                "WCH_USBX_WINUSB 必须为布尔值，请重新配置")
+        for key in ("WCH_USBX_WINUSB", "WCH_USBX_CDC_STREAM", "WCH_USBX_V317_GAP"):
+            value = self.options.get(key, "OFF").upper()
+            if key == "WCH_USBX_V317_GAP" and value == "AUTO":
+                require(board.series == "single", "WCH_USBX_V317_GAP 仅用于单核目标，请重新配置")
+                continue
+            require(cmake_enabled(value) or value in {"OFF", "FALSE", "NO", "N", "0"},
+                    f"{key} 配置无效，请重新配置")
         choice = self.options["WCH_EXAMPLE"]
         if choice == "auto":
             choice = USER if self.user else BASIC
         elif choice == "usbx":
-            choice = "USBX/Device/WinUsbBulk" if cmake_enabled(winusb) else "USBX/Device/CdcAcmEcho"
+            winusb = cmake_enabled(self.options.get("WCH_USBX_WINUSB", "OFF"))
+            choice = "USBX/Device/WinUsbBulk" if winusb else "USBX/Device/CdcAcmEcho"
         self.example = example = ALIASES.get(choice, choice)
         require(re.fullmatch(r"(ThreadX|TraceX|FileX|LevelX|NetX|USBX)(/[A-Za-z][A-Za-z0-9]*){2}", example)
                 and info.get("example") == example and (EXAMPLES / example / "example.c").is_file(),
@@ -116,8 +121,13 @@ class Build:
         fields = dict(series=board.series, soc=board.soc, port=board.port, evt=board.lock["WCH_LABEL"],
                       threadx=board.lock["TX_TAG"], commit=board.lock["TX_REV"])
         if component == "USBX":
-            require(board.name in ("ch32v317wcu6", "ch32h417qeu6") and self.usbx_port in ("HS", "FS")
-                    and (not self.composite or self.usbx_port == "HS"), "USBX 控制器或目标不符")
+            if board.name == "ch32x315mcu6":
+                require(self.usbx_port == "HS" and example == "USBX/Device/CdcAcmEcho"
+                        and not cmake_enabled(self.options.get("WCH_USBHS_FAST_IRQ", "OFF")),
+                        "CH32X315MCU6 仅支持 USBHS CDC ACM 普通中断入口")
+            else:
+                require(board.name in ("ch32v317wcu6", "ch32h417qeu6") and self.usbx_port in ("HS", "FS")
+                        and (not self.composite or self.usbx_port == "HS"), "USBX 控制器或目标不符")
             classes = {"CdcAcmEcho": "cdc_acm", "PowerAndDescriptors": "cdc_acm", "WinUsbBulk": "winusb",
                        "Audio": "audio", "Video": "video", "Dfu": "dfu", "CdcHid": "cdc_acm;hid",
                        "CdcMsc": "cdc_acm;storage", "DualCdc": "cdc_acm"}.get(name)
@@ -585,10 +595,12 @@ def check_usbx(build, sources, symbols, paths, generated):
             expected_usb.add("WCH_USBX_WINUSB")
         elif build.usbx_classes != ["cdc_acm"]:
             expected_usb.update(("WCH_USBX_CUSTOM_CLASSES", "UX_DEVICE_ENDPOINT_BUFFER_OWNER=0"))
+    # 按芯片和控制器独立核对 CMake 选出的 IP、源文件和计时能力。
     if build.usbx_port == "FS":
+        driver = "ux_dcd_wch_usbfs_single_buffer.c"
         expected_usb.add("WCH_USBX_FS")
         if board.series == "dual":
-            expected_usb.add("WCH_USBX_H417")
+            expected_usb.update(("WCH_USBX_H417", "WCH_USBFS_RX_GAP"))
             fast = build.options.get("WCH_USBFS_FAST_IRQ_ACTIVE")
             require(fast in ("ON", "OFF"), "缺少 H417 USBFS 中断配置，请重新配置")
             if fast == "ON":
@@ -598,16 +610,38 @@ def check_usbx(build, sources, symbols, paths, generated):
                 expected_usb.add("WCH_USBFS_FAST_IRQ")
             if set(build.usbx_classes).intersection(("audio", "video")):
                 expected_usb.add("WCH_USBFS_ISO_IN")
-    elif build.usbx_port and board.series == "dual":
-        expected_usb.update(("WCH_USBX_H417", "WCH_USBX_HS"))
-    elif (build.usbx_port and not build.composite and build.integer and
-          cmake_enabled(build.options.get("WCH_USBHS_FAST_IRQ", "OFF")) and
-          cmake_enabled(build.options["WCH_FAST_SWITCH"]) and
-          not cmake_enabled(build.options.get("WCH_TRACE", "OFF"))):
-        expected_usb.add("WCH_USBHS_FAST_IRQ")
+    elif build.usbx_port == "HS" and board.soc in ("ch32h417", "ch32x315"):
+        driver = "ux_dcd_wch_usbhs_burst.c"
+        expected_usb.update(("WCH_USBX_HS", "WCH_USBHS_BURST", "WCH_USBHS_RX_GAP"))
+        if board.sdk == "X315":
+            expected_usb.add("WCH_USBX_X315")
+            require("TX_NO_WFI" in symbols, "X315 USBHS 缺少 TX_NO_WFI，请重新配置")
+        else:
+            expected_usb.add("WCH_USBX_H417")
+    elif build.usbx_port:
+        require(board.soc == "ch32v317", "未登记的 USBHS 控制器")
+        driver = "ux_dcd_wch_usbhs_double_buffer.c"
+        expected_usb.update(("WCH_USBX_HS", "WCH_USBHS_DOUBLE_BUFFER"))
+        if (not build.composite and build.integer and
+                cmake_enabled(build.options.get("WCH_USBHS_FAST_IRQ", "OFF")) and
+                cmake_enabled(build.options["WCH_FAST_SWITCH"]) and
+                not cmake_enabled(build.options.get("WCH_TRACE", "OFF"))):
+            expected_usb.add("WCH_USBHS_FAST_IRQ")
+    hs_echo = build.usbx_port == "HS" and build.example == "USBX/Device/CdcAcmEcho"
+    if cmake_enabled(build.options.get("WCH_USBX_CDC_STREAM", "OFF")):
+        require(hs_echo and "WCH_USBHS_BURST" in expected_usb,
+                "连续回显仅用于 H417 或 X315 高速 CDC ACM，请重新配置")
+        expected_usb.add("WCH_USBX_CDC_STREAM")
+    gap = build.options.get("WCH_USBX_V317_GAP", "OFF").lower()
+    v317_echo = hs_echo and board.soc == "ch32v317"
+    if (gap == "auto" and v317_echo) or cmake_enabled(gap):
+        require(v317_echo, "TIM2 空闲检测仅用于 V317 高速 CDC ACM，请重新配置")
+        expected_usb.add("WCH_USBHS_RX_GAP")
     selectors = {"WCH_USBX", "UX_INCLUDE_USER_DEFINE_FILE", "WCH_USBX_WINUSB", "WCH_USBX_FS", "WCH_USBX_HS",
                  "WCH_USBX_CUSTOM_CLASSES", "UX_DEVICE_ENDPOINT_BUFFER_OWNER", "WCH_USBFS_ISO_IN",
-                 "WCH_USBX_DUAL", "WCH_USBX_H417", "WCH_USBHS_FAST_IRQ", "WCH_USBFS_FAST_IRQ"}
+                 "WCH_USBX_DUAL", "WCH_USBX_H417", "WCH_USBX_X315", "WCH_USBX_CDC_STREAM",
+                 "WCH_USBHS_BURST", "WCH_USBHS_DOUBLE_BUFFER", "WCH_USBHS_RX_GAP", "WCH_USBFS_RX_GAP",
+                 "WCH_USBX_V317_GAP", "WCH_USBHS_FAST_IRQ", "WCH_USBFS_FAST_IRQ"}
     require(sorted(s for s in symbols if s.partition("=")[0] in selectors) == sorted(expected_usb),
             "USBX 控制器、设备类或中断入口与构建配置不符")
     if not build.usbx_port:
@@ -624,21 +658,23 @@ def check_usbx(build, sources, symbols, paths, generated):
     core, classes = ux / "common/core", ux / "common/usbx_device_classes"
     controller = "usb" + build.usbx_port.lower()
     dcd = ROOT / "ports/usbx" / controller
-    driver = "ux_dcd_wch_usbfs" if build.usbx_port == "FS" else "ux_dcd_wch"
+    api = "ux_dcd_wch_usbfs.h" if build.usbx_port == "FS" else "ux_dcd_wch.h"
     board_dir = ROOT / "boards" / board.series
     if board.series == "single":
         board_dir /= board.soc
-        require((board_dir / "usb_phy.h").is_file(), "缺少 V317 USB PHY 配置，请重新配置")
+        if board.soc == "ch32v317":
+            require((board_dir / "usb_phy.h").is_file(), "缺少 V317 USB PHY 配置，请重新配置")
     headers = (core / "inc/ux_api.h", ux / "ports/generic/inc/ux_port.h",
                ROOT / "configs" / board.series / "ux_user.h",
-               dcd / (driver + ".h"))
+               dcd / api)
+    require((ROOT / "configs/ux_device_common.h").is_file() and
+            (dcd.parent / "ux_dcd_wch_requests.h").is_file(), "缺少 USBX 公共配置或标准请求处理头文件")
     if build.usbx_port == "HS":
         headers += (dcd / "ux_dcd_wch_common.h",)
+    if board.series == "single" and "WCH_USBHS_RX_GAP" in expected_usb:
+        require((ROOT / "soc/single/usb_gap.h").is_file(), "USBHS 缺少 TIM2 计时头文件")
     require(all(p.parent in paths and p.is_file() for p in headers), "USBX 配置不完整，请重新配置")
-    # H417 和 V317 的 USBHS 共用接口头，寄存器和 DMA 实现各自独立。
-    if board.series == "dual" and build.usbx_port == "HS":
-        driver = "ux_dcd_wch_h417"
-    drivers = {board_dir / (controller + ".c"), dcd / (driver + ".c")}
+    drivers = {board_dir / (controller + ".c"), dcd / driver}
     peripheral = board.evt / "SRC/Peripheral/src"
     if board.series == "dual":
         soc = ROOT / "soc/dual"
@@ -650,7 +686,17 @@ def check_usbx(build, sources, symbols, paths, generated):
                 "H417 USBX 运行核需要独占 TIM6，请重新配置")
         rcc = peripheral / "ch32h417_rcc.c"
     else:
-        rcc = peripheral / "ch32v30x_rcc.c"
+        rcc = peripheral / ("ch32x3x5_rcc.c" if board.sdk == "X315" else "ch32v30x_rcc.c")
+    if board.series == "single" and "WCH_USBHS_RX_GAP" in expected_usb:
+        drivers.add(ROOT / "soc/single" / board.soc / "usbhs.c")
+        device = build.directory / "device"
+        header = (device / "wch_device.h").read_text(encoding="utf8").splitlines()
+        require(build.options.get("WCH_TIM") != "2" and
+                "#define WCH_TIM 2" not in header and "WCH_TIM=2" not in symbols,
+                f"{board.soc} USBHS 空闲检测独占 TIM2，请重新配置")
+        if board.sdk == "X315":
+            require(device / "clock.c" in sources and "#define WCH_TIMER_HZ 240000000u" in header,
+                    "X315 USBHS 需要 240 MHz 的系统时钟与节拍配置，请重新配置")
     required = {src for prefix in ("ux_system_", "ux_utility_", "ux_trace_", "ux_device_stack_")
                 for src in (core / "src").glob(prefix + "*.c")}
     require({"ux_system_initialize.c", "ux_device_stack_initialize.c", "ux_device_stack_transfer_request.c"}

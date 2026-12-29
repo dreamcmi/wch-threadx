@@ -1,10 +1,24 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
  * @file ux_dcd_wch_common.h
- * @brief 两种 USBHS 控制器共用的同步传输、USBX 命令和控制线程。由对应 DCD 在硬件操作之后引入。
+ * @brief CH32H417、CH32X315 和 CH32V317 共用的 USBHS 同步传输、USBX 命令和控制线程。
+ * @details 由突发 DMA 或双缓冲 DMA 驱动在定义端点操作后引入。
  */
 #ifndef UX_DCD_WCH_COMMON_H
 #define UX_DCD_WCH_COMMON_H
+
+#ifdef WCH_USBHS_RX_GAP
+static UINT rx_gap_us;
+
+UINT wch_usbhs_set_rx_gap(UINT us)
+{
+    if (us == 1u || us > 65536u)
+        return UX_INVALID_PARAMETER;
+    /* 由接收线程在两次提交之间设置。中断只读本次请求保存的间隔。 */
+    rx_gap_us = us;
+    return UX_SUCCESS;
+}
+#endif
 
 /** @brief USBX 自己通知被取消的线程，DCD 不得再释放一次信号量。 */
 static void cancel(WCH_ENDPOINT *slot)
@@ -60,8 +74,10 @@ static UINT transfer(UX_SLAVE_TRANSFER *request)
     if (request->ux_slave_transfer_request_semaphore.tx_semaphore_count)
         (void)tx_semaphore_get(&request->ux_slave_transfer_request_semaphore, TX_NO_WAIT);
     slot->active = request;
-#ifdef WCH_USBX_H417
+#ifdef WCH_USBHS_BURST
     slot->bad_length = 0;
+#endif
+#ifdef WCH_USBHS_RX_GAP
     slot->gap_us = slot == &endpoints[1] && !slot->in ? rx_gap_us : 0;
 #endif
     arm_packet(slot, request);
@@ -138,10 +154,10 @@ static UINT dispatch(UX_SLAVE_DCD *dcd, UINT command, VOID *arg)
              * PID，防止迟到的中断重新开放 STALL 或使数据错位。 */
             if (pause_endpoint(slot))
                 complete(slot, slot->active);
-#ifdef WCH_USBX_H417
+#ifdef WCH_USBHS_BURST
             else if (!resetting && slot->in && slot->burst && slot->active)
             {
-                /* H417 在突发发送中途不能可靠地读出字节进度，禁止从段首重放。 */
+                /* 突发发送中途不能可靠地读出字节进度，禁止从段首重放。 */
                 ux_device_stack_transfer_abort(slot->active, UX_TRANSFER_ERROR);
             }
 #endif
@@ -168,6 +184,10 @@ static UINT dispatch(UX_SLAVE_DCD *dcd, UINT command, VOID *arg)
         {
             if (slot != endpoints)
             {
+                /* USBX 通过 DCD 的取消路径停妥 DMA，并唤醒仍阻塞在该请求上的线程。
+                 * 此时端点映射必须有效，不能提前清空 active 或释放硬件。 */
+                if (slot->active)
+                    ux_device_stack_transfer_abort(slot->active, UX_TRANSFER_BUS_RESET);
                 disable_endpoint(slot);
             }
             slot->endpoint = UX_NULL;
@@ -231,88 +251,7 @@ static void control_in(UCHAR toggle)
     USBHSD->UEP0_TX_CTRL = toggle | ACK;
 }
 
-/** @brief 处理标准接口请求。只重置被重新选择的接口，不影响同一配置的其他接口。 */
-static UINT interface_request(UX_SLAVE_TRANSFER *request, UINT index, UINT value, UINT length)
-{
-    UX_SLAVE_DEVICE *device = &_ux_system_slave->ux_system_slave_device;
-    UX_SLAVE_INTERFACE *itf = device->ux_slave_device_first_interface;
-    while (itf && itf->ux_slave_interface_descriptor.bInterfaceNumber != index)
-        itf = itf->ux_slave_interface_next_interface;
-    if (!itf || device->ux_slave_device_state != UX_DEVICE_CONFIGURED)
-        return UX_INTERFACE_HANDLE_UNKNOWN;
-    if (request->ux_slave_transfer_request_setup[1] == UX_GET_STATUS)
-    {
-        /* USB 2.0 §9.4.5，已配置接口的两个状态字节均为零。 */
-        if (value || length != 2)
-            return UX_INVALID_PARAMETER;
-        memset(request->ux_slave_transfer_request_data_pointer, 0, 2);
-        request->ux_slave_transfer_request_phase = UX_TRANSFER_PHASE_DATA_OUT;
-        return ux_device_stack_transfer_request(request, 2, 2);
-    }
-    if (length)
-        return UX_INVALID_PARAMETER;
-    if (value != itf->ux_slave_interface_descriptor.bAlternateSetting)
-        return _ux_device_stack_control_request_process(request);
-    /* USBX 同值时直接返回。先通知等待的调用者，再清除 HALT 并从 DATA0 开始。 */
-    for (UX_SLAVE_ENDPOINT *ep = itf->ux_slave_interface_first_endpoint; ep;
-         ep = ep->ux_slave_endpoint_next_endpoint)
-    {
-        ux_device_stack_transfer_abort(&ep->ux_slave_endpoint_transfer_request,
-                                       UX_TRANSFER_BUS_RESET);
-        if (resetting || dispatch(&_ux_system_slave->ux_system_slave_dcd, UX_DCD_RESET_ENDPOINT,
-                                  ep) != UX_SUCCESS)
-            return UX_TRANSFER_ERROR;
-        ep->ux_slave_endpoint_state = UX_ENDPOINT_RESET;
-    }
-    return UX_SUCCESS;
-}
-
-/** @brief 补齐 USBX v6.5.2 标准请求的边界行为。类请求和厂商请求仍由 USBX 处理。 */
-static UINT standard_request(UX_SLAVE_TRANSFER *request)
-{
-    UX_SYSTEM_SLAVE *system = _ux_system_slave;
-    UCHAR *setup = request->ux_slave_transfer_request_setup;
-    UINT type = setup[0], command = setup[1];
-    UINT value = _ux_utility_short_get(setup + 2);
-    UINT index = _ux_utility_short_get(setup + 4);
-    UINT length = _ux_utility_short_get(setup + 6);
-    if ((type == UX_REQUEST_TARGET_INTERFACE && command == UX_SET_INTERFACE) ||
-        (type == (UX_REQUEST_IN | UX_REQUEST_TARGET_INTERFACE) && command == UX_GET_STATUS))
-        return interface_request(request, index, value, length);
-    if (type == (UX_REQUEST_IN | UX_REQUEST_TARGET_ENDPOINT) && command == UX_GET_STATUS)
-    {
-        /* 上游按端点号查询前先核对完整地址。只有 EP0 可共用两个方向。 */
-        UINT number = index & ~DIRECTION;
-        if (value || length != 2 || number >= ENDPOINTS || !endpoints[number].endpoint ||
-            (number && endpoints[number].in != (index & DIRECTION)))
-            return UX_INVALID_PARAMETER;
-    }
-    if (type == UX_REQUEST_TARGET_DEVICE && command == UX_SET_CONFIGURATION && value &&
-        value == system->ux_system_slave_device.ux_slave_device_configuration_selected)
-    {
-        /* USB 2.0 §9.4.5，同值配置也要复位全部端点。让 USBX 撤销类和旧请求后重建。 */
-        if (index || length || ux_device_stack_configuration_set(0) != UX_SUCCESS || resetting)
-            return UX_TRANSFER_ERROR;
-    }
-    if (type == UX_REQUEST_IN && command == UX_GET_DESCRIPTOR &&
-        (value >> 8) == UX_OTHER_SPEED_DESCRIPTOR_ITEM &&
-        system->ux_system_slave_speed == UX_FULL_SPEED_DEVICE)
-    {
-        /* USBX 固定从 full_speed 字段发送类型 7。只有控制线程分派请求，
-         * 全速时临时借用该字段选择高速框架，返回前恢复，仍由上游裁剪长度。 */
-        UCHAR *saved = system->ux_system_slave_device_framework_full_speed;
-        ULONG size = system->ux_system_slave_device_framework_length_full_speed;
-        system->ux_system_slave_device_framework_full_speed =
-            system->ux_system_slave_device_framework_high_speed;
-        system->ux_system_slave_device_framework_length_full_speed =
-            system->ux_system_slave_device_framework_length_high_speed;
-        UINT status = _ux_device_stack_control_request_process(request);
-        system->ux_system_slave_device_framework_full_speed = saved;
-        system->ux_system_slave_device_framework_length_full_speed = size;
-        return status;
-    }
-    return _ux_device_stack_control_request_process(request);
-}
+#include "../ux_dcd_wch_requests.h"
 
 /** @brief 协议栈分派 SETUP 时允许中断，新复位或新 SETUP 到达后放弃旧响应。 */
 static void process_setup(void)
@@ -391,7 +330,7 @@ static void worker(ULONG input)
         if ((pending & (POWER_EVENT | RESET_EVENT)) == POWER_EVENT && !resetting &&
             _ux_system_slave->ux_system_slave_device.ux_slave_device_state == UX_DEVICE_CONFIGURED)
         {
-#ifdef WCH_USBX_H417
+#ifdef WCH_USBHS_BURST
             UINT now = !!(USBHSD->MIS_ST & USBHS_UDMS_SUSPEND);
 #else
             UINT now = !!(USBHSD->MIS_ST & USBHS_UMS_SUSPEND);

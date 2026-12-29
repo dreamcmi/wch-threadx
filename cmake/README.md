@@ -16,7 +16,7 @@
 | [threadx.cmake](threadx.cmake) | 构建公共 ThreadX 库，配置性能信息宏与可选的 [TraceX 追踪](../docs/tracex.md)，登记镜像与内核库 |
 | [netx.cmake](netx.cmake) | NetX Duo、独立及集成模式 Crypto、NetX Secure 的静态库和端口头校验，生成青稞 `nx_port.h` 和 [TLS 接收副本](../docs/netxduo.md#tls-连接关闭) |
 | [netx-addons.cmake](netx-addons.cmake) | 按所选 NetX 示例及 `WCH_NETX_ADDONS` 装配官方 Addons（DHCP/DNS/mDNS/MQTT/Web/SNTP/FTP/TFTP 等），按需链接 FileX |
-| [usbx.cmake](usbx.cmake) | 按所选 [USBX 示例](../examples/USBX/README.md)动态装配 USBX 设备栈、Generic 端口与对应设备类（CDC ACM / HID / MSC / Audio / Video / DFU / WinUSB / 复合设备） |
+| [usbx.cmake](usbx.cmake) | 按[控制器 IP](../ports/usbx/README.md)选择驱动，按所选 [USBX 示例](../examples/USBX/README.md)动态装配 USBX 设备栈、Generic 端口与对应设备类（CDC ACM / HID / MSC / Audio / Video / DFU / WinUSB / 复合设备） |
 | [dual/](dual/README.md) | 处理双核 H4 的时基、启动、链接脚本、引导、AMP、NetX Duo 与 USBFS 装配 |
 | [single/](single/README.md) | 从单核清单取料号参数，检查选项，准备原厂文件副本并构建单一镜像 |
 

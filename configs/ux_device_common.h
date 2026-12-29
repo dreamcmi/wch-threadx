@@ -1,0 +1,42 @@
+/**
+ * SPDX-License-Identifier: Apache-2.0
+ * @file ux_device_common.h
+ * @brief CH32H417、CH32X315 和 CH32V317 共用的 USBX 设备容量、缓冲归属和 CDC ACM 策略。
+ */
+#ifndef WCH_UX_DEVICE_COMMON_H
+#define WCH_UX_DEVICE_COMMON_H
+
+#define UX_DEVICE_SIDE_ONLY
+#ifndef UX_MAX_SLAVE_CLASS_DRIVER
+#define UX_MAX_SLAVE_CLASS_DRIVER 1
+#endif
+#ifndef UX_MAX_SLAVE_INTERFACES
+#define UX_MAX_SLAVE_INTERFACES 2
+#endif
+#ifndef UX_MAX_DEVICE_INTERFACES
+#define UX_MAX_DEVICE_INTERFACES 2
+#endif
+#ifndef UX_MAX_DEVICE_ENDPOINTS
+#define UX_MAX_DEVICE_ENDPOINTS 3
+#endif
+#ifndef UX_SLAVE_REQUEST_CONTROL_MAX_LENGTH
+#define UX_SLAVE_REQUEST_CONTROL_MAX_LENGTH 256
+#endif
+#ifndef UX_DEVICE_ENDPOINT_BUFFER_OWNER
+#define UX_DEVICE_ENDPOINT_BUFFER_OWNER 1
+#endif
+
+/* 兼容原 V317 双口配置，WinUSB 只属于高速端口。 */
+#if defined(WCH_USBX_WINUSB) && !(defined(WCH_USBX_DUAL) && defined(WCH_USBX_FS))
+#define WCH_USBX_BULK
+#elif !defined(WCH_USBX_CUSTOM_CLASSES)
+#define UX_DEVICE_CLASS_CDC_ACM_TRANSMISSION_DISABLE
+#define UX_DEVICE_CLASS_CDC_ACM_ZERO_COPY
+/* 连续回显由发送线程在数据流末尾补 ZLP，避免每个 DMA 块都结束主机读请求。 */
+#ifndef WCH_USBX_CDC_STREAM
+#define UX_DEVICE_CLASS_CDC_ACM_WRITE_AUTO_ZLP
+#endif
+#endif
+#define UX_PERIODIC_RATE TX_TIMER_TICKS_PER_SECOND
+
+#endif

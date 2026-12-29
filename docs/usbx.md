@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0
      @file usbx.md
-     @brief USBX 设备栈在 CH32H417 和 CH32V317 上的接入、实测与移植方法。 -->
+     @brief USBX 设备栈在 CH32H417、CH32V317 和 CH32X315 上的接入、实测与移植方法。 -->
 
 # USBX 设备协议栈
 
@@ -11,12 +11,19 @@
 | 实板 | 设备口与运行核 | 构建预设与说明 |
 | --- | --- | --- |
 | CH32H417QEU6-R0-1V1 | P1 USBFS，V3F 单核纯 M 态 | `dual-usbx-fs` / `dual-usbx-fs-winusb`，见 [USBX 示例总表](../examples/USBX/README.md) |
-| CH32H417QEU6-R0-1V1 | P2 USBHS，V3F 或 V5F 单核纯 M 态 | `dual-usbx-hs` / `dual-usbx-hs-winusb` / `dual-usbx-composite`，见 [USBX 示例总表](../examples/USBX/README.md) |
+| CH32H417QEU6-R0-1V1 | P2 USBHS，V3F 或 V5F 单核纯 M 态 | `dual-usbx-hs` / `dual-usbx-hs-stream` / `dual-usbx-hs-winusb` / `dual-usbx-composite`，见 [USBX 示例总表](../examples/USBX/README.md) |
 | CH32V317WCU6 | P4 USBHS 或 P6 USBFS，纯 M 态 | [V317 单口预设](../cmake/single/README.md#usbx-设备) |
+| CH32X315MCU6 | P1 USBHS，V3F 纯 M 态 | `single-usbx-x315` / `single-usbx-x315-stream`，仅 [CDC ACM 回显](#x315-p1-高速-cdc-acm) |
 
 截至 2026-12-29，H417 上 13 个示例通过主机短测。P1 的 [Audio 和 Video 等时 IN](../ports/usbx/usbfs/README.md#等时-in) 已分别验证音频采样和视频帧。复合设备使用 P2 高速口。
 
 [PowerAndDescriptors](../examples/USBX/Device/PowerAndDescriptors/README.md) 仅部分验证。P1 的描述符、CDC 状态查询和拔插事件符合预期。关闭串口等待 55 秒，未观察到主机授权远程唤醒或空闲挂起。拔插触发的挂起与恢复事件不能证明主动唤醒，当前 DCD 尚未实现设备主动远程唤醒。
+
+## X315 P1 高速 CDC ACM
+
+CH32X315MCU6 从 SRAM 运行时，Windows 确认 P1 以 USB 2.0 High-Speed 枚举，EP1 OUT 和 EP2 IN 的最大包长均为 512 B。[突发 DMA 与 TIM2 空闲计时](../ports/usbx/usbhs/README.md#x315-p1-突发传输)已上板验证。普通回显已验证短包、整包、跨包和重开串口。`single-usbx-x315-stream` 用于主机持续读写的场景，已通过多轮 64 MiB 随机数据回显的逐字节比对。Flash 冷启动尚未验证。接线、构建和主机操作见 [CDC ACM 回显](../examples/USBX/Device/CdcAcmEcho/README.md#ch32x315mcu6)。
+
+在这块板上，内核空闲时执行 `WFI` 后仍能收到 SETUP 中断，但 EP0 缓冲区里没有有效请求，Windows 枚举失败。[X315 USBX 配置](../cmake/single/usbx.cmake)因此定义了 `TX_NO_WFI`，空闲功耗可能增加。其他 X315 示例的空闲策略不变。
 
 ## H417 P1 全速设备
 
@@ -24,7 +31,7 @@
 
 ### 接入与收发
 
-1. 按 [USBX 示例总表](../examples/USBX/README.md)构建。移植到自己的 V3F 工程时，沿用[设备栈源文件清单](../cmake/usbx.cmake)、[H417 构建选项](../cmake/dual/usbx.cmake)和 [ux_user.h](../configs/dual/ux_user.h)。设备栈、驱动与应用共用 `UX_INCLUDE_USER_DEFINE_FILE`、`WCH_USBX`、`WCH_USBX_FS` 和 `WCH_USBX_H417`。WinUSB 另加 `WCH_USBX_WINUSB`。
+1. 按 [USBX 示例总表](../examples/USBX/README.md)构建。移植到自己的 V3F 工程时，沿用[设备栈源文件清单](../cmake/usbx.cmake)、[H417 构建选项](../cmake/dual/usbx.cmake)、[ux_user.h](../configs/dual/ux_user.h) 和[公共配置](../configs/ux_device_common.h)。设备栈、驱动与应用共用 `UX_INCLUDE_USER_DEFINE_FILE`、`WCH_USBX`、`WCH_USBX_FS`、`WCH_USBX_H417` 和 `WCH_USBFS_RX_GAP`。WinUSB 另加 `WCH_USBX_WINUSB`。
 2. 加入[板级下拉与时钟](../boards/dual/usbfs.c)、[全速驱动](../ports/usbx/usbfs/README.md)、[TIM6 计时](../soc/dual/usbfs.c)和[中断向量](../soc/dual/usbfs_irq.S)。保留 SysTick0 作为 ThreadX 时基，独占 TIM6。在线程里完成 USBX 和类初始化，再调用 `wch_usbfs_start()`。启动后禁止用 EVT 的 SysTick 延时函数。
 3. 收发线程共用四块字对齐的 1 KiB 缓冲。设备未配置时接收线程等待信号量，配置后读请求等待首包，空闲时不再每 2 ms 超时返回。短包或满块立即交付。收到 64 B 整包且仍有空间时，重启 TIM6 单次计时，包间空闲达到 155 µs 后交付已收字节。这个间隔不能用作业务消息边界。
 4. Release 默认开启 `WCH_USBFS_FAST_IRQ`。仅连续整包续传可在关中断期间更新 DMA 和 DATA 位并直接返回。硬浮点构建保护调用者的浮点寄存器和 FCSR。末包、控制请求、复位及 TIM6 到期都经过 ThreadX 统一入口。调试、无优化、TraceX 或显式关闭快入口时，全部走常规路径。
@@ -70,7 +77,9 @@
 
 主工程的 [CDC ACM](../examples/USBX/Device/CdcAcmEcho/example.c) 与 [WinUSB](../examples/USBX/Device/WinUsbBulk/example.c) 回显示例交替使用双缓冲块。高速协商成功后，批量 OUT 和 IN 最大包长均为 512 B。OUT 等待首包时不轮询，收到短包就交付。若首包是整包且仍有空间，驱动继续用突发 DMA 接收。收满、收到短包或检测到空闲时，线程按实际长度回送。
 
-[H417 构建配置](../cmake/dual/usbx.cmake)选择 `WCH_USBX_PORT=HS`。移植时为 USBHS 保留 TIM6，ThreadX 节拍可用 V3F 的 SysTick0 或 V5F 的 SysTick1。[USBX 公共初始化](../examples/USBX/common/ux_example_common.c)用 `wch_usbhs_set_rx_gap(40)` 设置收包间隔。首个整包到达且缓冲区仍有空间时，[驱动](../ports/usbx/usbhs/ux_dcd_wch_h417.c)启动 TIM6 单次计时。40 µs 后若接收长度有增长就重新计时。这个间隔只用于交付未满的缓冲区，应用协议需要自行约定消息长度或分隔符。
+[H417 构建配置](../cmake/dual/usbx.cmake)选择 `WCH_USBX_PORT=HS` 并定义 `WCH_USBX_H417`。[公共构建脚本](../cmake/usbx.cmake)为突发 DMA 定义 `WCH_USBX_HS`、`WCH_USBHS_BURST` 和 `WCH_USBHS_RX_GAP`。移植时为 USBHS 保留 TIM6，ThreadX 节拍可用 V3F 的 SysTick0 或 V5F 的 SysTick1。[USBX 公共初始化](../examples/USBX/common/ux_example_common.c)用 `wch_usbhs_set_rx_gap(40)` 设置收包间隔。首个整包到达且缓冲区仍有空间时，[驱动](../ports/usbx/usbhs/ux_dcd_wch_usbhs_burst.c)启动 TIM6 单次计时。40 µs 后若接收长度有增长就重新计时。这个间隔只用于交付未满的缓冲区，应用协议需要自行约定消息长度或分隔符。
+
+P2 与 X315 共用突发接收逻辑。切换 EP1 OUT 时，驱动在 NAK 期间同步设置 `UEP_RX_BURST` 和 `UEP_RX_RES_MODE`。普通回显沿用 USBX 自动补 ZLP 的方式。主机能持续提交读请求时，可选 [`dual-usbx-hs-stream`](../examples/USBX/Device/CdcAcmEcho/README.md#连续回显) 让满块之间直接续发。下文的历史实测未覆盖这两项改动。
 
 ### P2 排错
 
@@ -100,12 +109,14 @@ CH32V317WCU6 使用外部 8 MHz 晶振倍频到 144 MHz，高速 PHY PLL 从 HSE
 
 板子上两个 USB 口各有一套独立的设备控制器驱动（DCD）：
 
-- P4 高速口（USBHS，PB6 / PB7）对应 [ports/usbx/usbhs/ux_dcd_wch.c](../ports/usbx/usbhs/ux_dcd_wch.c)。非零数据端点使用硬件双缓冲 DMA 预装和自动翻转 DATA0/1，一个端点号只配一个方向。纯整数 M 态且关闭 TraceX 时，默认开启快速整包续传入口（`WCH_USBHS_FAST_IRQ`），连续整包直接在关中断里换 DMA 地址续传，不走完整的 ThreadX 现场保存和调度，碰到尾包、短包、控制请求或复位再转回完整入口唤醒线程。数据端点上限可通过 `UX_MAX_DEVICE_ENDPOINTS` 调整（默认 3，硬件上限 15），可扩成多条批量 IN 管道并行上行。
-- P6 全速口（USBFS，PA11 / PA12）对应 [ports/usbx/usbfs/ux_dcd_wch_usbfs.c](../ports/usbx/usbfs/ux_dcd_wch_usbfs.c)。驱动走单缓冲模式，逐包把应用缓冲区设成 DMA 基址并由软件翻转 DATA 位，目前支持 EP1～EP3。
+- P4 高速口（USBHS，PB6 / PB7）对应 [双缓冲驱动](../ports/usbx/usbhs/ux_dcd_wch_usbhs_double_buffer.c)。非零数据端点使用硬件双缓冲 DMA 预装和自动翻转 DATA0/1，一个端点号只配一个方向。纯整数 M 态且关闭 TraceX 时，默认开启快速整包续传入口（`WCH_USBHS_FAST_IRQ`），连续整包直接在关中断里换 DMA 地址续传，不走完整的 ThreadX 现场保存和调度，碰到尾包、短包、控制请求或复位再转回完整入口唤醒线程。数据端点上限可通过 `UX_MAX_DEVICE_ENDPOINTS` 调整（默认 3，硬件上限 15），可扩成多条批量 IN 管道并行上行。
+- P6 全速口（USBFS，PA11 / PA12）对应 [单缓冲驱动](../ports/usbx/usbfs/ux_dcd_wch_usbfs_single_buffer.c)。驱动走单缓冲模式，逐包把应用缓冲区设成 DMA 基址并由软件翻转 DATA 位，目前支持 EP1～EP3。
 
 两套驱动都在优先级 3 的内部控制线程里处理 EP0，补齐了 USBX v6.5.2 的重复 `SetConfiguration`、`SetInterface` 和端点状态校验等标准请求。遇到协议引擎（SIE）异常持续忙时，驱动会强停 DMA、等 600 ms 后复位重枚举；如果连 DMA 都确认停不下来，会直接调用 `wch_panic` 停机保护内存。
 
 CDC ACM 开启 `UX_DEVICE_ENDPOINT_BUFFER_OWNER=1` 和 `UX_DEVICE_CLASS_CDC_ACM_ZERO_COPY`，批量数据直接 DMA 进出应用缓冲。WinUSB 带 Microsoft OS 1.0 描述符，Windows 自动绑定系统 WinUSB 驱动，不分配 COM 口。两个示例均可选择 P4 或 P6。[当前构建](../cmake/single/README.md#usbx-设备)每个镜像只启用一个控制器，`WCH_USBX_PORT` 仅接受 `HS` 或 `FS`。
+
+P4 高速 CDC ACM 回显默认用 [TIM2 检查整包后的空闲间隔](../ports/usbx/usbhs/README.md#整包空闲检测)。检查间隔为 40 µs。需要把 TIM2 留给 ThreadX 时，配置时加 `-DWCH_USBX_V317_GAP=OFF`。下表的历史数据未覆盖这项改动。
 
 V317 当前支持 Device 模式的控制、批量和中断传输，未实现等时传输、远程唤醒、同端点号双向复用以及 USB Host。
 
@@ -153,18 +164,22 @@ cmake --build --preset $preset
 #### 第一步：准备文件
 
 - USBX 官方源码（`v6.5.2.202603_rel`）：头文件加 `common/core/inc` 和 `ports/generic/inc`（用 CDC ACM 再加 `common/usbx_device_classes/inc`）；源文件只编设备栈需要的 `common/core/src/` 下 `ux_system_*.c`、`ux_utility_*.c`、`ux_trace_*.c`、`ux_device_stack_*.c`（用 CDC ACM 再加 `common/usbx_device_classes/src/ux_device_class_cdc_acm_*.c`）。
-- 本仓库驱动和配置：拷 `configs/single/ux_user.h` 到头文件路径，按需修改接口数、端点数和 EP0 长度。走 P4 高速口拷 `ports/usbx/usbhs/ux_dcd_wch.[ch]`、`boards/single/ch32v317/usbhs.c`、`boards/single/ch32v317/usb_phy.h`；走 P6 全速口拷 `ports/usbx/usbfs/ux_dcd_wch_usbfs.[ch]`、`boards/single/ch32v317/usbfs.c`、`boards/single/ch32v317/usb_phy.h`。
-- `usbhs.c`、`usbfs.c` 和 `ux_dcd_wch_usbfs.c` 顶部有 `#ifdef WCH_USBX` / `WCH_USBX_FS` 保护，移植时记得在工程宏里加上（或直接去掉保护），否则链接会报找不到函数。驱动停机路径调用了 `wch_fault.h` 的 `wch_panic()`，沿用 ThreadX 端口的实现即可。
+- 保留 [configs/single/ux_user.h](../configs/single/ux_user.h) 与 [configs/ux_device_common.h](../configs/ux_device_common.h) 的相对目录。两个端口都要用 [usb_phy.h](../boards/single/ch32v317/usb_phy.h)、[标准请求处理](../ports/usbx/ux_dcd_wch_requests.h)和 ThreadX 的 `wch_fault.h`。
+- P4 高速口编译 [板级 usbhs.c](../boards/single/ch32v317/usbhs.c) 和 [USBHS 双缓冲驱动](../ports/usbx/usbhs/ux_dcd_wch_usbhs_double_buffer.c)。保留同目录的 `ux_dcd_wch.h` 和 `ux_dcd_wch_common.h`。启用整包空闲检测时，再加入 [TIM2 驱动](../soc/single/ch32v317/usbhs.c)和[共用计时代码](../soc/single/usb_gap.h)。
+- P6 全速口编译 [板级 usbfs.c](../boards/single/ch32v317/usbfs.c) 和 [USBFS 单缓冲驱动](../ports/usbx/usbfs/ux_dcd_wch_usbfs_single_buffer.c)，保留同目录的 `ux_dcd_wch_usbfs.h`。
 
 #### 第二步：加编译宏与绑定中断
 
-全局定义 `UX_INCLUDE_USER_DEFINE_FILE` 和 `WCH_USBX`。走全速口加 `WCH_USBX_FS`；复用示例 WinUSB 类加 `WCH_USBX_WINUSB`。
+全局定义 `UX_INCLUDE_USER_DEFINE_FILE` 和 `WCH_USBX`。P4 加 `WCH_USBX_HS` 与 `WCH_USBHS_DOUBLE_BUFFER`，启用 TIM2 时再加 `WCH_USBHS_RX_GAP`。P6 加 `WCH_USBX_FS`。复用示例 WinUSB 类时加 `WCH_USBX_WINUSB`。
 
 在大写 `.S` 汇编文件里绑定中断。初次移植先用统一入口：
 
 ```asm
 #include "wch_irq.h"
     WCH_THREADX_IRQ USBHS_IRQHandler, wch_usbhs_isr   /* 高速口 */
+#ifdef WCH_USBHS_RX_GAP
+    WCH_THREADX_IRQ TIM2_IRQHandler, wch_hs_gap_isr
+#endif
     /* WCH_THREADX_IRQ USBFS_IRQHandler, wch_usbfs_isr   全速口 */
 ```
 
@@ -182,6 +197,9 @@ ux_device_stack_initialize(high_speed_desc, sizeof(high_speed_desc),
                            languages, sizeof(languages), UX_NULL);
 /* 注册 CDC ACM 类，或注册自定义 WinUSB 类 + Microsoft 扩展 */
 ux_device_stack_class_register(...);
+#ifdef WCH_USBHS_RX_GAP
+wch_usbhs_set_rx_gap(40u);  /* P4 高速 CDC ACM，单位 µs */
+#endif
 wch_usbhs_start();   /* 全速口调 wch_usbfs_start() */
 ```
 

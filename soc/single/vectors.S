@@ -11,6 +11,10 @@
     WCH_THREADX_IRQ ETH_IRQHandler, wch_eth_isr
 #endif
 #if defined(WCH_USBX) && !defined(WCH_USBX_FS)
+#ifdef WCH_USBHS_RX_GAP
+    /* EP1 空闲到期可唤醒读线程，必须经统一入口保存现场并在中断退出时调度。 */
+    WCH_THREADX_IRQ TIM2_IRQHandler, wch_hs_gap_isr
+#endif
 #ifdef WCH_USBHS_FAST_IRQ
 #if defined(__riscv_flen) || defined(WCH_USER_MODE) || defined(__riscv_32e)
 #error "USBHS direct continuation requires RV32I integer-only machine mode"

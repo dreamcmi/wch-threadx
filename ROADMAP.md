@@ -36,5 +36,7 @@ CH564、CH581M 目前使用 MRS3 自带的 NoneOS 模板，官网放出 EVT 后�
 - [NetX Duo](docs/netxduo.md) 在 V307、V317 与双核 H417（V3F/V5F/AMP）已通过直连回显验证。待补 V307 连续短段压测、交换机多机、物理拔插网线和长时间老化，按板型扩展外置 PHY。
 - [Addons、Secure 与 Crypto](examples/NetX/README.md) 已整理为按协议拆分的 38 个独立 NetX Duo 示例（覆盖 IP/ARP/ICMP/TCP/UDP/DHCP/DNS/mDNS/MQTT/HTTP/HTTPS/TLS/SNTP/FTP/TFTP/IPv6/Crypto/性能基准）。历史直连验证已在 H417 AMP 与 NUCLEO-H563ZI 覆盖主要协议栈；加密客户端仍需接入可信时钟。
 - [USBX](docs/usbx.md) 的 14 个设备及复合设备示例中，13 个在 H417 通过主机短测。P1 全速已支持 [Audio 和 Video 的等时 IN](ports/usbx/usbfs/README.md#等时-in)。[PowerAndDescriptors](examples/USBX/Device/PowerAndDescriptors/README.md) 仅验证了描述符、CDC 查询和拔插事件，未观察到主机授权远程唤醒或空闲挂起。后续补设备主动远程唤醒、等时 OUT、USB Host HCD 与 OTG 驱动。V317 P4/P6 的历史回显结果见 [V317 实测](docs/usbx.md#v317-实测)。
+- [高速 CDC ACM 回显](examples/USBX/Device/CdcAcmEcho/README.md)已完成 H417 P2 突发接收响应模式、连续回显和 V317 P4 整包空闲检测的构建与离线验证。后续在两块板上核对 512 B 往返延迟、连续传输和断线重连。
+- [X315 P1 高速 CDC ACM](docs/usbx.md#x315-p1-高速-cdc-acm) 已在 SRAM 中通过实板回显。后续验证 Flash 冷启动，排查空闲时执行 `WFI` 后 EP0 收不到有效 SETUP 数据的原因。
 
 后续按板子的屏幕、RAM 和射频条件验证 GUIX 与无线协议栈共存，分别提供独立示例和回归。

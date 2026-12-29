@@ -72,7 +72,7 @@ python tools/mrs.py build/examples/dual-release
 
 - CH32V307RCT6 的 FileX 和 LevelX 示例按介质分开导出。片内 Flash 用 `python tools/mrs.py build/examples/single-levelx-v307-internal`，外部 SPI NOR 用 `python tools/mrs.py build/examples/single-levelx-v307-spi`。导出器核对 `WCH_LEVELX_MEDIA`、镜像清单、编译宏和实际驱动，只保留选中介质的源文件。更改 `WCH_STORAGE_MHZ` 后要重新配置、构建并导出。切换介质时请打开对应构建目录下的 `mrs3/ThreadX_CH32V307RCT6/ThreadX_CH32V307RCT6.wvproj`。保留片内卷时，烧录前还需确认工具只擦除程序占用的页，避免整片擦除。
 - H417 USBFS 只导出 `V3Only`。CDC ACM 用 `python tools/mrs.py build/examples/dual-usbx-fs`，WinUSB 用 `python tools/mrs.py build/examples/dual-usbx-fs-winusb`。打开对应目录下的 `mrs3/V3Only/ThreadX_V3Only.wvsln`。导出器按 CMake 的实际配置选择快速中断入口。保留 `Board/usbfs.c` 和 `SoC/usbfs.c` 两个同名文件，分别负责 P1 接线和 TIM6 计时。用 CMake 产物烧录时选 `v3f.bin`。
-- H417 USBHS 使用 P2，导出 `V3Only` 和 `V5Only` 两种独立运行模式。CDC ACM 用 `python tools/mrs.py build/examples/dual-usbx-hs`，WinUSB 用 `python tools/mrs.py build/examples/dual-usbx-hs-winusb`。V5F 单核运行时打开 `mrs3/V5Only/ThreadX_V5Only.wvsln`，保留 V3F 引导工程和两核各自的 `Generated/layout.ld`。V5F 脚本把 `.usb_dma` 放在 USBHS 可访问的 SRAM 中，V3F 引导脚本检查堆栈与该区域是否重叠。使用 CMake 产物时，V3F 选 `v3f.bin`，V5F 选 `v5f_pair.bin`。
+- H417 USBHS 使用 P2，导出 `V3Only` 和 `V5Only` 两种独立运行模式。CDC ACM 用 `python tools/mrs.py build/examples/dual-usbx-hs`，连续回显用 `python tools/mrs.py build/examples/dual-usbx-hs-stream`，WinUSB 用 `python tools/mrs.py build/examples/dual-usbx-hs-winusb`。V5F 单核运行时打开 `mrs3/V5Only/ThreadX_V5Only.wvsln`，保留 V3F 引导工程和两核各自的 `Generated/layout.ld`。V5F 脚本把 `.usb_dma` 放在 USBHS 可访问的 SRAM 中，V3F 引导脚本检查堆栈与该区域是否重叠。使用 CMake 产物时，V3F 选 `v3f.bin`，V5F 选 `v5f_pair.bin`。
 - `single-netx-crypto-v317` 和 `dual-netx-crypto` 只引入独立 Crypto 库，无需以太网。双核预设保留三种模式，AMP 由 V5F 运行 Crypto 示例。
 - `dual-netx-http`、`dual-netx-https`、`dual-netx-mqtt`、`dual-netx-tls` 和 `dual-netx-ipv6` 导出 `V5Only`、`AMP`。网络示例在 V5F 上运行。导出器按需加入 FileX，TLS 工程使用[接收副本](../docs/netxduo.md#tls-连接关闭)，上游同名文件不重复编译。
 - `dual-filex` 与 `dual-levelx` 的 RAM 示例导出 `V5Only`、`AMP`。H417 片内 NOR 配置只导出 `V5Only`，运行前先核对[存储分区](../boards/dual/README.md#片内-flash-存储分区)。
@@ -91,6 +91,6 @@ python tools/mrs.py build/examples/dual-netx-https
 使用已导出的工程时，请注意以下事项。
 
 - 新增示例源文件、修改 Addons 列表、整数模式、定时器编号、[TraceX 追踪选项](../docs/tracex.md)或切换 Debug / Release 预设后，先确认 CMake 配置成功，再运行 `mrs.py` 重新导出，避免旧工程自动编译无关文件。
-- H417 USBFS、USBHS 和 [V317 预设](../cmake/single/README.md#usbx-设备)共用 [USBX 示例集](../examples/USBX/README.md)。切换控制器或设备类后请重新配置。H417 和 V317 的 USBHS 共用接口头，CMake 按芯片选择 `ux_dcd_wch_h417.c` 或 `ux_dcd_wch.c`。
+- [单核 USBX 预设](../cmake/single/README.md#usbx-设备)与 H417 共用 [USBX 示例集](../examples/USBX/README.md)。切换控制器或设备类后请重新配置并导出。导出时会按[控制器 IP](../ports/usbx/README.md)核对驱动文件和编译宏。V317 P4 高速 CDC ACM 回显启用空闲检测时另含 [TIM2 驱动](../soc/single/ch32v317/usbhs.c)。X315 仅支持 P1 高速 CDC ACM 回显。
 - `WCH_USBX_PORT` 只接受 `HS` 或 `FS`。复合设备共用一个高速控制器，例如 `dual-usbx-composite` 使用 H417 P2。
 - 仓库的自动化验证针对 CMake 产物。`mrs.py` 已验证工程导出，MRS3 图形界面里的编译、烧录和单步调试列在[适配计划](../ROADMAP.md)中。

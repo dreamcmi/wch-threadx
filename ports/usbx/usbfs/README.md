@@ -4,7 +4,7 @@
 
 # USBFS 全速设备控制器
 
-[ux_dcd_wch_usbfs.h](ux_dcd_wch_usbfs.h) 声明启动函数、板级时钟回调和中断入口。[ux_dcd_wch_usbfs.c](ux_dcd_wch_usbfs.c) 为 CH32V317 和 CH32H417 实现 USBX 设备控制器驱动（DCD）。两款芯片共用控制传输、端点管理、DMA 和异常恢复逻辑。
+[ux_dcd_wch_usbfs.h](ux_dcd_wch_usbfs.h) 声明启动函数、板级时钟回调和中断入口。[ux_dcd_wch_usbfs_single_buffer.c](ux_dcd_wch_usbfs_single_buffer.c) 为 CH32V317 和 CH32H417 实现 USBX 设备控制器驱动（DCD）。两款芯片共用[标准请求处理](../ux_dcd_wch_requests.h)、控制传输、端点管理、DMA 和异常恢复逻辑。
 
 | 芯片 | 板级初始化 | 中断绑定 | 寄存器和时序依据 |
 | --- | --- | --- | --- |
@@ -13,7 +13,7 @@
 
 ## 接入
 
-1. 为 USBFS 设备栈和应用定义 `WCH_USBX_FS`，[H417 构建](../../../cmake/dual/usbx.cmake)另定义 `WCH_USBX_H417`。在线程里调用 [ux_example_stack_start()](../../../examples/USBX/common/ux_example_common.c) 初始化 USBX 内存池和设备框架，注册设备类后调用 `ux_example_dcd_start()`。全速配置下该函数调用 `wch_usbfs_start()`。
+1. 为 USBFS 设备栈和应用定义 `WCH_USBX_FS`，[H417 构建](../../../cmake/dual/usbx.cmake)另定义 `WCH_USBX_H417` 和 `WCH_USBFS_RX_GAP`。在线程里调用 [ux_example_stack_start()](../../../examples/USBX/common/ux_example_common.c) 初始化 USBX 内存池和设备框架，注册设备类后调用 `ux_example_dcd_start()`。全速配置下该函数调用 `wch_usbfs_start()`。
 2. 板级回调 `wch_usbfs_clock_init()` 提供 48 MHz 时钟并设置中断优先级。驱动复位协议引擎后通过 ThreadX 睡眠等待，准备 EP0 后才开启中断、内部上拉和物理端口。复位过程中保持共享时钟运行。
 3. 统一中断入口调用 `wch_usbfs_isr()`。USBFS 通过同一个传输中断上报 SETUP、IN 和 OUT，驱动按令牌区分事务。SETUP 和控制写数据暂存在独立缓冲区，由优先级 3 的控制线程调用 USBX。控制读按 64 B 分包，SET_ADDRESS 在状态包成功发出后生效。
 
@@ -23,7 +23,7 @@ USBFS 只使用全速设备框架。设备限定符和另一速度配置请求�
 
 | 示例地址 | 用途 | 最大包长 |
 | --- | --- | --- |
-| EP0 | 控制传输，数据阶段容量见 [V317 配置](../../../configs/single/ux_user.h)和 [H417 配置](../../../configs/dual/ux_user.h) | 64 B |
+| EP0 | 控制传输。[公共配置](../../../configs/ux_device_common.h)将数据阶段的容量设为 256 B，[构建脚本](../../../cmake/usbx.cmake)可按示例调整 | 64 B |
 | 0x01 | 批量 OUT，主机写入 | 64 B |
 | 0x82 | 批量 IN，主机读取 | 64 B |
 | 0x83 | CDC ACM 预留的中断 IN | 16 B |

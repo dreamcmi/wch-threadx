@@ -82,6 +82,16 @@
       "cacheVariables": { "WCH_TARGET": "ch32v317wcu6", "WCH_EXAMPLE": "NetX/Crypto/Standalone" }
     },
     {
+      "name": "single-usbx-x315",
+      "inherits": "single-release",
+      "cacheVariables": { "WCH_TARGET": "ch32x315mcu6", "WCH_EXAMPLE": "USBX/Device/CdcAcmEcho", "WCH_USBX_PORT": "HS" }
+    },
+    {
+      "name": "single-usbx-x315-stream",
+      "inherits": "single-usbx-x315",
+      "cacheVariables": { "WCH_USBX_CDC_STREAM": "ON" }
+    },
+    {
       "name": "single-usbx-v317",
       "inherits": "single-release",
       "cacheVariables": { "WCH_TARGET": "ch32v317wcu6", "WCH_EXAMPLE": "USBX/Device/CdcAcmEcho", "WCH_USBX_PORT": "HS" }
@@ -182,6 +192,11 @@
       "cacheVariables": { "WCH_EXAMPLE": "USBX/Device/CdcAcmEcho", "WCH_USBX_PORT": "HS" }
     },
     {
+      "name": "dual-usbx-hs-stream",
+      "inherits": "dual-usbx-hs",
+      "cacheVariables": { "WCH_USBX_CDC_STREAM": "ON" }
+    },
+    {
       "name": "dual-usbx-hs-winusb",
       "inherits": "dual-release",
       "cacheVariables": { "WCH_EXAMPLE": "USBX/Device/WinUsbBulk", "WCH_USBX_PORT": "HS" }
@@ -209,6 +224,8 @@
     { "name": "single-netx", "configurePreset": "single-netx" },
     { "name": "single-netx-v317", "configurePreset": "single-netx-v317" },
     { "name": "single-netx-crypto-v317", "configurePreset": "single-netx-crypto-v317" },
+    { "name": "single-usbx-x315", "configurePreset": "single-usbx-x315" },
+    { "name": "single-usbx-x315-stream", "configurePreset": "single-usbx-x315-stream" },
     { "name": "single-usbx-v317", "configurePreset": "single-usbx-v317" },
     { "name": "single-usbx-v317-winusb", "configurePreset": "single-usbx-v317-winusb" },
     { "name": "single-usbx-v317-fs", "configurePreset": "single-usbx-v317-fs" },
@@ -229,6 +246,7 @@
     { "name": "dual-usbx-fs", "configurePreset": "dual-usbx-fs" },
     { "name": "dual-usbx-fs-winusb", "configurePreset": "dual-usbx-fs-winusb" },
     { "name": "dual-usbx-hs", "configurePreset": "dual-usbx-hs" },
+    { "name": "dual-usbx-hs-stream", "configurePreset": "dual-usbx-hs-stream" },
     { "name": "dual-usbx-hs-winusb", "configurePreset": "dual-usbx-hs-winusb" },
     { "name": "dual-usbx-composite", "configurePreset": "dual-usbx-composite" },
     { "name": "h417-debug", "configurePreset": "h417-debug" },

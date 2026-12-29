@@ -1,19 +1,41 @@
 # SPDX-License-Identifier: Apache-2.0
 ## @file usbx.cmake
-# @brief 按所选 USBX 示例动态装配官方 USBX Device 核心与对应设备类驱动。
+# @brief 按控制器 IP 选择 WCH DCD，按示例装配 USBX Device 核心和设备类。
 string(SUBSTRING "${UX_TAG}" 1 -1 ux_version)
 set(ux "${PROJECT_SOURCE_DIR}/third_party/usbx-${ux_version}")
 set(ux_core "${ux}/common/core")
 set(ux_classes "${ux}/common/usbx_device_classes")
 set(ux_port "${ux}/ports/generic/inc")
-set(usbfs "${PROJECT_SOURCE_DIR}/ports/usbx/usbfs")
 
 if(NOT EXISTS "${ux_core}/inc/ux_api.h" OR NOT EXISTS "${ux_port}/ux_port.h" OR
    NOT EXISTS "${ux_classes}/inc/ux_device_class_cdc_acm.h")
     message(FATAL_ERROR "请先运行 python tools/fetch.py --target ${WCH_TARGET} --usbx")
 endif()
 
-set(ux_defs WCH_USBX UX_INCLUDE_USER_DEFINE_FILE)
+set(ux_defs WCH_USBX UX_INCLUDE_USER_DEFINE_FILE WCH_USBX_${WCH_USBX_PORT})
+# 同一 IP 只登记一个驱动。板级时钟、IRQ 入口和 DMA 内存布局由单核、双核工程选择。
+if(WCH_USBX_PORT STREQUAL "HS" AND WCH_SOC MATCHES "^(ch32h417|ch32x315)$")
+    set(ux_dcd usbhs_burst)
+    list(APPEND ux_defs WCH_USBHS_BURST WCH_USBHS_RX_GAP)
+    if(WCH_USBX_CDC_STREAM)
+        list(APPEND ux_defs WCH_USBX_CDC_STREAM)
+    endif()
+elseif(WCH_USBX_PORT STREQUAL "HS" AND WCH_SOC STREQUAL "ch32v317")
+    set(ux_dcd usbhs_double_buffer)
+    list(APPEND ux_defs WCH_USBHS_DOUBLE_BUFFER)
+    if(WCH_USBX_V317_GAP)
+        list(APPEND ux_defs WCH_USBHS_RX_GAP)
+    endif()
+elseif(WCH_USBX_PORT STREQUAL "FS" AND WCH_SOC MATCHES "^(ch32h417|ch32v317)$")
+    set(ux_dcd usbfs_single_buffer)
+else()
+    message(FATAL_ERROR "${WCH_SOC} 未登记 USB${WCH_USBX_PORT} 设备控制器 IP")
+endif()
+string(TOLOWER "${WCH_USBX_PORT}" ux_port_name)
+set(ux_dcd_dir "${PROJECT_SOURCE_DIR}/ports/usbx/usb${ux_port_name}")
+set(ux_dcd_source "${ux_dcd_dir}/ux_dcd_wch_${ux_dcd}.c")
+message(STATUS "USBX DCD: ${ux_dcd} (${WCH_SOC})")
+
 if("winusb" IN_LIST WCH_EXAMPLE_USBX_CLASSES)
     list(APPEND ux_defs WCH_USBX_WINUSB)
 elseif(NOT WCH_EXAMPLE_USBX_CLASSES STREQUAL "cdc_acm")
@@ -54,7 +76,7 @@ if(WCH_EXAMPLE_PATH MATCHES "^USBX/Composite/(CdcHid|CdcMsc)$")
 endif()
 
 target_compile_definitions(abi INTERFACE ${ux_defs})
-target_include_directories(abi INTERFACE "${ux_core}/inc" "${ux_classes}/inc" "${ux_port}")
+target_include_directories(abi INTERFACE "${ux_core}/inc" "${ux_classes}/inc" "${ux_port}" "${ux_dcd_dir}")
 
 file(GLOB ux_sources CONFIGURE_DEPENDS
     "${ux_core}/src/ux_system_*.c"

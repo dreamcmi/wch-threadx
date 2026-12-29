@@ -1,20 +1,29 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
- * @file ux_dcd_wch_h417.c
- * @brief CH32H417 USBHS 设备控制器。各端点独立收发，EP1 OUT 和 EP2 IN 支持分段突发 DMA。
+ * @file ux_dcd_wch_usbhs_burst.c
+ * @brief USBHS 突发 DMA 设备控制器，适用于 CH32H417QEU6 和 CH32X315MCU6。
+ * @details 端点独立上报 DONE。EP1 OUT 和 EP2 IN 支持突发，其他数据端点逐包传输。
+ *          两款芯片共用响应模式、DATA 翻转、空闲检测和取消流程。
  */
 #include "ux_dcd_wch.h"
 #include "ux_device_stack.h"
 #include "ux_system.h"
 #include "ux_utility.h"
 #include "wch_fault.h"
+#if !defined(WCH_USBHS_BURST) || !defined(WCH_USBHS_RX_GAP) || defined(WCH_USBHS_FAST_IRQ)
+#error "USBHS burst DMA requires the gap timer and the full ThreadX interrupt path"
+#endif
+#if defined(WCH_USBX_H417) == defined(WCH_USBX_X315)
+#error "Select one supported USBHS burst DMA register definition"
+#endif
+#ifdef WCH_USBX_X315
+#include "ch32x3x5.h"
+#include "ch32x3x5_usb.h"
+#else
 #include "ch32h417.h"
 #include "ch32h417_usb.h"
-#include <string.h>
-
-#if !defined(WCH_USBX_H417) || !defined(WCH_USBX_HS) || defined(WCH_USBHS_FAST_IRQ)
-#error "Use CH32H417 USBHS, full ThreadX interrupt path"
 #endif
+#include <string.h>
 
 enum
 {
@@ -37,7 +46,7 @@ enum
 };
 
 _Static_assert(UX_MAX_DEVICE_ENDPOINTS >= 2 && UX_MAX_DEVICE_ENDPOINTS <= USBHS_UDIS_EP_ID_MASK,
-               "H417 USBHS requires EP1/EP2 and supports endpoint numbers up to 7");
+               "USBHS requires EP1/EP2 and supports endpoint numbers up to 7");
 _Static_assert(TOGGLE == USBHS_UEP_R_TOG_DATA1 && ACK == USBHS_UEP_R_RES_ACK &&
                    NAK == USBHS_UEP_R_RES_NAK && STALL == USBHS_UEP_R_RES_STALL &&
                    USBHS_UEP_T_DONE == USBHS_UEP_R_DONE,
@@ -61,10 +70,9 @@ typedef struct
 } WCH_ENDPOINT;
 
 static WCH_ENDPOINT endpoints[ENDPOINTS];
-static UINT rx_gap_us;
 static TX_THREAD controller;
 static TX_EVENT_FLAGS_GROUP events;
-static _Alignas(16) UCHAR worker_stack[4096];
+static _Alignas(16) UCHAR worker_stack[WCH_USBX_CONTROL_STACK_SIZE];
 _Static_assert(sizeof(worker_stack) >= TX_MINIMUM_STACK, "USB control stack too small");
 static _Alignas(4) UCHAR ep0[CONTROL_SIZE] WCH_USBHS_DMA;
 /* EP0 收发共用一块硬件缓冲。把 SETUP 和数据保存到下一次请求前，允许新 SETUP 打断旧传输。 */
@@ -78,15 +86,6 @@ static volatile UINT resetting;
 static volatile ULONG bus_resets, setup_count;
 
 static void connect_device(void);
-
-UINT wch_usbhs_set_rx_gap(UINT us)
-{
-    if (us == 1 || us > 65536u)
-        return UX_INVALID_PARAMETER;
-    /* 设置和下一次读由同一接收线程发起，ISR 只访问提交时的副本。 */
-    rx_gap_us = us;
-    return UX_SUCCESS;
-}
 
 /** @brief USBHS 无数据缓存。发布 DMA 地址和缓冲后再交出 ACK，完成后再读取数据。 */
 static inline void dma_fence(void)
@@ -145,8 +144,8 @@ static UINT create_endpoint(UX_SLAVE_ENDPOINT *ep)
     return UX_SUCCESS;
 }
 
-/** @brief 在关中断时分配一段连续 DMA。回显先接一包，空闲连接不用轮询。
- *  @details EP1/EP2 采用原厂 UHSIF_SLAVE 的累计收发。仅在上一段已结束时改模式。
+/** @brief 在关中断时为数据端点提交 DMA。变长接收先收一包，首包前无需轮询。
+ *  @details EP1/EP2 采用原厂 UHSIF_SLAVE 的累计收发。仅在上一段结束后改模式。
  *  单独提交 USBX 要求的 ZLP，禁止硬件给已知长度的 WinUSB 数据额外补零。
  */
 static inline void arm_packet(WCH_ENDPOINT *slot, UX_SLAVE_TRANSFER *request)
@@ -181,7 +180,10 @@ static inline void arm_packet(WCH_ENDPOINT *slot, UX_SLAVE_TRANSFER *request)
         if (slot == &endpoints[1])
         {
             slot->burst = multi && (!slot->gap_us || used);
-            USBHSD->UEP_RX_BURST = slot->burst ? USBHS_UEP1_R_EN : 0;
+            uint8_t burst = slot->burst ? USBHS_UEP1_R_EN : 0;
+            /* 在 NAK 期间一起切换 EP1 的突发接收和响应模式。单包等待时恢复默认响应。 */
+            USBHSD->UEP_RX_BURST = burst;
+            USBHSD->UEP_RX_RES_MODE = burst;
         }
         slot->last = slot->burst ? remaining : slot->packet_size;
         /* 同号 RX_SIZE 紧跟 RX_LEN，清空上一次接收计数后再允许主机发送。 */
@@ -317,7 +319,7 @@ static UINT pause_endpoint(WCH_ENDPOINT *slot)
     return finished;
 }
 
-/** @brief TIM6 到期时先判定 DMA 是否仍在前进。若遇到新的 DONE，交给 USBHS ISR。
+/** @brief 空闲计时到期时先判定 DMA 是否仍在前进。若遇到新的 DONE，交给 USBHS ISR。
  *  @details 两个中断经统一入口串行执行。只有停妥 DMA 后才能交出本次请求的缓冲。
  */
 void wch_hs_gap_elapsed(void)
@@ -343,11 +345,9 @@ void wch_hs_gap_elapsed(void)
         complete(slot, request);
 }
 
-/** @brief 销毁数据端点。已交出的 DMA 必须先由 USBX 取消，再禁用对应方向。 */
+/** @brief 公共层撤销在途请求后，清除本方向的使能、自动翻转和突发配置。 */
 static inline void disable_endpoint(WCH_ENDPOINT *slot)
 {
-    if (slot->active)
-        ux_device_stack_transfer_abort(slot->active, UX_TRANSFER_BUS_RESET);
     UINT bit = 1u << (slot - endpoints);
     if (slot->in)
     {
@@ -360,6 +360,7 @@ static inline void disable_endpoint(WCH_ENDPOINT *slot)
         USBHSD->UEP_RX_EN &= ~bit;
         USBHSD->UEP_RX_TOG_AUTO &= ~bit;
         USBHSD->UEP_RX_BURST &= ~bit;
+        USBHSD->UEP_RX_RES_MODE &= ~bit;
     }
 }
 
@@ -376,7 +377,7 @@ static inline UINT control_interrupted(void)
 
 #include "ux_dcd_wch_common.h"
 
-/** @brief H417 用端点 DONE 挂起传输，发布新 DMA 或 NAK 时一起清除 DONE。 */
+/** @brief 用端点 DONE 挂起传输，发布新 DMA 或 NAK 时一起清除 DONE。 */
 static inline void data_done(WCH_ENDPOINT *slot)
 {
     UX_SLAVE_TRANSFER *request = slot->active;
@@ -467,6 +468,7 @@ static void reset_device(void)
     USBHSD->UEP_TX_BURST = 0;
     USBHSD->UEP_TX_BURST_MODE = USBHS_UEP2_T_EN;
     USBHSD->UEP_RX_BURST = 0;
+    USBHSD->UEP_RX_RES_MODE = 0;
     USBHSD->UEP_TX_ISO = 0;
     USBHSD->UEP_RX_ISO = 0;
     for (UINT number = 1; number < ENDPOINTS; ++number)
@@ -569,7 +571,7 @@ void wch_usbhs_isr(void)
     }
 }
 
-/** @brief 依照 CH32H417EVT-1.81 的 SimulateCDC 顺序启动内部 PHY 和高速设备。 */
+/** @brief 依照 CH32H417EVT-1.81 和 CH32X315EVT-1.22 的 SimulateCDC 启动 PHY 和高速设备。 */
 static void connect_device(void)
 {
     USBHSD->CONTROL = USBHS_UD_RST_LINK | USBHS_UD_PHY_SUSPENDM;

@@ -1,38 +1,26 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
  * @file ux_user.h
- * @brief V317 USBX 设备栈，批量传输使用应用缓冲区。
+ * @brief V317 和 X315 的 USBX 设备栈，批量传输使用应用缓冲区。
  */
 #ifndef WCH_UX_USER_H
 #define WCH_UX_USER_H
 
-#define UX_DEVICE_SIDE_ONLY
-#ifndef UX_MAX_SLAVE_CLASS_DRIVER
-#define UX_MAX_SLAVE_CLASS_DRIVER 1
+#include "../ux_device_common.h"
+
+#ifdef WCH_USBX_X315
+/* X315 普通 SRAM 可直接用于 DMA。连续回显只注册 CDC ACM，给收发块多留 2 KiB。 */
+#define WCH_USBHS_DMA
+#ifdef WCH_USBX_CDC_STREAM
+#define WCH_USBX_CONTROL_STACK_SIZE 2048u
+#else
+#define WCH_USBX_CONTROL_STACK_SIZE 4096u
 #endif
-#ifndef UX_MAX_SLAVE_INTERFACES
-#define UX_MAX_SLAVE_INTERFACES 2
+#elif (defined(WCH_USBX_FS) || defined(WCH_USBX_DUAL)) && defined(__OPTIMIZE__)
+#define WCH_USBX_CONTROL_STACK_SIZE 1024u
+#else
+/* V317 高速口和未优化的全速口为控制请求和中断现场保留 1.5 KiB。 */
+#define WCH_USBX_CONTROL_STACK_SIZE 1536u
 #endif
-#ifndef UX_MAX_DEVICE_INTERFACES
-#define UX_MAX_DEVICE_INTERFACES 2
-#endif
-#ifndef UX_MAX_DEVICE_ENDPOINTS
-#define UX_MAX_DEVICE_ENDPOINTS 3
-#endif
-#ifndef UX_SLAVE_REQUEST_CONTROL_MAX_LENGTH
-#define UX_SLAVE_REQUEST_CONTROL_MAX_LENGTH 256
-#endif
-#ifndef UX_DEVICE_ENDPOINT_BUFFER_OWNER
-#define UX_DEVICE_ENDPOINT_BUFFER_OWNER 1
-#endif
-/* 双口镜像中 WinUSB 只属于高速端口，全速库单独编译官方 CDC ACM。 */
-#if defined(WCH_USBX_WINUSB) && !(defined(WCH_USBX_DUAL) && defined(WCH_USBX_FS))
-#define WCH_USBX_BULK
-#elif !defined(WCH_USBX_CUSTOM_CLASSES)
-#define UX_DEVICE_CLASS_CDC_ACM_TRANSMISSION_DISABLE
-#define UX_DEVICE_CLASS_CDC_ACM_ZERO_COPY
-#define UX_DEVICE_CLASS_CDC_ACM_WRITE_AUTO_ZLP
-#endif
-#define UX_PERIODIC_RATE TX_TIMER_TICKS_PER_SECOND
 
 #endif

@@ -26,7 +26,7 @@ V3F 和 V5F 两个调度器共用这两个头文件，但编出来的镜像各�
 
 ## H417 USBX 设备
 
-[ux_user.h](ux_user.h) 由 `UX_INCLUDE_USER_DEFINE_FILE` 引入。[USBX 构建入口](../../cmake/usbx.cmake)根据示例选择设备类，并为音视频或复合设备调整接口、端点与控制请求容量。纯 CDC ACM 使用应用缓冲，复合设备的缓冲策略见[设备示例说明](../../examples/USBX/README.md)。
+[ux_user.h](ux_user.h) 引入[共用设备配置](../ux_device_common.h)，为 H417 的控制线程预留 4 KiB 栈。[USBX 构建入口](../../cmake/usbx.cmake)根据示例选择设备类，并为音视频或复合设备调整接口、端点与控制请求容量。纯 CDC ACM 使用应用缓冲。P2 的[连续回显](../../examples/USBX/Device/CdcAcmEcho/README.md#连续回显)关闭 `UX_DEVICE_CLASS_CDC_ACM_WRITE_AUTO_ZLP`，由发送线程按需补包。复合设备的缓冲策略见[设备示例说明](../../examples/USBX/README.md)。
 
 [P1 全速](../../ports/usbx/usbfs/README.md)和 [P2 高速](../../ports/usbx/usbhs/README.md)示例都独占 TIM6 检测包间空闲。保持各核默认 SysTick 即可。P2 在 V5F 运行时，给静态 DMA 缓冲标注 `WCH_USBHS_DMA`，使其进入[链接脚本](../../cmake/dual/usbx.cmake)指定的共享 SRAM。该段不由启动代码清零。
 

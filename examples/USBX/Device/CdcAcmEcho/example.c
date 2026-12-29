@@ -1,7 +1,7 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
  * @file example.c
- * @brief USBX CDC ACM 虚拟串口回显示例：支持连接代次隔离、线路参数回调与双线程并行收发。
+ * @brief CH32H417、CH32X315 和 CH32V317 的 USBX CDC ACM 双线程回显。
  * @details 保留原仓高速/全速实板回显语义：
  *          - 两个应用线程（接收/发送）按循环顺序交接 DMA 对齐缓冲块，实现收发并行；
  *          - 线程抢占阈值设为 UX_EX_CTRL_PRIORITY（3），防止查找端点与提交传输之间被控制线程拆除；
@@ -18,6 +18,7 @@ enum
     CDC_EP_IN = 0x82u,
     CDC_EP_NOTIFY = 0x83u,
     CDC_CONFIG_TOTAL_LEN = 75u,
+/* 芯片间仅调整 SRAM 预算和收包间隔，收发线程及连续回显的 ZLP 规则共用。 */
 #if defined(WCH_USBX_H417) && defined(WCH_USBX_HS)
     CDC_BLOCKS = 2u,
     CDC_BLOCK_SIZE = 8192u,
@@ -30,10 +31,21 @@ enum
     CDC_BLOCKS = 3u,
     CDC_BLOCK_SIZE = 1024u,
     CDC_POOL_SIZE = 2560u,
+#elif defined(WCH_USBX_CDC_STREAM)
+    CDC_BLOCKS = 2u,
+    CDC_BLOCK_SIZE = 21u * 512u,
+    CDC_POOL_SIZE = 3072u,
 #else
     CDC_BLOCKS = 2u,
     CDC_BLOCK_SIZE = 4096u,
     CDC_POOL_SIZE = 3072u,
+#endif
+#if defined(WCH_USBX_X315) && defined(WCH_USBX_CDC_STREAM)
+    CDC_RX_GAP_US = 80u
+#elif defined(WCH_USBX_X315)
+    CDC_RX_GAP_US = 128u
+#else
+    CDC_RX_GAP_US = 40u
 #endif
 };
 
@@ -184,7 +196,7 @@ static void receive_block(cdc_echo_block_t *block)
             tx_thread_sleep(1u);
             continue;
         }
-        /* V317 超时也可能已收整包。只交付实际数据，空闲超时和单独的 ZLP 继续读。 */
+        /* 节拍超时也可能已收整包。只交付实际数据，空闲超时和单独的 ZLP 继续读。 */
         if (block->length > 0u)
         {
             return;
@@ -227,7 +239,7 @@ static void rx_thread_entry(ULONG thread_input)
     EXAMPLE_CHECK(ux_example_stack_start(&cfg));
     EXAMPLE_CHECK(ux_device_stack_class_register(
         _ux_system_slave_class_cdc_acm_name, ux_device_class_cdc_acm_entry, 1u, 0u, &cdc_param));
-    EXAMPLE_CHECK(ux_example_dcd_start(40u));
+    EXAMPLE_CHECK(ux_example_dcd_start(CDC_RX_GAP_US));
     EXAMPLE_LOG_INFO(TAG, "USBX CDC ACM Echo ready (block=%u x %u)", CDC_BLOCK_SIZE, CDC_BLOCKS);
 
     for (UINT idx = 0u;; idx = (idx + 1u) % CDC_BLOCKS)
@@ -238,6 +250,37 @@ static void rx_thread_entry(ULONG thread_input)
     }
 }
 
+#ifdef WCH_USBX_CDC_STREAM
+/** @brief 在发送线程中接续下一块，或用 ZLP 结束整包结尾的读请求。
+ *  @param cdc 上次写入的 CDC 实例，仅在连接代号仍有效时使用。
+ *  @param session 写入时的连接代号。
+ *  @param sent 成功写入的字节数。
+ *  @return 已取得下一块的信号量时返回 1，否则返回 0。
+ */
+static UINT continue_stream(UX_SLAVE_CLASS_CDC_ACM *cdc, ULONG session, ULONG sent)
+{
+    if (!sent)
+        return 0u;
+    /* 满块可能还有后续数据。未满块已检测到空闲或收到短包，不再等节拍。 */
+    if (sent == CDC_BLOCK_SIZE)
+    {
+        UINT status = tx_semaphore_get(&g_ready_blocks, 1u);
+        if (status == TX_SUCCESS)
+            return 1u;
+        if (status != TX_NO_INSTANCE)
+            EXAMPLE_CHECK(status);
+    }
+    ULONG mps = _ux_system_slave->ux_system_slave_speed == UX_HIGH_SPEED_DEVICE ? 512u : 64u;
+    if (!(sent % mps) && g_active && g_generation == session && g_cdc_acm == cdc)
+    {
+        /* 数据块已归还，零长度写不再引用原缓冲。断开时由 USBX 取消在途写。 */
+        ULONG actual;
+        (void)ux_device_class_cdc_acm_write(cdc, UX_NULL, 0u, &actual);
+    }
+    return 0u;
+}
+#endif
+
 /** @brief 发送线程入口：将收到的块按原顺序写回主机，并更新全局回显字节计数。
  *  @param thread_input 线程参数（未使用）。
  */
@@ -245,22 +288,30 @@ static void tx_thread_entry(ULONG thread_input)
 {
     EXAMPLE_UNUSED(thread_input);
 
+    EXAMPLE_CHECK(tx_semaphore_get(&g_ready_blocks, TX_WAIT_FOREVER));
     for (UINT idx = 0u;; idx = (idx + 1u) % CDC_BLOCKS)
     {
-        EXAMPLE_CHECK(tx_semaphore_get(&g_ready_blocks, TX_WAIT_FOREVER));
         cdc_echo_block_t *block = &g_blocks[idx];
+        ULONG session = block->session;
         UX_SLAVE_CLASS_CDC_ACM *cdc = g_cdc_acm;
         ULONG sent = 0u;
 
-        if (g_active && g_generation == block->session && cdc != UX_NULL)
+        if (g_active && g_generation == session && cdc != UX_NULL)
         {
             if (ux_device_class_cdc_acm_write(cdc, block->data, block->length, &sent) == UX_SUCCESS)
             {
                 g_total_echoed += sent;
                 example_platform_heartbeat(g_total_echoed);
             }
+            else
+                sent = 0u;
         }
         EXAMPLE_CHECK(tx_semaphore_put(&g_free_blocks));
+#ifdef WCH_USBX_CDC_STREAM
+        if (continue_stream(cdc, session, sent))
+            continue;
+#endif
+        EXAMPLE_CHECK(tx_semaphore_get(&g_ready_blocks, TX_WAIT_FOREVER));
     }
 }
 

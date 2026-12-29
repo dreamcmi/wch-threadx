@@ -205,6 +205,8 @@ UINT ux_example_dcd_start(UINT rx_gap_us)
     {
         return UX_ERROR;
     }
+#endif
+#ifdef WCH_USBHS_RX_GAP
     if (rx_gap_us > 0u)
     {
         UINT gap_status = wch_usbhs_set_rx_gap(rx_gap_us);

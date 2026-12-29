@@ -3,7 +3,7 @@
  * @file ux_example_common.h
  * @brief USBX 设备示例公共层：描述符构造宏、协议栈/DCD 启动封装与设备状态跟踪。
  * @details 本文件将 Eclipse ThreadX USBX 设备栈初始化与具体芯片 DCD 解耦。
- *          WCH 平台（CH32V317 / CH32H417）默认通过 WCH_USBX_FS / WCH_USBX_H417 自动路由；
+ *          CH32V317、CH32H417 和 CH32X315 按构建配置选择 USBFS 或 USBHS 控制器。
  *          移植到 STM32 等 ARM Cortex-M 平台时，仅需替换 ux_example_dcd_start() 一处实现。
  */
 #ifndef UX_EXAMPLE_COMMON_H
@@ -33,13 +33,17 @@
 #define UX_EX_STACK_SMALL 2048u
 #define UX_EX_STACK_MEDIUM 3072u
 #define UX_EX_STACK_LARGE 4096u
-/* H417 HS/FS 均由硬件 TIM6 空闲检测结束变长接收，首包前可直接永久阻塞。 */
-#define UX_EX_READ_TIMEOUT UX_WAIT_FOREVER
 #else
 #define UX_EX_STACK_SMALL 1024u
 #define UX_EX_STACK_MEDIUM 1280u
 #define UX_EX_STACK_LARGE 1536u
-/* V317 不占用 TIM6，采用 2 Tick 超时及时交付已收到的整包。 */
+#endif
+
+#if defined(WCH_USBFS_RX_GAP) || defined(WCH_USBHS_RX_GAP)
+/* 由硬件定时器检测整包后的空闲间隔，首包到达前不轮询。 */
+#define UX_EX_READ_TIMEOUT UX_WAIT_FOREVER
+#else
+/* V317 未启用空闲计时器时，使用 2 个节拍的读超时交付已收到的整包。 */
 #define UX_EX_READ_TIMEOUT 2u
 #endif
 
@@ -154,8 +158,8 @@ UINT ux_example_stack_start(const ux_example_stack_cfg_t *cfg);
 /** @brief 从线程上下文启动底层 USB 设备控制器（DCD）。
  *  @details 禁止在 example_init()（调度器尚未启动）中直接调用，因为内部会调用
  *           tx_thread_sleep() 等待控制器复位，且 CH32H417 P2 高速口会预留 5 秒调试窗口。
- *  @param rx_gap_us 仅对 CH32H417 USBHS EP1 OUT 生效：0 表示标准定长语义；
- *                   2..65536 表示整包空闲交付微秒数（流式串口/WinUSB 推荐 40）。
+ *  @param rx_gap_us 启用 USBHS 空闲检测时对 EP1 OUT 生效。0 表示标准定长语义，
+ *                   2..65536 表示整包空闲检测间隔，单位 µs。
  *  @return UX_SUCCESS 表示控制器已启动并开放上拉。
  */
 UINT ux_example_dcd_start(UINT rx_gap_us);

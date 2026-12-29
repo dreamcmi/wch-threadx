@@ -47,10 +47,18 @@ NetX Duo `v6.5.2.202603b_rel` 没有专用 RV32 端口。这里核对上游 Cort
 
 ## USBX 设备
 
-USBX 预设用于 CH32V317WCU6 纯 M 态。先运行 `python tools/fetch.py --target ch32v317wcu6 --usbx`。系统时钟使用 8 MHz 外部晶振倍频至 144 MHz。[板级代码](../../boards/single/ch32v317/usb_phy.h)配置 USBHS PHY 的独立 PLL，USBFS 从中取得 48 MHz。
+单核 USBX 预设只支持纯 M 态。先运行 `python tools/fetch.py --target <料号> --usbx`，料号选 `ch32x315mcu6` 或 `ch32v317wcu6`。
+
+CH32X315MCU6 只支持 [P1 高速 CDC ACM 回显](../../examples/USBX/Device/CdcAcmEcho/README.md#ch32x315mcu6)。[板级配置](../../boards/single/ch32x315/README.md)使用 20 MHz 外部晶振，内核和 HCLK 均为 240 MHz。该镜像启用 `TX_NO_WFI`，中断走 ThreadX 统一入口，不能开启 `WCH_USBHS_FAST_IRQ`。 [USBHS 接收计时](../../soc/single/ch32x315/README.md)独占 TIM2，ThreadX 可选 SysTick、TIM3 或 TIM4。
+
+CH32V317WCU6 使用 8 MHz 外部晶振倍频至 144 MHz。[板级代码](../../boards/single/ch32v317/usb_phy.h)配置 USBHS PHY 的独立 PLL，USBFS 从中取得 48 MHz。
+
+`WCH_USBX_V317_GAP` 默认为 `auto`，仅 `single-usbx-v317` 对应的 P4 高速 CDC ACM 回显用 [TIM2 检测空闲](../../soc/single/ch32v317/README.md)。此时 `WCH_TIM` 可选 SysTick 或 TIM3～TIM7。配置时加 `-DWCH_USBX_V317_GAP=OFF` 可释放 TIM2，恢复 2 个节拍的读超时。`WCH_USBHS_FAST_IRQ` 可独立开关。
 
 | 构建预设 | `WCH_USBX_PORT` | 设备口 | `WCH_EXAMPLE` |
 | --- | --- | --- | --- |
+| `single-usbx-x315` | `HS` | P1 高速 | `USBX/Device/CdcAcmEcho` |
+| `single-usbx-x315-stream` | `HS` | P1 高速，主机持续读写 | `USBX/Device/CdcAcmEcho`，启用 `WCH_USBX_CDC_STREAM` |
 | `single-usbx-v317` | `HS` | P4 高速 | `USBX/Device/CdcAcmEcho` |
 | `single-usbx-v317-winusb` | `HS` | P4 高速 | `USBX/Device/WinUsbBulk` |
 | `single-usbx-v317-fs` | `FS` | P6 全速 | `USBX/Device/CdcAcmEcho` |
@@ -58,6 +66,6 @@ USBX 预设用于 CH32V317WCU6 纯 M 态。先运行 `python tools/fetch.py --ta
 
 每个镜像只启用一个设备口。旧版双口预设已移除，[目标检查](../target.cmake)会拒绝 `WCH_USBX_PORT=BOTH`。迁移旧工程时请为所选端口新建构建目录。只有使用兼容短名 `WCH_EXAMPLE=usbx` 时，`WCH_USBX_WINUSB=ON` 才会把示例切换为 WinUSB。
 
-[usbx.cmake](usbx.cmake) 为 [USBX 示例](../../examples/USBX/README.md)选择 [USBHS](../../ports/usbx/usbhs/ux_dcd_wch.c) 或 [USBFS](../../ports/usbx/usbfs/ux_dcd_wch_usbfs.c) 控制器驱动，并通过[共用装配](../usbx.cmake)按所选示例自动编入对应的设备类驱动（CDC ACM / HID / MSC / Audio / Video / DFU / WinUSB / 复合设备）。
+[共用构建脚本](../usbx.cmake)按[控制器 IP](../../ports/usbx/README.md)选择驱动，再按示例编入所需的 USBX 设备类。[单核构建脚本](usbx.cmake)加入对应的板级时钟、计时器和中断配置。
 
 启用 [TraceX](../../docs/tracex.md) 时，按镜像的 RAM 余量调整追踪缓冲和对象表。V317 只有 32 KiB SRAM，当前高速回显示例的收发块大小固定，不会在启用追踪时自动缩小。
