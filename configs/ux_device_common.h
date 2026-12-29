@@ -6,6 +6,11 @@
 #ifndef WCH_UX_DEVICE_COMMON_H
 #define WCH_UX_DEVICE_COMMON_H
 
+/* 旧 V317 双口工程曾为两个端口选择不同设备类，忽略旧宏会误配全速口。 */
+#ifdef WCH_USBX_DUAL
+#error "WCH_USBX_DUAL is obsolete. Build separate WCH_USBX_FS and WCH_USBX_HS images."
+#endif
+
 #define UX_DEVICE_SIDE_ONLY
 #ifndef UX_MAX_SLAVE_CLASS_DRIVER
 #define UX_MAX_SLAVE_CLASS_DRIVER 1
@@ -26,8 +31,7 @@
 #define UX_DEVICE_ENDPOINT_BUFFER_OWNER 1
 #endif
 
-/* 兼容原 V317 双口配置，WinUSB 只属于高速端口。 */
-#if defined(WCH_USBX_WINUSB) && !(defined(WCH_USBX_DUAL) && defined(WCH_USBX_FS))
+#ifdef WCH_USBX_WINUSB
 #define WCH_USBX_BULK
 #elif !defined(WCH_USBX_CUSTOM_CLASSES)
 #define UX_DEVICE_CLASS_CDC_ACM_TRANSMISSION_DISABLE

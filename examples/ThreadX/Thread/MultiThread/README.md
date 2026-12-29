@@ -27,7 +27,7 @@
 
 ## 硬件要求
 
-无特殊外设要求，支持全部单核及双核目标（3 个线程均使用 `TX_EX_STACK_SMALL` 静态栈）。
+无特殊外设要求。三个线程各用一块 `TX_EX_STACK_SMALL` 静态栈。CH32V003F4P6 的 2 KiB RAM 放不下本例。其他小容量目标请先核对链接结果。
 
 ## 初始化及运行方法
 
@@ -44,7 +44,7 @@ cmake --build --preset dual-release
 ## 预期运行结果
 
 - 每 600 ms 监控线程输出一次汇总日志，可见 `produced` 与 `processed` 同步增长：
-  `[00000600][I][TX_MULTI] report=1 produced=3 processed=3 acc=606`
+  `[00000600][I][TX_SAMPLE] report=1 produced=3 processed=3 acc=606`
 - 在无串口目标上，调试器可观察 `example_count` 随已处理采样数持续递增。
 
 ## 注意事项

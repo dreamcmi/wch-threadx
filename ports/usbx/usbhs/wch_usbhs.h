@@ -8,8 +8,13 @@
 
 #include "ux_api.h"
 
+/* 兼容已导出的 V317 MRS3 工程，驱动内部只判断乒乓和突发两种 DMA 模式。 */
+#if defined(WCH_USBHS_DOUBLE_BUFFER) && !defined(WCH_USBHS_PINGPONG)
+#define WCH_USBHS_PINGPONG
+#endif
+
 #if !defined(WCH_USBX_HS) || defined(WCH_USBX_FS) ||                                               \
-    defined(WCH_USBHS_BURST) == defined(WCH_USBHS_DOUBLE_BUFFER)
+    defined(WCH_USBHS_BURST) == defined(WCH_USBHS_PINGPONG)
 #error "Select exactly one USBHS device controller IP"
 #endif
 

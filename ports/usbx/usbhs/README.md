@@ -4,7 +4,7 @@
 
 # USBHS 设备控制器
 
-[wch_usbhs.h](wch_usbhs.h) 声明驱动入口、板级时钟和中断回调。[构建脚本](../../../cmake/usbx.cmake)为高速口定义 `WCH_USBX_HS`，再按 IP 选择 `WCH_USBHS_BURST` 或 `WCH_USBHS_DOUBLE_BUFFER`，两者只能选一个。启用整包空闲检测时另定义 `WCH_USBHS_RX_GAP`。
+[wch_usbhs.h](wch_usbhs.h) 声明驱动入口、板级时钟和中断回调。[构建脚本](../../../cmake/usbx.cmake)为高速口定义 `WCH_USBX_HS`，并按控制器选择 DMA 模式。H417、X315 和 CH585M 用 `WCH_USBHS_BURST`，V317 用 `WCH_USBHS_PINGPONG`，两者互斥。启用整包空闲检测时另定义 `WCH_USBHS_RX_GAP`。
 
 [usbhs_common.h](usbhs_common.h) 负责启动控制器、配置整包空闲检测和收发 EP0 数据，突发 DMA 和双缓冲 DMA 驱动共用这段代码。USBX 命令分派、控制线程和标准请求处理见[共用 DCD 代码](../README.md#共用-dcd-代码)。
 

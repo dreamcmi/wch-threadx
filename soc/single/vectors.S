@@ -74,6 +74,6 @@ USBHS_IRQHandler:
 #else
     WCH_THREADX_IRQ USBHS_IRQHandler, wch_usbhs_isr
 #endif
-#elif defined(WCH_USBX_FS) || defined(WCH_USBX_DUAL)
+#elif defined(WCH_USBX_FS)
     WCH_THREADX_IRQ USBFS_IRQHandler, wch_usbfs_isr
 #endif

@@ -42,8 +42,8 @@ cmake --build --preset dual-release
 ## 预期运行结果
 
 - 每 400 ms 输出一次唤醒与置位日志，`actual=0x00000001` 且清除后 `after_clear=0x00000000`：
-  `[00000400][I][TX_EF_SINGLE] woke handled=1 actual=0x00000001 after_clear=0x00000000`
-  `[00000400][I][TX_EF_SINGLE] triggered EVT_DATA_READY count=1`
+  `[00000400][I][TX_EF_READY] woke handled=1 actual=0x00000001 after_clear=0x00000000`
+  `[00000400][I][TX_EF_READY] triggered EVT_DATA_READY count=1`
 - `example_count` 随唤醒次数递增。
 
 ## 注意事项

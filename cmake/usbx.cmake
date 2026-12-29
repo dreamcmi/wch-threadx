@@ -22,7 +22,7 @@ if(WCH_USBX_PORT STREQUAL "HS" AND WCH_SOC MATCHES "^(ch32h417|ch32x315|ch585)$"
     endif()
 elseif(WCH_USBX_PORT STREQUAL "HS" AND WCH_SOC STREQUAL "ch32v317")
     set(ux_dcd usbhs_pingpong_dma)
-    list(APPEND ux_defs WCH_USBHS_DOUBLE_BUFFER)
+    list(APPEND ux_defs WCH_USBHS_PINGPONG)
     if(WCH_USBX_V317_GAP)
         list(APPEND ux_defs WCH_USBHS_RX_GAP)
     endif()

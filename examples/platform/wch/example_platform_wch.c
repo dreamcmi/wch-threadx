@@ -10,7 +10,7 @@
 #include "debug.h"
 #include "timer_select.h"
 #include "platform.h"
-#define WCH_EXAMPLE_DUAL 1
+#define WCH_EXAMPLE_H4 1
 #if !defined(WCH_H4_NO_UART) && ((defined(Core_V3F) && Run_Core != Run_Core_V5F) ||                \
                                  (defined(Core_V5F) && Run_Core == Run_Core_V5F))
 #define WCH_EXAMPLE_HAS_UART 1
@@ -19,7 +19,7 @@
 #include "wch_device.h"
 #include WCH_CHIP_HEADER
 #include "platform.h"
-#define WCH_EXAMPLE_DUAL 0
+#define WCH_EXAMPLE_H4 0
 #endif
 
 /* 单核默认不占用具体串口引脚，将日志写入静态环形缓冲区供调试器查看；小容量芯片收紧尺寸。 */
@@ -76,7 +76,7 @@ void example_platform_putc(char ch)
 
 ULONG example_platform_cycle_freq_hz(void)
 {
-#if WCH_EXAMPLE_DUAL
+#if WCH_EXAMPLE_H4
 #ifdef WCH_TICK_SYSTICK
     return HCLKClock ? HCLKClock : 100000000u;
 #else
@@ -99,7 +99,7 @@ static inline ULONG tick_pending(void)
 {
 #if defined(WCH_TICK_SYSTICK)
     return SysTick0->ISR & WCH_SYSTICK_ISR_BIT;
-#elif WCH_EXAMPLE_DUAL
+#elif WCH_EXAMPLE_H4
     return WCH_TIM_DEVICE->INTFR & TIM_UIF;
 #elif defined(WCH_SYSTICK_CNTFG)
     return SysTick->CNTFG & (1u << 1);
@@ -127,7 +127,7 @@ ULONG example_platform_cycle_get(void)
         pending = tick_pending();
 #if defined(WCH_TICK_SYSTICK)
         count = (ULONG)WCH_SYSTICK_DEV->CNT;
-#elif WCH_EXAMPLE_DUAL
+#elif WCH_EXAMPLE_H4
         count = (ULONG)WCH_TIM_DEVICE->CNT;
 #elif defined(WCH_SYSTICK)
         count = (ULONG)SysTick->CNT;

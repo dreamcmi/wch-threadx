@@ -7,7 +7,7 @@
  */
 #include "wch_usbhs.h"
 /* MRS 可能按目录编译两份驱动。公共头已校验 IP 互斥，只为选中的 IP 生成代码。 */
-#ifdef WCH_USBHS_DOUBLE_BUFFER
+#ifdef WCH_USBHS_PINGPONG
 #include "ux_device_stack.h"
 #include "ux_system.h"
 #include "ux_utility.h"
@@ -527,4 +527,4 @@ UINT wch_usbhs_start(void)
 {
     return start_usbhs(USBHS_UC_CLR_ALL | USBHS_UC_RESET_SIE);
 }
-#endif /* WCH_USBHS_DOUBLE_BUFFER */
+#endif /* WCH_USBHS_PINGPONG */

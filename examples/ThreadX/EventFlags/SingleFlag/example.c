@@ -6,7 +6,7 @@
  */
 #include "tx_example_common.h"
 
-#define TAG "TX_EF_SINGLE"
+#define TAG "TX_EF_READY"
 
 /* 使用位 0 表示单次数据就绪事件。 */
 #define EVT_DATA_READY (1UL << 0)
@@ -74,7 +74,7 @@ static void waiter_thread_entry(ULONG thread_input)
  */
 UINT example_init(void)
 {
-    UINT status = tx_event_flags_create(&g_events, "single_ef");
+    UINT status = tx_event_flags_create(&g_events, "data_ready");
     if (status != TX_SUCCESS)
     {
         return status;

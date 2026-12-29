@@ -41,7 +41,7 @@ python tools/fetch.py --target ch32h417qeu6
 1. `cmake/<分组>/target.cmake` 处理芯片选项和合法性检查。先确认原厂复位入口和节拍来源。默认使用 SysTick 提供 1 kHz 节拍，保留宏和 CMake 选项以切换到空闲的 TIM/TMR。使用 SysTick 时，内核启动后禁止调用原厂 `Delay_Init`、`Delay_Us` 和 `Delay_Ms`。
 2. `cmake/<分组>/images.cmake` 选择启动汇编、链接脚本和 EVT 源文件。优先使用 [公共路径变量](../cmake/dependencies.cmake)，例如 `WCH_BOARD_DIR`、`WCH_SOC_DIR`。需要调整原厂脚本时先核对替换位置，再把副本写入构建目录。
 3. 每个 ELF 创建同名可执行目标和 `<镜像名>_evt` 对象库，二者链接 `abi`。将目标的 `LINK_DEPENDS` 设为对应的链接脚本，并传入链接选项 `-T`。每个运行 ThreadX 的镜像只链接一个 `tx_application_define()`。
-4. 用 [wch_register_image](../cmake/threadx.cmake) 登记。单核示例调用 `wch_register_image(single threadx "${single_example}")`，第三个参数为选中的示例文件名（不含扩展名）。H417 的 `v5f_boot` 只负责唤醒从核，内核名和示例名均传空字符串，仍需校验镜像。
+4. 用 [wch_register_image](../cmake/threadx.cmake) 登记镜像。[单核构建](../cmake/single/images.cmake)调用 `wch_register_image(single threadx "${WCH_EXAMPLE_ROLE}")`，第三个参数是[由示例路径生成的镜像角色标识](../cmake/examples.cmake)。H417 的 `v5f_boot` 只负责唤醒从核，内核名和角色标识都传空字符串。登记函数会将它的角色设为 `boot`，该镜像仍需校验。
 
 第一次配置完，打开构建目录的 `wch-target.json` 看一下。所有目标都要出现在 `images`，运行 ThreadX 的目标还要出现在 `kernels`。默认 M 态先跑通首次调度、阻塞与唤醒、外设抢占，再开浮点优化、M/U 或多核。
 

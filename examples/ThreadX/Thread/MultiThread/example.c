@@ -5,7 +5,7 @@
  */
 #include "tx_example_common.h"
 
-#define TAG "TX_MULTI"
+#define TAG "TX_SAMPLE"
 
 static TX_THREAD g_sensor_thread;
 static TX_THREAD g_process_thread;

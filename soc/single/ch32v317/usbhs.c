@@ -3,8 +3,9 @@
  * @file usbhs.c
  * @brief CH32V317 用 TIM2 检测 USBHS EP1 OUT 整包之间的空闲间隔。
  */
-#if defined(WCH_USBHS_DOUBLE_BUFFER) && defined(WCH_USBHS_RX_GAP)
+#if defined(WCH_USBX_HS) && defined(WCH_USBHS_RX_GAP)
 #include "wch_usbhs.h"
+#ifdef WCH_USBHS_PINGPONG
 #include "wch_device.h"
 #include "wch_fault.h"
 #include "ch32v30x_rcc.h"
@@ -28,4 +29,5 @@ static inline void gap_clock_enable(void)
     NVIC_DisableIRQ(TIM2_IRQn);
     RCC_APB1PeriphClockCmd(RCC_APB1Periph_TIM2, ENABLE);
 }
-#endif
+#endif /* WCH_USBHS_PINGPONG */
+#endif /* WCH_USBX_HS && WCH_USBHS_RX_GAP */

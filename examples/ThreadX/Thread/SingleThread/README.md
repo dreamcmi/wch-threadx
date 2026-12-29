@@ -42,7 +42,7 @@ cmake --build --preset dual-release
 ## 预期运行结果
 
 - 线程每 500 ms 唤醒一次，日志输出递增的 `cycle` 与当前系统 `tick`：
-  `[00000500][I][TX_SINGLE] cycle=1 tick=500`
+  `[00000500][I][TX_HEARTBEAT] cycle=1 tick=500`
 - 在无串口单核目标上，可在调试器中观察 `example_count` 每 500 ms 加 1。
 
 ## 注意事项

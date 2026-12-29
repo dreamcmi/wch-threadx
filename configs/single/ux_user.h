@@ -19,7 +19,7 @@
 #else
 #define WCH_USBX_CONTROL_STACK_SIZE 4096u
 #endif
-#elif (defined(WCH_USBX_FS) || defined(WCH_USBX_DUAL)) && defined(__OPTIMIZE__)
+#elif defined(WCH_USBX_FS) && defined(__OPTIMIZE__)
 #define WCH_USBX_CONTROL_STACK_SIZE 1024u
 #else
 /* V317 高速口和未优化的全速口为控制请求和中断现场保留 1.5 KiB。 */

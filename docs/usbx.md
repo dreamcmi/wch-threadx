@@ -185,7 +185,9 @@ cmake --build --preset $preset
 
 #### 第二步：加编译宏与绑定中断
 
-全局定义 `UX_INCLUDE_USER_DEFINE_FILE` 和 `WCH_USBX`。P4 加 `WCH_USBX_HS` 与 `WCH_USBHS_DOUBLE_BUFFER`，启用 TIM2 时再加 `WCH_USBHS_RX_GAP`。P6 加 `WCH_USBX_FS`。复用示例 WinUSB 类时加 `WCH_USBX_WINUSB`。
+全局定义 `UX_INCLUDE_USER_DEFINE_FILE` 和 `WCH_USBX`。P4 加 `WCH_USBX_HS` 与 `WCH_USBHS_PINGPONG`，启用 TIM2 时再加 `WCH_USBHS_RX_GAP`。P6 加 `WCH_USBX_FS`。复用示例 WinUSB 类时加 `WCH_USBX_WINUSB`。
+
+编译 [vectors.S](../soc/single/vectors.S) 时也要传入所选端口的宏。旧版 V317 单口工程仍可使用 `WCH_USBHS_DOUBLE_BUFFER`，[USBHS 头文件](../ports/usbx/usbhs/wch_usbhs.h)会将它映射到 `WCH_USBHS_PINGPONG`。重新导出 MRS3 工程前，先用当前 CMake 配置更新编译清单。旧双口宏 `WCH_USBX_DUAL` 已停用，P4 和 P6 需分别构建。
 
 在大写 `.S` 汇编文件里绑定中断。初次移植先用统一入口：
 

@@ -34,7 +34,7 @@ static volatile ULONG g_phase2_ordered_ops = 0u;
 /** @brief 演示双锁线程公共入口：按 g_current_phase 分别执行“交叉加锁超时回退”与“固定锁序”。
  *  @param thread_input 线程编号（0 表示 Task A，1 表示 Task B）。
  */
-static void dual_lock_task_entry(ULONG thread_input)
+static void lock_order_task_entry(ULONG thread_input)
 {
     UINT id = (UINT)thread_input;
     TX_SEMAPHORE *go_sem = (id == 0u) ? &g_go_a_sem : &g_go_b_sem;
@@ -178,7 +178,7 @@ UINT example_init(void)
         return status;
     }
 
-    status = tx_thread_create(&g_task_a_thread, "task_a", dual_lock_task_entry, 0u, g_task_a_stack,
+    status = tx_thread_create(&g_task_a_thread, "task_a", lock_order_task_entry, 0u, g_task_a_stack,
                               sizeof(g_task_a_stack), TX_EX_PRIO_MEDIUM, TX_EX_PRIO_MEDIUM,
                               TX_NO_TIME_SLICE, TX_AUTO_START);
     if (status != TX_SUCCESS)
@@ -186,7 +186,7 @@ UINT example_init(void)
         return status;
     }
 
-    return tx_thread_create(&g_task_b_thread, "task_b", dual_lock_task_entry, 1u, g_task_b_stack,
+    return tx_thread_create(&g_task_b_thread, "task_b", lock_order_task_entry, 1u, g_task_b_stack,
                             sizeof(g_task_b_stack), TX_EX_PRIO_MEDIUM, TX_EX_PRIO_MEDIUM,
                             TX_NO_TIME_SLICE, TX_AUTO_START);
 }

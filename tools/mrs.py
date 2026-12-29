@@ -630,7 +630,7 @@ def check_usbx(build, sources, symbols, paths, generated):
     elif build.usbx_port:
         require(board.soc == "ch32v317", "未登记的 USBHS 控制器")
         driver = "usbhs_pingpong_dma.c"
-        expected_usb.update(("WCH_USBX_HS", "WCH_USBHS_DOUBLE_BUFFER"))
+        expected_usb.update(("WCH_USBX_HS", "WCH_USBHS_PINGPONG"))
         if (not build.composite and build.integer and
                 cmake_enabled(build.options.get("WCH_USBHS_FAST_IRQ", "OFF")) and
                 cmake_enabled(build.options["WCH_FAST_SWITCH"]) and
@@ -646,10 +646,11 @@ def check_usbx(build, sources, symbols, paths, generated):
     if (gap == "auto" and v317_echo) or cmake_enabled(gap):
         require(v317_echo, "TIM2 空闲检测仅用于 V317 高速 CDC ACM，请重新配置")
         expected_usb.add("WCH_USBHS_RX_GAP")
+    # 旧版 V317 单口工程可沿用原 DMA 宏。重新导出时要求用当前 CMake 配置。
     selectors = {"WCH_USBX", "UX_INCLUDE_USER_DEFINE_FILE", "WCH_USBX_WINUSB", "WCH_USBX_FS", "WCH_USBX_HS",
                  "WCH_USBX_CUSTOM_CLASSES", "UX_DEVICE_ENDPOINT_BUFFER_OWNER", "WCH_USBFS_ISO_IN",
                  "WCH_USBX_DUAL", "WCH_USBX_H417", "WCH_USBX_X315", "WCH_USBX_CH585", "WCH_USBX_CH592",
-                 "WCH_USBX_CDC_STREAM", "WCH_USBHS_BURST", "WCH_USBHS_DOUBLE_BUFFER",
+                 "WCH_USBX_CDC_STREAM", "WCH_USBHS_BURST", "WCH_USBHS_PINGPONG", "WCH_USBHS_DOUBLE_BUFFER",
                  "WCH_USBHS_RX_GAP", "WCH_USBFS_RX_GAP",
                  "WCH_USBX_V317_GAP", "WCH_USBHS_FAST_IRQ", "WCH_USBFS_FAST_IRQ"}
     require(sorted(s for s in symbols if s.partition("=")[0] in selectors) == sorted(expected_usb),

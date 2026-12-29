@@ -5,7 +5,7 @@
  */
 #include "tx_example_common.h"
 
-#define TAG "TX_SINGLE"
+#define TAG "TX_HEARTBEAT"
 
 static TX_THREAD g_worker_thread;
 static EXAMPLE_STACK_ALIGN UCHAR g_worker_stack[TX_EX_STACK_SMALL];
@@ -18,7 +18,7 @@ static void worker_thread_entry(ULONG thread_input)
     EXAMPLE_UNUSED(thread_input);
     ULONG cycle = 0u;
 
-    EXAMPLE_LOG_INFO(TAG, "single worker thread started");
+    EXAMPLE_LOG_INFO(TAG, "periodic worker started");
     for (;;)
     {
         /* 使用 tx_thread_sleep() 主动让出 CPU，避免忙等待占用处理器。 */
