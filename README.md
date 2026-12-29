@@ -16,11 +16,11 @@
 | --- | --- | --- |
 | ThreadX 内核 | [docs/threadx.md](docs/threadx.md) | 164 个料号通过历史离线构建和仿真，13 块实板（含双核 H417、2 KiB RAM V003）主回归通过；另见 [M/U 与 PMP 指南](docs/user-mode.md) |
 | TraceX | [docs/tracex.md](docs/tracex.md) | 已接入单核、双核及中间件，支持节拍计数器与序号两种时间戳，离线 TML 解析和 V317 实板抓取通过 |
-| FileX 文件系统 | [filex.md](docs/filex.md) | V317 的 8 KiB FAT12 RAM 盘已上板，V203 的 4 KiB RAM 盘已通过仿真。V307RC 可把文件保存在片内或外部 Flash |
+| FileX 文件系统 | [filex.md](docs/filex.md) | V317 的 8 KiB FAT12 RAM 盘已上板，V203 的 4 KiB RAM 盘已通过仿真。V307RC 可选片内或外部 Flash。H417QEU6 已验证[片内 Flash](boards/dual/README.md#片内-flash-存储分区) 中的文件写入、复位读回和重新挂载 |
 | LevelX 磨损均衡 | [levelx.md](docs/levelx.md) | V307RC 开发板的片内 Flash 和 SPI Flash 已验证复位后读回、覆盖写和块回收。96 MHz 下连续覆写分别为 [24.9 和 69.3 KiB/s](docs/levelx.md#v307rc-实测) |
 | NetX Duo | [docs/netxduo.md](docs/netxduo.md) | CH32V307（10M）、CH32V317（100M）与双核 CH32H417（100M，V3F/V5F/AMP）共用驱动，V317 实测 TCP 92.9 Mbps / UDP 94.8 Mbps，H417 双核 AMP 长流回显实测 TCP 93.9 Mbps / UDP 94.8 Mbps |
-| NetX Duo Addons、NetX Secure、NetX Crypto | [H417 应用服务](examples/dual/README.md#netx-duo-应用服务)、[独立 Crypto](examples/README.md#独立运行-netx-crypto) | HTTP 状态页、DNS、SNTP、MQTT、可选 mDNS、TLS 1.2 服务器，独立 SHA-256、HMAC 和 AES-GCM 示例无需网口 |
-| USBX | [docs/usbx.md](docs/usbx.md) | CH32H417 P1 全速（V3F）、[P2 高速](docs/usbx.md#p2-winusb-单向实测)（V3F 或 V5F），均支持 CDC ACM / WinUSB。CH32V317 P4 高速口和 P6 全速口支持双口并发，P4 写 39.1 MB/s、三管读 325.7 Mbps |
+| NetX Duo Addons、NetX Secure、NetX Crypto | [NetX Duo 示例集](examples/NetX/README.md) | 覆盖 IPv4/IPv6、ARP/ICMP、TCP/UDP、DHCP、DNS、mDNS、MQTT、HTTP/HTTPS、TLS、SNTP、FTP/TFTP、独立 Crypto 与吞吐基准（38 个独立示例） |
+| USBX | [docs/usbx.md](docs/usbx.md) | CH32H417 P1 全速（V3F）、[P2 高速](docs/usbx.md#p2-winusb-单向实测)（V3F 或 V5F），CH32V317 P4 高速或 P6 全速。H417 上 [14 个示例](examples/USBX/README.md)中 13 个通过主机短测，电源管理示例部分验证 |
 
 ## 内核支持进度
 
@@ -64,7 +64,7 @@ cmake --preset single-release -B $out -DWCH_TARGET=$chip
 cmake --build $out
 ```
 
-构建产物为 `$out/single.bin`，烧录见[原厂工具烧录](tools/README.md#用原厂工具烧录)；导出 MRS3 工程执行 `python tools/mrs.py $out`。传 `-DWCH_EXAMPLE=timer|queue` 切换示例，试 M/U + PMP 用 `single-user` 预设，细节见[单核示例](examples/single/README.md)。
+构建产物为 `$out/single.bin`，烧录见[原厂工具烧录](tools/README.md#用原厂工具烧录)。传 `-DWCH_EXAMPLE=<组件/分类/示例>`（如 `ThreadX/Queue/Basic`、`ThreadX/Timer/NotifyThread`，亦兼容 `basic|timer|queue`）切换示例，试 M/U + PMP 用 `single-user` 预设，全部 170 个示例见[示例总索引](examples/README.md)。
 
 ### 双核 H417 示例
 
@@ -74,29 +74,20 @@ cmake --preset dual-release
 cmake --build --preset dual-release
 ```
 
-烧录时都从 Flash 0 地址写入：双核 AMP 用 `amp_pair.bin`，V5F 单核用 `v5f_pair.bin`，V3F 单核用 `v3f.bin`。执行 `python tools/mrs.py build/examples/dual-release` 可导出三套 MRS3 工程。传 `-DWCH_EXAMPLE=basic|timer|queue|amp|netx` 切换示例，试 M/U 用 `dual-user`，试以太网用 `dual-netx`，细节见[双核示例](examples/dual/README.md)。
+烧录时都从 Flash 0 地址写入：双核 AMP 用 `amp_pair.bin`，V5F 单核用 `v5f_pair.bin`，V3F 单核用 `v3f.bin`。传 `-DWCH_EXAMPLE=<组件/分类/示例>`（如 `ThreadX/Platform/DualCoreAMP`、`NetX/TCP/Server`，亦兼容 `basic|timer|queue|amp|netx`）切换示例，试 M/U 用 `dual-user`，试以太网用 `dual-netx`，细节见[示例总索引](examples/README.md)。
 
 > [!WARNING]
 > 单核和双核默认都用内核 SysTick 作为 1 kHz 时基。**进入内核后严禁再调用原厂 SDK 的 SysTick 延时函数（`Delay_Init` / `Delay_Us` / `Delay_Ms`，CH569 含 `mDelayuS` / `mDelaymS`）**，否则会破坏 SysTick 配置导致节拍停振。任务内延时用 `tx_thread_sleep()`；必须保留原厂延时时，通过 `-DWCH_TIM` 或 `-DWCH_V3F_TIM` / `-DWCH_V5F_TIM` 切回硬件定时器。
 
 ### 中间件示例
 
-FileX RAM 盘先运行 `python tools/fetch.py --target ch32v317wcu6 --filex`，再编 `single-filex-v317`。用调试器看 `example_count`，详见 [docs/filex.md](docs/filex.md)。
+示例仓库已按 Eclipse ThreadX 六大组件重构为 **170 个独立示例**（`ThreadX`、`TraceX`、`FileX`、`LevelX`、`NetX`、`USBX`），详见[示例总索引](examples/README.md)。
 
-在 V307RC 开发板上使用 Flash 时，运行 `python tools/fetch.py --target ch32v307rct6 --levelx` 同时准备 FileX 和 LevelX。先核对[分区](docs/levelx.md#分区和容量)，再编译 `single-levelx-v307-internal`（片内）或 `single-levelx-v307-spi`（板载 W25Q16）。
-
-NetX Duo 以太网先运行 `python tools/fetch.py --target <料号> --netx`，再编 `single-netx`（V307 10M）、`single-netx-v317`（V317 100M）或 `dual-netx`（H417 100M，生成 `v3f.bin` / `v5f_pair.bin` / `amp_pair.bin`），详见 [docs/netxduo.md](docs/netxduo.md)、[单核直连回显](examples/single/README.md#netx-duo-直连回显)与[双核直连回显](examples/dual/README.md#netx-duo-直连回显)。
-
-用同一个 `--netx` 发布包也能构建 `dual-netx-crypto` 或 `single-netx-crypto-v317`。H417 的 `dual-netx-addons` 还需 `--filex`，`dual-netx-secure` 和 `dual-netx-secure-mdns` 还需 Python 的 `cryptography>=42`。要在同一镜像运行 mDNS、TLS 和 Crypto，选 `dual-netx-secure-mdns`。[直连客户端](examples/dual/README.md#双栈和加密客户端)提供双栈与 DHCPv4（`dual-netx-client`）、HTTPS 与 MQTTS（`dual-netx-tls13`）、DTLS 1.2（`dual-netx-dtls`），后两个预设同样需要 `cryptography>=42`。网络服务预设生成 V5F 单核与 AMP 组合包，首次使用请按[应用服务说明](examples/dual/README.md#netx-duo-应用服务)设置直连主机或测试证书。
-
-[USBX 设备栈](docs/usbx.md)提供 CDC ACM 和 WinUSB 回显。
-
-- CH32H417 先运行 `python tools/fetch.py --target ch32h417qeu6 --usbx`。[P1 全速口](examples/dual/README.md#usbx-全速设备)选 `dual-usbx-fs` 或 `dual-usbx-fs-winusb`，仅运行在 V3F。[P2 高速口](examples/dual/README.md#usbx-高速设备)选 `dual-usbx-hs` 或 `dual-usbx-hs-winusb`，可运行在 V3F 或 V5F。P2 与调试口共用引脚，请按示例分开接线。两种控制器均独占 TIM6。
-- [CH32V317](examples/single/README.md#usbx-高速虚拟串口)先运行 `python tools/fetch.py --target ch32v317wcu6 --usbx`，可选 `single-usbx-v317`（P4 CDC）、`single-usbx-v317-winusb`、`single-usbx-v317-fs`（P6 CDC）、`single-usbx-v317-fs-winusb` 和 `single-usbx-v317-dual`（双口并发，插两根线前先确认 VBUS 隔离）。
-
-TraceX 事件追踪直接编 `single-trace`（V307）或 `dual-trace`（H417），或在已有配置加 `-DWCH_TRACE=ON`，导出 `.trx` 方法见 [docs/tracex.md](docs/tracex.md)。
-
-H417 还提供[直连协议示例](examples/dual/README.md#直连协议示例)，包括 DHCPv6 与 IPv6 业务、文件服务、HTTPS、WS/WSS、CoAP/CoAPS、网络管理、邮件、媒体传输和 PPPoE。SSH/SFTP 预设单独使用 wolfSSH 与 wolfCrypt。
+- **FileX**（[24 个示例](examples/FileX/README.md)）按目标料号运行 `python tools/fetch.py --target <料号> --filex`，RAM 盘可编 `single-filex`（V307RC）、`single-filex-v317` 或 `dual-filex`（H417）。使用 LevelX 存储后端时改用下项的 `--levelx`。
+- **LevelX**（[12 个示例](examples/LevelX/README.md)）运行 `python tools/fetch.py --target <料号> --levelx`。RAM 模拟编 `single-levelx-ram`（V307RC）或 `dual-levelx`（H417）。V307RC 真实片内或外部 W25Q16 NOR 编 `single-levelx-v307-internal` 或 `single-levelx-v307-spi`，先核对[分区](docs/levelx.md#分区和容量)。[V307RC 实测](docs/levelx.md#v307rc-实测)覆盖 FileX 和 LevelX 的 36 个示例。
+- **NetX Duo**（[38 个示例](examples/NetX/README.md)）运行 `python tools/fetch.py --target <料号> --netx`，HTTP、HTTPS、FTP、TFTP 服务端另加 `--filex`。硬件以太网编 `single-netx`（V307VC 10M）、`single-netx-v317`（V317 100M）、`dual-netx` / `dual-netx-http` / `dual-netx-https` / `dual-netx-mqtt` / `dual-netx-tls` / `dual-netx-ipv6`（H417 100M），RAM 驱动编 `single-netx-ram`，独立 Crypto 编 `single-netx-crypto-v317` 或 `dual-netx-crypto`。详见 [docs/netxduo.md](docs/netxduo.md)。
+- **USBX**（[14 个示例](examples/USBX/README.md)）运行 `python tools/fetch.py --target <料号> --usbx`。CH32H417 P1 全速选 `dual-usbx-fs` 或 `dual-usbx-fs-winusb`，P2 高速选 `dual-usbx-hs`、`dual-usbx-hs-winusb` 或 `dual-usbx-composite`。CH32V317 按 [P4/P6 预设表](cmake/single/README.md#usbx-设备)选择单个设备口。接线和实测范围见 [docs/usbx.md](docs/usbx.md)。
+- **TraceX**（10 个示例，见 [examples/TraceX/](examples/TraceX/README.md)）：直接编 `single-trace` 或 `dual-trace`，或在任意已有示例上追加 `-DWCH_TRACE=ON`，导出 `.trx` 方法见 [docs/tracex.md](docs/tracex.md)。
 
 ## 目录一览
 
@@ -107,11 +98,11 @@ H417 还提供[直连协议示例](examples/dual/README.md#直连协议示例)�
 | [soc](soc/README.md) | 芯片级节拍驱动、中断向量绑定、芯片配置表和双核 IPC / HSEM |
 | [boards](boards/README.md) | 板级启动、时钟核对、串口、以太网与 USB 板级回调和故障现场 |
 | [configs](configs/README.md) | `tx_user.h` 内存分档配置、默认定时器、`fx_user.h` 和 `ux_user.h` |
-| [examples](examples/README.md) | 单核和双核最小可运行示例 |
+| [examples](examples/README.md) | 六大组件（ThreadX / TraceX / FileX / LevelX / NetX / USBX）独立示例集合与平台适配层 |
 | [cmake](cmake/README.md)、[manifests](manifests/README.md) | 164 料号清单、依赖版本与 SHA-256 锁定、构建脚本 |
 | [tools](tools/README.md) | 依赖拉取、单核构建准备、MRS3 工程导出与烧录说明 |
 
 ## 开源协议
 
 仓库自写代码采用 [Apache-2.0](LICENSE) 协议。`third_party/` 下由脚本拉取的 Eclipse ThreadX、FileX、NetX Duo、USBX 及沁恒原厂 EVT、MRS3 模板沿用各自原有许可。
-可选的 [wolfSSH](https://github.com/wolfSSL/wolfssh/releases/tag/v1.6.0-stable) 和 [wolfSSL](https://github.com/wolfSSL/wolfssl/releases/tag/v5.9.6-stable) 上游源码标明 GPL-3.0-or-later，仅 `dual-netx-ssh` 引入。
+旧版 SSH 示例使用的 [wolfSSH](https://github.com/wolfSSL/wolfssh/releases/tag/v1.6.0-stable) 和 [wolfSSL](https://github.com/wolfSSL/wolfssl/releases/tag/v5.9.6-stable) 上游源码标明 GPL-3.0-or-later。当前示例预设不再引入这两个库。

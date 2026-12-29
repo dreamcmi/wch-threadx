@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 ## @file netx.cmake
-# @brief 单核和双核共用的 NetX Duo 协议栈装配与青稞端口头生成。
+# @brief 单核和双核共用的 NetX Duo 协议栈、NetX Crypto 与 NetX Secure 装配。
 string(SUBSTRING "${NX_TAG}" 1 -1 nx_version)
 set(WCH_NETX_ROOT "${PROJECT_SOURCE_DIR}/third_party/netxduo-${nx_version}")
 
@@ -25,7 +25,6 @@ function(wch_netx_crypto standalone)
     if(standalone)
         add_library(netxduo STATIC ${sources})
         target_link_libraries(netxduo PUBLIC abi)
-        # 独立模式不用 nx_api.h，补齐官方 EC 源码需要的 RV32 指针对齐类型。
         if(WCH_SERIES STREQUAL "single")
             target_include_directories(abi INTERFACE "${crypto}/inc" "${port}")
             target_compile_definitions(abi INTERFACE NX_CRYPTO_STANDALONE_ENABLE
@@ -33,7 +32,6 @@ function(wch_netx_crypto standalone)
             return()
         endif()
         if(WCH_TARGET STREQUAL "ch32h417qeu6")
-            # 独立模式不包含 nx_port.h，必须在 Crypto 端口中单独绑定硬件随机数。
             file(READ "${port}/nx_crypto_port.h" crypto_header)
             set(port "${CMAKE_CURRENT_BINARY_DIR}/crypto")
             file(CONFIGURE OUTPUT "${port}/nx_crypto_port.h"
@@ -46,14 +44,16 @@ function(wch_netx_crypto standalone)
     else()
         target_sources(netxduo PRIVATE ${sources})
     endif()
-    # 官方 GNU 头只含 32 位小端类型和 GCC 字节序内建函数，不需要 ARM 汇编。
-    target_include_directories(netxduo PUBLIC "${crypto}/inc" "${port}")
-    target_compile_definitions(netxduo PUBLIC NX_SECURE_KEY_CLEAR)
+    if(WCH_SERIES STREQUAL "single")
+        target_include_directories(abi INTERFACE "${crypto}/inc" "${port}")
+        target_compile_definitions(abi INTERFACE NX_SECURE_KEY_CLEAR)
+    else()
+        target_include_directories(netxduo PUBLIC "${crypto}/inc" "${port}")
+        target_compile_definitions(netxduo PUBLIC NX_SECURE_KEY_CLEAR)
+    endif()
 endfunction()
 
 # @brief 使已完成握手的 TLS 1.2 服务器在 session_end 中可应答正常关闭告警。
-# 上游会把所有收到的告警都标为 ERROR，导致 OpenSSL 在等待 close_notify 时收到 EOF。
-# 保留 ALERT_RECEIVED 返回值，其他告警、握手失败和会话密钥清除路径不变。
 function(wch_netx_secure_receive sources_var original)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${original}")
     file(SHA256 "${original}" sha)
@@ -82,7 +82,7 @@ function(wch_netx_secure_receive sources_var original)
     set(${sources_var} "${${sources_var}}" PARENT_SCOPE)
 endfunction()
 
-# @brief TLS 1.2 与 X.509 共用官方 Crypto 方法，运行期随机数由芯片层提供。
+# @brief TLS 与 X.509 共用官方 Crypto 方法；CH32H417 自动绑定片上 TRNG。
 function(wch_netx_secure)
     wch_netx_crypto(FALSE)
     set(secure "${WCH_NETX_ROOT}/nx_secure")
@@ -90,9 +90,17 @@ function(wch_netx_secure)
     file(GLOB sources CONFIGURE_DEPENDS "${secure}/src/*.c")
     wch_netx_secure_receive(sources "${secure}/src/nx_secure_tls_session_receive_records.c")
     target_sources(netxduo PRIVATE ${sources})
-    target_include_directories(netxduo PUBLIC "${secure}/inc" "${secure}/ports")
-    target_compile_definitions(netxduo PUBLIC WCH_NETX_RANDOM NX_SECURE_ENABLE NX_SECURE_ENABLE_ECC_CIPHERSUITE
-        NX_SECURE_ENABLE_AEAD_CIPHER)
+    set(sec_defs NX_SECURE_ENABLE NX_SECURE_ENABLE_ECC_CIPHERSUITE NX_SECURE_ENABLE_AEAD_CIPHER)
+    if(WCH_TARGET STREQUAL "ch32h417qeu6")
+        list(APPEND sec_defs WCH_NETX_RANDOM)
+    endif()
+    if(WCH_SERIES STREQUAL "single")
+        target_include_directories(abi INTERFACE "${secure}/inc" "${secure}/ports")
+        target_compile_definitions(abi INTERFACE ${sec_defs})
+    else()
+        target_include_directories(netxduo PUBLIC "${secure}/inc" "${secure}/ports")
+        target_compile_definitions(netxduo PUBLIC ${sec_defs})
+    endif()
 endfunction()
 
 # @brief 校验上游 NetX Duo 源码并生成青稞 nx_port.h，建立 netxduo 静态库。
@@ -104,13 +112,10 @@ function(wch_netx_add_library port_dir)
         message(FATAL_ERROR "请先运行 python tools/fetch.py --target ${WCH_TARGET} --netx")
     endif()
 
-    # 该版本没有 RV32 端口。上游小端 GNU 头仅使用 C 和字节序内建函数，
-    # 保留原有调用上下文检查和许可，在构建副本中替换处理器标识。
     wch_netx_check_port("${nx_port}" "${NX_PORT_SHA}")
     file(READ "${nx_port}" nx_header)
     string(REPLACE "Cortex-M3/GNU" "WCH QingKe RV32/GNU" nx_header "${nx_header}")
-    if(WCH_EXAMPLE STREQUAL "netx_secure")
-        # 在 nx_api.h 提供缺省的 NX_RAND 前绑定硬件 RNG。所有库和应用必须看到同一份头。
+    if(WCH_EXAMPLE_NETX_TLS AND WCH_TARGET STREQUAL "ch32h417qeu6")
         string(PREPEND nx_header "#include \"netx_random.h\"\n")
     endif()
     file(CONFIGURE OUTPUT "${port_dir}/nx_port.h" CONTENT "${nx_header}" @ONLY)

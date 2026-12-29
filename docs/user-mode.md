@@ -32,7 +32,7 @@
 
 ## 怎么把一个线程放到 U 态
 
-先在 M 态建好队列、信号量等对象，再按 [wch_user.h](../ports/threadx/qingke/i/wch_user.h) 填好只读授权表和 `wch_user_config`，调用 `wch_user_thread_create()` 创建（完整示例见 [examples/single/user_mode.c](../examples/single/user_mode.c) 和 [examples/dual/user_mode.c](../examples/dual/user_mode.c)）。
+先在 M 态建好队列、信号量等对象，再按 [wch_user.h](../ports/threadx/qingke/i/wch_user.h) 填好只读授权表和 `wch_user_config`，调用 `wch_user_thread_create()` 创建（完整示例见 [ThreadX/Platform/UserMode](../examples/ThreadX/Platform/UserMode/example.c) 及双核 AMP 混合态 [ThreadX/Platform/DualCoreAMP](../examples/ThreadX/Platform/DualCoreAMP/example.c)）。
 
 `TX_THREAD` 控制块、内核栈（`>= 2048 B`，16 字节对齐）、`wch_user_config`、授权表 `grants[]` 以及所有被授权的内核对象都要放在 M 区，且声明为静态或全局变量，不能落在 U 数据区。用户入口和它调用的函数加 `WCH_USER_CODE`，显式常量加 `WCH_USER_CONST`，用户栈（`>= 128 B`，16 字节对齐）和无初值变量加 `WCH_USER_DATA`（带初值的数据由 M 态在线程启动前写入）。
 

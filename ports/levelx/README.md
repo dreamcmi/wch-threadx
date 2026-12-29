@@ -28,4 +28,4 @@
 - [片内 Flash](../../soc/single/ch32v30x/README.md#ch32v307rc-内部-flash) 在芯片层转换擦除值和块头记录。物理编码依赖当前版本 LevelX 的布局，改扇区或块大小时须重新核对。
 - [外部 SPI NOR](../storage/spi_nor.c) 直接保存 LevelX 格式。写操作按页拆分，先检查目标位能否从 1 变为 0，再读回比对。擦除后复读整个 4 KiB 块。长时间忙时通过板级回调让出处理器。
 
-见[启动计数示例](../../examples/single/README.md#levelx-启动计数)和[使用说明](../../docs/levelx.md)。
+见[启动计数示例](../../examples/FileX/Storage/NorFlash/README.md)、[文件重挂载示例](../../examples/LevelX/FileX/NorFileSystem/README.md)和[使用说明](../../docs/levelx.md)。

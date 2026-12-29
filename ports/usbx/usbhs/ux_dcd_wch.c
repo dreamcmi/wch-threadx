@@ -16,6 +16,7 @@ enum
 {
     RESET_EVENT = 1,
     SETUP_EVENT = 2,
+    POWER_EVENT = 4,
     BUS_RESET = 1,
     SIE_RECOVERY = 2,
     CONTROL_SIZE = 64,
@@ -460,7 +461,11 @@ static __attribute__((noinline)) void control_irq(uint8_t flags, uint8_t status)
         USBHSD->INT_FG = USBHS_UIF_SETUP_ACT;
     }
     else
+    {
         USBHSD->INT_FG = flags;
+        if (flags & USBHS_UIF_SUSPEND)
+            tx_event_flags_set(&events, POWER_EVENT, TX_OR);
+    }
 }
 
 void wch_usbhs_isr(void)

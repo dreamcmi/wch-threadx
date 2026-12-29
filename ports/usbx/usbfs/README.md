@@ -13,7 +13,7 @@
 
 ## 接入
 
-1. 为 USBFS 设备栈和应用定义 `WCH_USBX_FS`，[H417 构建](../../../cmake/dual/usbx.cmake)另定义 `WCH_USBX_H417`。接收线程调用 [usb_echo_start()](../../../examples/usbx/device.c)，依次初始化 USBX 内存池、全速设备框架和设备类，再调用一次 `wch_usbfs_start()`。V317 的[双口构建](../../../cmake/single/usbx.cmake)给 USBFS 单独的 USBX 对象、内存池和类实例，两个端口共用 ThreadX。
+1. 为 USBFS 设备栈和应用定义 `WCH_USBX_FS`，[H417 构建](../../../cmake/dual/usbx.cmake)另定义 `WCH_USBX_H417`。在线程里调用 [ux_example_stack_start()](../../../examples/USBX/common/ux_example_common.c) 初始化 USBX 内存池和设备框架，注册设备类后调用 `ux_example_dcd_start()`。全速配置下该函数调用 `wch_usbfs_start()`。
 2. 板级回调 `wch_usbfs_clock_init()` 提供 48 MHz 时钟并设置中断优先级。驱动复位协议引擎后通过 ThreadX 睡眠等待，准备 EP0 后才开启中断、内部上拉和物理端口。复位过程中保持共享时钟运行。
 3. 统一中断入口调用 `wch_usbfs_isr()`。USBFS 通过同一个传输中断上报 SETUP、IN 和 OUT，驱动按令牌区分事务。SETUP 和控制写数据暂存在独立缓冲区，由优先级 3 的控制线程调用 USBX。控制读按 64 B 分包，SET_ADDRESS 在状态包成功发出后生效。
 
@@ -35,7 +35,18 @@ USBFS 每个端点号只有一个 DMA 基址。双缓冲模式要求两块相邻
 - 超时、暂停或取消时，先等待协议引擎空闲并切换到 NAK，再次确认在途事务已结束。已确认但尚未进中断的包计入实际长度。总线复位会立即禁用数据端点，再由控制线程撤销类和挂起请求。
 - 若协议引擎持续忙，驱动禁用 USBFS 端口和 DMA，强制复位并读回确认。控制线程撤销旧连接，等待 600 ms 后重新连接。若无法确认 DMA 已停止，驱动以 `WCH_FAULT_USBFS_DMA` 停机，防止应用复用仍由硬件持有的缓冲区。
 
-当前支持设备控制、批量和中断传输。未实现等时传输、远程唤醒、同号双向数据端点或 USB Host。
+当前支持设备控制、批量和中断传输，H417 P1 另有下述等时 IN 路径。未实现等时 OUT、远程唤醒、同号双向数据端点或 USB Host。
+
+## 等时 IN
+
+[H417 构建](../../../cmake/dual/usbx.cmake)只在 P1 的 Audio 和 Video 示例定义 `WCH_USBFS_ISO_IN`，并关闭批量整包快速入口。等时和批量端点分属不同镜像。
+
+| 示例 | 数据端点 | 描述符包长 | 每毫秒实际负载 |
+| --- | --- | ---: | ---: |
+| [Audio](../../../examples/USBX/Device/Audio/README.md) | 0x81 | 64 B | 32 B |
+| [Video](../../../examples/USBX/Device/Video/README.md) | 0x83 | 256 B | 194 B |
+
+按 [CH32H417 参考手册](https://www.wch.cn/downloads/CH32H417RM_PDF.html)第 26 章和 CH32H417EVT-1.81 的 `ch32h417_usb.h`，EP1、EP2 限 64 B，EP3 的等时包可用 10 位发送长度。每笔请求只接收一个包长以内的数据，固定 DATA0，使用 `USBFS_UEP_T_RES_NONE` 发送后无需 ACK。每个 IN 完成时先把端点切换到空包，再解除 `INT_BUSY` 并归还缓冲区。下一次提交前，关中断暂停该端点并结清前一空包的完成标志。重复选择同一 Alt 时保留当前等时流，改回 Alt 0 时由 USBX 取消请求并撤销端点。
 
 ## H417 的满包回显
 

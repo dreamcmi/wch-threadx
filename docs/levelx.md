@@ -1,12 +1,14 @@
 <!-- SPDX-License-Identifier: Apache-2.0
      @file levelx.md
-     @brief LevelX 在 CH32V307RC 片内 Flash 和 SPI NOR 上的分区、实测与移植方法。 -->
+     @brief LevelX 在 CH32H417QEU6 与 CH32V307RC 上的分区、实测与移植方法。 -->
 
 # LevelX NOR Flash 磨损均衡
 
 ## 适配情况
 
-CH32V307RCT6 开发板可以用片内 Flash 或板载 W25Q16 保存文件。同一个[启动计数示例](../examples/single/levelx.c)有两个构建预设，都运行在纯 M 态。两个卷各自保存一份计数。用片内 Flash 时，重新烧录要避开文件分区。用 W25Q16 时，重新烧录单片机不会擦掉外部卷。
+CH32H417QEU6 使用 V5F 单核纯 M 态镜像和 `WCH_LEVELX_MEDIA=INTERNAL`。运行前查阅[片内 Flash 分区与备份](../boards/dual/README.md#片内-flash-存储分区)和[页大小与擦除值适配](../soc/dual/README.md#片内-flash-适配)。[文件系统示例](../examples/LevelX/FileX/NorFileSystem/README.md)与[直接读写扇区示例](../examples/LevelX/NOR/DriverAdapter/README.md)使用不同的物理页。
+
+CH32V307RCT6 开发板可以用片内 Flash 或板载 W25Q16 保存文件。[FileX+LevelX NOR 示例](../examples/LevelX/FileX/NorFileSystem/example.c) 支持 `WCH_LEVELX_MEDIA=INTERNAL/SPI/RAM`。用片内 Flash 时，重新烧录要避开文件分区。用 W25Q16 时，重新烧录单片机不会擦掉外部卷。其余示例见 [LevelX 索引](../examples/LevelX/README.md)。
 
 [FileX](filex.md) 管理文件和目录，[LevelX `v6.5.2.202603_rel`](https://github.com/eclipse-threadx/levelx/tree/v6.5.2.202603_rel) 管理 NOR 上的扇区映射和块回收。以更新 `COUNT.BIN` 为例，FileX 仍然写同一个逻辑扇区，LevelX 把新数据写到空闲位置，更新映射。需要回收空间时，LevelX 搬走块中仍然有效的数据，再擦除整块。
 
@@ -30,7 +32,9 @@ FileX 还要用一部分空间存放引导扇区、FAT 和根目录。要知道�
 
 ### V307RC 实测
 
-CH32V307RCT6 开发板，CH32V307EVT-3.22，ThreadX `v6.5.2.202603b_rel`，FileX 和 LevelX 均为 `v6.5.2.202603_rel`。2026-12-28 使用 WCH GCC 12.2.0、Release `-O3`、`rv32imac/ilp32`、纯 M 态测试。为保留原程序，实测固件重定位到板上空白区，使用与示例相同的存储驱动。
+2026-12-29 在源地 CH32V307RCT6 开发板上使用重定位至 `0xE000` 的 Release 镜像实测，24 个 FileX 和 12 个 LevelX 示例的 40 个配置均通过短测。其中 34 个使用 RAM 介质，其余 6 个由 [NorFlash](../examples/FileX/Storage/NorFlash/README.md)、[NorFileSystem](../examples/LevelX/FileX/NorFileSystem/README.md) 和 [DriverAdapter](../examples/LevelX/NOR/DriverAdapter/README.md) 各跑片内 Flash 与外部 W25Q16。实板通过调试器复位并跳转启动，未做物理断电或真实 NAND 测试。
+
+以下读写和性能数据来自 2026-12-28 的独立测试。CH32V307RCT6 开发板，CH32V307EVT-3.22，ThreadX `v6.5.2.202603b_rel`，FileX 和 LevelX 均为 `v6.5.2.202603_rel`。使用 WCH GCC 12.2.0、Release `-O3`、`rv32imac/ilp32`、纯 M 态测试。为保留原程序，实测固件重定位到板上空白区，使用与示例相同的存储驱动。
 
 两种介质各跑了 24 轮。每轮先写一个 2,309 B 的文件，从偏移 509 开始覆盖 537 B，改名后卸载，再挂载核对全文。删除文件后再挂载一次。算上首次挂载，每个卷共挂载 49 次，启动计数文件始终能读回原值。
 
@@ -56,7 +60,7 @@ CH32V307RCT6 开发板，CH32V307EVT-3.22，ThreadX `v6.5.2.202603b_rel`，FileX
 
 ## 如何移植代码到自己的项目中
 
-### 1. 先在开发板上跑通启动计数
+### 1. 先在开发板上验证文件写入和重挂载
 
 下面以 SPI Flash 为例。在仓库根目录执行，改用片内 Flash 时，把 `$preset` 换成 `single-levelx-v307-internal`。
 
@@ -65,10 +69,9 @@ $preset = "single-levelx-v307-spi"
 python tools/fetch.py --target ch32v307rct6 --levelx
 cmake --preset $preset
 cmake --build --preset $preset
-python tools/mrs.py "build/examples/$preset"
 ```
 
-烧录 `build/examples/<预设名>/single.bin`。空白卷第一次启动，调试器里的 `example_count` 应为 1。再按一次复位键，应变成 2。[levelx.c](../examples/single/levelx.c) 每次启动只写一次，关闭 FileX 和 LevelX、重新挂载并读回相同的值后才更新计数。
+核对并备份[测试分区](#分区和容量)后，烧录 `build/examples/<预设名>/single.bin`。两个预设均运行 [LevelX/FileX/NorFileSystem](../examples/LevelX/FileX/NorFileSystem/README.md)。示例在空白分区建卷，写入 `LX_NOR.TXT`，卸载后重新挂载并校验全部内容。成功日志包含 `[remount] verified LX_NOR.TXT`。复位后再次启动会先核对已有文件。若要验证启动计数，改用 [FileX/Storage/NorFlash](../examples/FileX/Storage/NorFlash/README.md)。
 
 ### 2. 在已有的 ThreadX 工程中加入 LevelX
 
@@ -81,20 +84,20 @@ python tools/mrs.py "build/examples/$preset"
 | 片内 Flash | 定义 `WCH_LEVELX_INTERNAL`，编入 [internal_nor.c](../soc/single/ch32v30x/internal_nor.c) 和 EVT 的 `ch32v30x_flash.c` |
 | SPI Flash | 定义 `WCH_LEVELX_SPI`，编入 [spi_nor.c](../ports/storage/spi_nor.c) 和板级 [spi_bus.c](../boards/single/ch32v307/spi_bus.c) |
 
-两种介质选一种。头文件路径还要包括 `ports`、`ports/levelx`、`configs/single`、`boards/single/ch32v307` 和 `soc/single`。库、驱动和应用共用 [lx_user.h](../configs/single/lx_user.h)，统一定义 `LX_INCLUDE_USER_DEFINE_FILE`。驱动靠控制块找到所属分区，LevelX 用的地址只参与偏移计算，不能打开 `LX_DIRECT_READ`。直接编译本仓库示例时还要定义 `WCH_FILEX` 和 `WCH_LEVELX`。
+两种介质选一种。头文件路径还要包括 `ports`、`ports/levelx`、`configs/single`、`boards/single/ch32v307` 和 `soc/single`。库、驱动和应用共用 [lx_user.h](../configs/single/lx_user.h)，统一定义 `LX_INCLUDE_USER_DEFINE_FILE`。驱动靠控制块找到所属分区，LevelX 用的地址只参与偏移计算，不能打开 `LX_DIRECT_READ`。手动编译真实 NOR 文件系统示例时还要定义 `WCH_FILEX`、`WCH_LEVELX` 和 `WCH_LEVELX_HW`。
 
 #### 在应用中使用
 
-在 `tx_application_define()` 里依次调用 `fx_system_initialize()` 和 `lx_nor_flash_initialize()`。挂载、读写和卸载都会等待介质，放在同一个工作线程中执行。下面的代码用 [fx_wch_nor.h](../ports/levelx/fx_wch_nor.h) 和 [storage.h](../boards/single/ch32v307/storage.h) 中的接口查询卷的剩余字节数，调用 [example_check()](../examples/example.h) 检查返回值。
+在 `example_init()`（由 `tx_application_define()` 调用）里依次调用 `fx_system_initialize()` 和 `lx_nor_flash_initialize()`。挂载、读写和卸载都会等待介质，放在同一个工作线程中执行。下面的代码用 [fx_wch_nor.h](../ports/levelx/fx_wch_nor.h) 和 [storage.h](../boards/single/ch32v307/storage.h) 中的接口查询卷的剩余字节数，调用 [EXAMPLE_CHECK()](../examples/common/include/example_assert.h) 检查返回值。
 
 ```c
 static WCH_NOR_VOLUME volume;
 static _Alignas(4) UCHAR cache[FX_MAX_SECTOR_CACHE * 512];
 
 ULONG available;
-example_check(wch_nor_mount(&volume, &wch_board_nor, cache, sizeof(cache)));
-example_check(fx_media_space_available(&volume.media, &available));
-example_check(wch_nor_unmount(&volume));
+EXAMPLE_CHECK(wch_nor_mount(&volume, &wch_board_nor, cache, sizeof(cache)));
+EXAMPLE_CHECK(fx_media_space_available(&volume.media, &available));
+EXAMPLE_CHECK(wch_nor_unmount(&volume));
 ```
 
 卷对象首次使用前清零，缓存保留到卸载结束。挂载时先读卷标识，能识别就打开原卷。找不到标识时，驱动检查整个分区，确认全空白才建卷。分区含未知数据、格式化中断或已有卷打开失败时，驱动返回错误，不会自动重新格式化。
@@ -114,8 +117,8 @@ example_check(wch_nor_unmount(&volume));
 
 | 现象 | 先查哪里 |
 | --- | --- |
-| 计数停在 1 | 确认用的是启动计数示例。它要复位才会再写一次 |
+| 计数停在 1 | `FileX/Storage/NorFlash` 每次启动更新一次 `BOOTCNT.BIN`，`LevelX/FileX/NorFileSystem` 验证的是 `LX_NOR.TXT` |
 | 每次下载都从 1 开始 | 核对两次烧录的预设和分区，检查下载器是否整片擦除了内部 Flash |
-| `wch_fault = 0x20` | 从 `wch_fault_detail` 取 FileX 返回值。LevelX 的首个错误记在 `volume.nor.error` |
+| `wch_fault = 0x20` | 从 `wch_fault_detail` 取 API 返回值，`0xFF` 也可能来自内容断言。先看 `example_log_ring` 的失败位置。LevelX 的首个错误记在 `volume.nor.error` |
 | 片内挂载失败 | 核对容量、写保护和分区已有内容。擦写失败时查看 `wch_internal_nor_fault` 的物理地址、状态、预期值、读回值和 EVT 返回值 |
 | 外部 Flash 识别失败 | 核对 PA2 片选、SPI1 复用和 `wch_spi_nor_id()`，确认没有其他线程在用同一条总线 |

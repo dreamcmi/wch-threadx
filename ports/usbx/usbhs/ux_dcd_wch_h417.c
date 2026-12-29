@@ -1,7 +1,7 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
  * @file ux_dcd_wch_h417.c
- * @brief CH32H417 USBHS 设备控制器。EP1 OUT 和 EP2 IN 支持分段突发 DMA。
+ * @brief CH32H417 USBHS 设备控制器。各端点独立收发，EP1 OUT 和 EP2 IN 支持分段突发 DMA。
  */
 #include "ux_dcd_wch.h"
 #include "ux_device_stack.h"
@@ -20,6 +20,7 @@ enum
 {
     RESET_EVENT = 1,
     SETUP_EVENT = 2,
+    POWER_EVENT = 4,
     BUS_RESET = 1,
     SIE_RECOVERY = 2,
     CONTROL_SIZE = 64,
@@ -102,7 +103,7 @@ static UINT create_endpoint(UX_SLAVE_ENDPOINT *ep)
     UINT type = ep->ux_slave_endpoint_descriptor.bmAttributes & UX_MASK_ENDPOINT_TYPE;
     if (number >= ENDPOINTS || !size || size > 512 || endpoints[number].endpoint ||
         (number && type != UX_BULK_ENDPOINT && type != UX_INTERRUPT_ENDPOINT) ||
-        (number && (size & 3u)) || (number > 1 && !(address & DIRECTION)))
+        (number && (size & 3u)))
         return UX_FUNCTION_NOT_SUPPORTED;
     WCH_ENDPOINT *slot = &endpoints[number];
     slot->endpoint = ep;
@@ -174,14 +175,19 @@ static inline void arm_packet(WCH_ENDPOINT *slot, UX_SLAVE_TRANSFER *request)
         slot->last = (slot->burst || remaining < slot->packet_size) ? remaining : slot->packet_size;
         *slot->length = slot->last;
     }
-    else if (slot == &endpoints[1])
+    else
     {
-        /* 变长读首包只开放一个事务，首次收到满包后才有理由启动空闲计时。 */
-        slot->burst = multi && (!slot->gap_us || used);
-        USBHSD->UEP_RX_BURST = slot->burst ? USBHS_UEP1_R_EN : 0;
+        /* 仅 EP1 采用突发和变长收包。其他 OUT 每次开放一包，不能改动 EP1 的状态。 */
+        if (slot == &endpoints[1])
+        {
+            slot->burst = multi && (!slot->gap_us || used);
+            USBHSD->UEP_RX_BURST = slot->burst ? USBHS_UEP1_R_EN : 0;
+        }
         slot->last = slot->burst ? remaining : slot->packet_size;
-        USBHSD->UEP1_RX_SIZE = slot->last;
-        USBHSD->UEP1_RX_LEN = 0;
+        /* 同号 RX_SIZE 紧跟 RX_LEN，清空上一次接收计数后再允许主机发送。 */
+        *(volatile uint16_t *)((uintptr_t)&USBHSD->UEP1_RX_SIZE + 4u * (slot - &endpoints[1])) =
+            slot->last;
+        *slot->length = 0;
         slot->observed = 0;
     }
     dma_fence();
@@ -556,7 +562,11 @@ void wch_usbhs_isr(void)
                                   number * 4u) = NAK;
     }
     else
+    {
         USBHSD->INT_FG = flags;
+        if (flags & USBHS_UDIF_SUSPEND)
+            tx_event_flags_set(&events, POWER_EVENT, TX_OR);
+    }
 }
 
 /** @brief 依照 CH32H417EVT-1.81 的 SimulateCDC 顺序启动内部 PHY 和高速设备。 */

@@ -18,13 +18,17 @@ V3F 和 V5F 两个调度器共用这两个头文件，但编出来的镜像各�
 
 ## H417 SSH 客户端
 
-[ssh/user_settings.h](ssh/README.md) 配置可选的 wolfSSH 和 wolfCrypt。只给 SSH 预设添加该目录的头文件路径。
+[SSH 配置](ssh/README.md)用于复现历史工程。当前 NetX 示例不依赖 wolfSSH 和 wolfCrypt。
+
+## H417 文件系统与存储
+
+[fx_user.h](fx_user.h) 和 [lx_user.h](lx_user.h) 分别配置 FileX 与 LevelX。库和应用需使用相同的配置头。运行片内 NOR 示例前请核对[分区和运行模式](../../boards/dual/README.md#片内-flash-存储分区)。
 
 ## H417 USBX 设备
 
-[ux_user.h](ux_user.h) 由 `UX_INCLUDE_USER_DEFINE_FILE` 引入。设备栈只注册一个类，允许两个接口、三个非控制端点和 256 B 的控制请求。CDC ACM 使用同步零拷贝读写，开启写入自动补零长度包。`WCH_USBX_WINUSB` 改用示例的自定义批量类。两种设备类都由应用提供数据缓冲区。
+[ux_user.h](ux_user.h) 由 `UX_INCLUDE_USER_DEFINE_FILE` 引入。[USBX 构建入口](../../cmake/usbx.cmake)根据示例选择设备类，并为音视频或复合设备调整接口、端点与控制请求容量。纯 CDC ACM 使用应用缓冲，复合设备的缓冲策略见[设备示例说明](../../examples/USBX/README.md)。
 
-[P1 全速](../../examples/dual/README.md#usbx-全速设备)和 [P2 高速](../../examples/dual/README.md#usbx-高速设备)示例都独占 TIM6 检测包间空闲。保持各核默认 SysTick 即可。P2 在 V5F 运行时，给静态 DMA 缓冲标注 `WCH_USBHS_DMA`，使其进入[链接脚本](../../cmake/dual/usbx.cmake)指定的共享 SRAM。该段不由启动代码清零。
+[P1 全速](../../ports/usbx/usbfs/README.md)和 [P2 高速](../../ports/usbx/usbhs/README.md)示例都独占 TIM6 检测包间空闲。保持各核默认 SysTick 即可。P2 在 V5F 运行时，给静态 DMA 缓冲标注 `WCH_USBHS_DMA`，使其进入[链接脚本](../../cmake/dual/usbx.cmake)指定的共享 SRAM。该段不由启动代码清零。
 
 ## 怎么临时换节拍定时器
 

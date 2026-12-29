@@ -8,6 +8,7 @@ import hashlib
 import os
 from pathlib import Path
 import shutil
+import tempfile
 import urllib.request
 import zipfile
 from urllib.parse import urlsplit
@@ -57,29 +58,40 @@ def package_zip(key, lock, root=ROOT):
     cache = root / ".cache"
     cache.mkdir(exist_ok=True)
     archive = cache / (label + ".zip")
-    path = archive if archive.exists() else archive.with_suffix(".part")
-    if path != archive:
-        if local:
-            package = MRS_ROOT / source.path.lstrip("/")
-            require(package.is_file(), f"缺少 {package}，请设置 WCH_MRS_ROOT 指向 MRS3 的 components/WCH")
-            shutil.copyfile(package, path)
-        else:
-            with urllib.request.urlopen(url, timeout=120) as src:
-                if key == "WCH" and not src.geturl().startswith("https://file.wch.cn/"):
-                    raise SystemExit("Unexpected WCH download host")
-                with path.open("wb") as out:
-                    shutil.copyfileobj(src, out)
-    with verified_zip(path, lock[key + "_SHA"]) as z:
-        if key != "WCH" and z.comment.decode() != lock[key + "_REV"]:
-            raise SystemExit("Unexpected Git commit")
-        yield z
-    # Windows 需要先关闭句柄。新包从校验到读取只打开一次，成功后再发布缓存。
-    if path != archive:
-        path.replace(archive)
+    # 多个工程首次并行导出时，下载和校验各自的临时文件，避免读到另一进程的半包。
+    path = archive
+    try:
+        if not archive.exists():
+            with tempfile.NamedTemporaryFile(dir=cache, prefix=label + "-", suffix=".part",
+                                             delete=False) as out:
+                path = Path(out.name)
+                if local:
+                    package = MRS_ROOT / source.path.lstrip("/")
+                    require(package.is_file(), f"缺少 {package}，请设置 WCH_MRS_ROOT 指向 MRS3 的 components/WCH")
+                    with package.open("rb") as src:
+                        shutil.copyfileobj(src, out)
+                else:
+                    with urllib.request.urlopen(url, timeout=120) as src:
+                        if key == "WCH" and not src.geturl().startswith("https://file.wch.cn/"):
+                            raise SystemExit("Unexpected WCH download host")
+                        shutil.copyfileobj(src, out)
+        with verified_zip(path, lock[key + "_SHA"]) as z:
+            if key != "WCH" and z.comment.decode() != lock[key + "_REV"]:
+                raise SystemExit("Unexpected Git commit")
+            yield z
+        # Windows 要求先关闭句柄。已有其他进程完成发布时保留其校验过的缓存。
+        if path != archive and not archive.exists():
+            try:
+                path.rename(archive)
+            except FileExistsError:
+                pass
+    finally:
+        if path != archive:
+            path.unlink(missing_ok=True)
 
 
-def check_storage_sources(key, archive, lock, root):
-    """@brief 先按官方 ZIP 核对整个源码目录，再筛选 FileX 或 LevelX NOR 的编译单元。"""
+def check_storage_sources(key, archive, lock, root, *, nand=False):
+    """@brief 先按官方 ZIP 核对整个源码目录，再筛选 FileX 或 LevelX 的编译单元。"""
     label = ECLIPSE_PACKAGES[key]
     prefix = label + "-" + lock[key + "_TAG"].removeprefix("v") + "/common/src/"
     src = root / "third_party" / prefix
@@ -92,8 +104,9 @@ def check_storage_sources(key, archive, lock, root):
     require(required[key] <= expected and actual == expected,
             f"{src} 与官方源码清单不符，缺少 {sorted(expected - actual)}，多出 {sorted(actual - expected)}")
     if key == "LX":
-        expected = {name for name in expected if name.startswith("lx_nor_flash_")
-                    and name != "lx_nor_flash_simulator.c"}
+        prefix = "lx_nand_flash_" if nand else "lx_nor_flash_"
+        expected = {name for name in expected if name.startswith(prefix) and name != prefix + "simulator.c"}
+        require(prefix + "open.c" in expected, f"缺少 LevelX 介质入口 {prefix}open.c")
     return {src / name for name in expected}
 
 
@@ -104,11 +117,11 @@ def filex_sources():
         return check_storage_sources("FX", archive, VERSIONS, ROOT)
 
 
-def levelx_sources():
-    """@brief 校验 LevelX 本地缓存，返回 NOR Flash 驱动源文件，不含模拟器和 NAND。"""
+def levelx_sources(*, nand=False):
+    """@brief 校验 LevelX 本地缓存，按需返回 NOR 或 NAND 源文件，排除上游模拟器。"""
     require((ROOT / ".cache/levelx.zip").is_file(), "缺少 LevelX 缓存，请先运行 python tools/fetch.py --levelx")
     with package_zip("LX", VERSIONS) as archive:
-        return check_storage_sources("LX", archive, VERSIONS, ROOT)
+        return check_storage_sources("LX", archive, VERSIONS, ROOT, nand=nand)
 
 
 def prepare(key, lock, root=ROOT):

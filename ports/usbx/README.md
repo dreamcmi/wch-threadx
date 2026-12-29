@@ -11,6 +11,6 @@
 | [共用构建](../../cmake/usbx.cmake)、[H417](../../cmake/dual/usbx.cmake)、[V317](../../cmake/single/usbx.cmake) | 从[锁定版本](../../manifests/versions.cmake)构建设备栈，复用官方 Generic 处理器端口和 ThreadX 中断保护 |
 | [H417 配置](../../configs/dual/ux_user.h)、[V317 配置](../../configs/single/ux_user.h) | 配置设备栈容量、端点缓冲归属和 CDC ACM 零拷贝选项 |
 | [H417 P1](../../soc/dual/usbfs_irq.S)、[H417 P2](../../soc/dual/usbhs_irq.S)、[V317](../../soc/single/vectors.S) | H417 绑定所选设备口和 TIM6，V317 按所选控制器绑定 USBHS、USBFS |
-| [回显示例](../../examples/usbx/README.md) | 提供回显线程、设备描述符和 USBX 内存池，按预设编入 CDC ACM 或 WinUSB 类 |
+| [USBX 示例](../../examples/USBX/README.md) | 提供设备线程、描述符和 USBX 内存池，按所选示例编入设备类 |
 
-单口可选 CDC ACM 或 WinUSB。[V317 双口预设](../../cmake/single/README.md#usbx-设备)共用一个 ThreadX 内核，P4 WinUSB 和 P6 CDC ACM 各自使用一套 USBX 设备栈、内存池和回显线程。接线、构建和电脑端操作见 [H417 P1](../../examples/dual/README.md#usbx-全速设备)、[H417 P2](../../examples/dual/README.md#usbx-高速设备)和 [V317 示例](../../examples/single/README.md#usbx-高速虚拟串口)。当前范围限于设备模式。
+每个镜像使用一个控制器。接线、构建和电脑端操作见 [H417 P1](../../docs/usbx.md#h417-p1-全速设备)、[H417 P2](../../docs/usbx.md#h417-p2-高速设备)和 [V317](../../docs/usbx.md#v317-移植步骤)。复合设备在同一个高速口提供多个接口。当前范围限于设备模式。

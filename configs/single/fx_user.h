@@ -6,7 +6,9 @@
 #ifndef WCH_FX_USER_H
 #define WCH_FX_USER_H
 
-/* 只为应用实际提供的四个缓存扇区分配管理项。 */
+/* 只为应用实际提供的缓存扇区分配管理项，允许特定示例按需扩大。 */
+#ifndef FX_MAX_SECTOR_CACHE
 #define FX_MAX_SECTOR_CACHE 4
+#endif
 
 #endif

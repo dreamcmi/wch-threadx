@@ -1,45 +1,117 @@
 # SPDX-License-Identifier: Apache-2.0
 ## @file usbx.cmake
-# @brief 为单核与双核系列共用的 USBX 设备示例选取协议栈和设备类。
+# @brief 按所选 USBX 示例动态装配官方 USBX Device 核心与对应设备类驱动。
 string(SUBSTRING "${UX_TAG}" 1 -1 ux_version)
 set(ux "${PROJECT_SOURCE_DIR}/third_party/usbx-${ux_version}")
 set(ux_core "${ux}/common/core")
 set(ux_classes "${ux}/common/usbx_device_classes")
 set(ux_port "${ux}/ports/generic/inc")
-set(ux_example "${PROJECT_SOURCE_DIR}/examples/usbx")
-set(ux_echo "${ux_example}/echo.c" "${ux_example}/device.c")
 set(usbfs "${PROJECT_SOURCE_DIR}/ports/usbx/usbfs")
+
 if(NOT EXISTS "${ux_core}/inc/ux_api.h" OR NOT EXISTS "${ux_port}/ux_port.h" OR
-   NOT EXISTS "${ux_classes}/inc/ux_device_class_cdc_acm.h" OR
-   NOT EXISTS "${ux_core}/src/ux_device_stack_microsoft_extension_register.c")
+   NOT EXISTS "${ux_classes}/inc/ux_device_class_cdc_acm.h")
     message(FATAL_ERROR "请先运行 python tools/fetch.py --target ${WCH_TARGET} --usbx")
 endif()
 
-# 官方 Generic 端口直接复用 ThreadX 的整数类型和中断保护。设备栈和应用共用 ux_user.h。
-target_compile_definitions(abi INTERFACE WCH_USBX UX_INCLUDE_USER_DEFINE_FILE)
-target_include_directories(abi INTERFACE "${ux_core}/inc" "${ux_classes}/inc" "${ux_port}")
-file(GLOB ux_sources CONFIGURE_DEPENDS
-    "${ux_core}/src/ux_system_*.c" "${ux_core}/src/ux_utility_*.c"
-    "${ux_core}/src/ux_trace_*.c" "${ux_core}/src/ux_device_stack_*.c")
-if(WCH_USBX_WINUSB)
-    set(ux_mode winusb)
-    target_compile_definitions(abi INTERFACE WCH_USBX_WINUSB)
-else()
-    set(ux_mode cdc_acm)
-endif()
-if(NOT WCH_USBX_WINUSB OR WCH_USBX_PORT STREQUAL "BOTH")
-    file(GLOB ux_cdc CONFIGURE_DEPENDS "${ux_classes}/src/ux_device_class_cdc_acm_*.c")
-endif()
-add_library(usbx STATIC ${ux_sources})
-target_link_libraries(usbx PUBLIC abi)
-if(NOT WCH_USBX_WINUSB)
-    target_sources(usbx PRIVATE ${ux_cdc})
+set(ux_defs WCH_USBX UX_INCLUDE_USER_DEFINE_FILE)
+if("winusb" IN_LIST WCH_EXAMPLE_USBX_CLASSES)
+    list(APPEND ux_defs WCH_USBX_WINUSB)
+elseif(NOT WCH_EXAMPLE_USBX_CLASSES STREQUAL "cdc_acm")
+    # 含非 CDC 类的设备使用 USBX 管理的端点缓冲，纯 CDC 设备由应用提供缓冲。
+    list(APPEND ux_defs WCH_USBX_CUSTOM_CLASSES UX_DEVICE_ENDPOINT_BUFFER_OWNER=0)
 endif()
 
-# @brief 连接共用应用和设备栈，在最终镜像中保留 USBX 版本号。
-# @param target 运行 USBX 的可执行目标名
+if(WCH_EXAMPLE_USBX_COMPOSITE)
+    if(NOT WCH_USBX_PORT STREQUAL "HS")
+        message(FATAL_ERROR
+            "${WCH_EXAMPLE_PATH} 需要 EP4 或更高编号的端点。请选择 -DWCH_USBX_PORT=HS（H417 P2 或 V317 P4）")
+    endif()
+    list(APPEND ux_defs
+        UX_MAX_SLAVE_CLASS_DRIVER=3
+        UX_MAX_SLAVE_INTERFACES=4
+        UX_MAX_DEVICE_INTERFACES=4
+        UX_MAX_DEVICE_ENDPOINTS=6)
+elseif("audio" IN_LIST WCH_EXAMPLE_USBX_CLASSES OR "video" IN_LIST WCH_EXAMPLE_USBX_CLASSES)
+    list(APPEND ux_defs
+        UX_MAX_SLAVE_CLASS_DRIVER=2
+        UX_MAX_SLAVE_INTERFACES=3
+        UX_MAX_DEVICE_INTERFACES=3
+        UX_MAX_DEVICE_ENDPOINTS=4
+        UX_SLAVE_REQUEST_CONTROL_MAX_LENGTH=512)
+endif()
+
+if("hid" IN_LIST WCH_EXAMPLE_USBX_CLASSES)
+    list(APPEND ux_defs UX_DEVICE_CLASS_HID_INTERRUPT_OUT_SUPPORT)
+endif()
+
+if(WCH_EXAMPLE_PATH STREQUAL "USBX/Composite/CdcMsc")
+    # 回显只使用同步读写。省去两个异步 CDC 线程及其栈，留给 V317 的 MSC 端点。
+    list(APPEND ux_defs UX_DEVICE_CLASS_CDC_ACM_TRANSMISSION_DISABLE)
+endif()
+if(WCH_EXAMPLE_PATH MATCHES "^USBX/Composite/(CdcHid|CdcMsc)$")
+    # 复合设备使用 USBX 内置缓冲，整包回显需要 ZLP 让主机及时结束变长读。
+    list(APPEND ux_defs UX_DEVICE_CLASS_CDC_ACM_WRITE_AUTO_ZLP)
+endif()
+
+target_compile_definitions(abi INTERFACE ${ux_defs})
+target_include_directories(abi INTERFACE "${ux_core}/inc" "${ux_classes}/inc" "${ux_port}")
+
+file(GLOB ux_sources CONFIGURE_DEPENDS
+    "${ux_core}/src/ux_system_*.c"
+    "${ux_core}/src/ux_utility_*.c"
+    "${ux_core}/src/ux_trace_*.c"
+    "${ux_core}/src/ux_device_stack_*.c")
+
+foreach(cls IN LISTS WCH_EXAMPLE_USBX_CLASSES)
+    if(cls STREQUAL "cdc_acm")
+        file(GLOB _cls_srcs CONFIGURE_DEPENDS "${ux_classes}/src/ux_device_class_cdc_acm_*.c")
+        list(APPEND ux_sources ${_cls_srcs})
+    elseif(cls STREQUAL "hid")
+        file(GLOB _cls_srcs CONFIGURE_DEPENDS "${ux_classes}/src/ux_device_class_hid_*.c")
+        list(APPEND ux_sources ${_cls_srcs})
+    elseif(cls STREQUAL "storage")
+        file(GLOB _cls_srcs CONFIGURE_DEPENDS "${ux_classes}/src/ux_device_class_storage_*.c")
+        # USBX 6.5.2 以固定 64 B 等待 31 B CBW。高速 DMA 必须留出一个完整的 OUT 包。
+        # 只改构建副本的接收容量，保留上游对 CBW 实际长度、签名和 LUN 的校验。
+        set(_msc_src "${ux_classes}/src/ux_device_class_storage_thread.c")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_msc_src}")
+        file(READ "${_msc_src}" _msc_text)
+        set(_old "_ux_device_stack_transfer_request(transfer_request, 64, 64)")
+        string(FIND "${_msc_text}" "${_old}" _first)
+        string(FIND "${_msc_text}" "${_old}" _last REVERSE)
+        if(_first LESS 0 OR NOT _first EQUAL _last)
+            message(FATAL_ERROR "USBX MSC 的 CBW 接收位置已变化，请重新核对适配")
+        endif()
+        set(_mps "endpoint_out->ux_slave_endpoint_descriptor.wMaxPacketSize")
+        string(REPLACE "${_old}" "_ux_device_stack_transfer_request(transfer_request, ${_mps}, ${_mps})"
+            _msc_text "${_msc_text}")
+        set(_msc_copy "${CMAKE_CURRENT_BINARY_DIR}/generated/ux_device_class_storage_thread.c")
+        file(CONFIGURE OUTPUT "${_msc_copy}" CONTENT "${_msc_text}" @ONLY)
+        list(REMOVE_ITEM _cls_srcs "${_msc_src}")
+        list(APPEND _cls_srcs "${_msc_copy}")
+        list(APPEND ux_sources ${_cls_srcs})
+    elseif(cls STREQUAL "audio")
+        file(GLOB _cls_srcs CONFIGURE_DEPENDS "${ux_classes}/src/ux_device_class_audio*.c")
+        list(APPEND ux_sources ${_cls_srcs})
+    elseif(cls STREQUAL "video")
+        file(GLOB _cls_srcs CONFIGURE_DEPENDS "${ux_classes}/src/ux_device_class_video_*.c")
+        list(APPEND ux_sources ${_cls_srcs})
+    elseif(cls STREQUAL "dfu")
+        file(GLOB _cls_srcs CONFIGURE_DEPENDS "${ux_classes}/src/ux_device_class_dfu_*.c")
+        list(APPEND ux_sources ${_cls_srcs})
+    elseif(cls STREQUAL "winusb")
+        # 自定义 WinUSB 类由示例实现，依赖 core 的 microsoft_extension_register。
+    else()
+        message(FATAL_ERROR "未知 USBX 设备类：${cls}")
+    endif()
+endforeach()
+
+list(REMOVE_DUPLICATES ux_sources)
+add_library(usbx STATIC ${ux_sources})
+target_link_libraries(usbx PUBLIC abi)
+
+# @brief 将 USBX 静态库链接到目标并在镜像中保留版本串。
 function(wch_attach_usbx target)
-    target_sources(${target} PRIVATE ${ux_echo} "${ux_example}/${ux_mode}.c")
     target_link_libraries(${target} PRIVATE usbx)
     target_link_options(${target} PRIVATE "-Wl,--undefined=_ux_version_id")
 endfunction()

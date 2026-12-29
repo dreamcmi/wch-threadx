@@ -30,12 +30,11 @@ CH564、CH581M 目前使用 MRS3 自带的 NoneOS 模板，官网放出 EVT 后�
 
 已适配组件的待补项：
 
-- [TraceX](docs/tracex.md)：补纯内核队列示例的实板中断号、时间戳精度和记录开销测试，并在 PC 端 TraceX GUI 直接打开实板导出的 `.trx` 文件。
-- [FileX](docs/filex.md) 的 RAM 盘已在 V317 上验证读写和重挂载。V203 的 4 KiB 盘还需实板验证。
-- [LevelX](docs/levelx.md) 已在 CH32V307RCT6 开发板的片内和外部 NOR 上验证复位后读回及块回收。后续补写入中途断电恢复、长期擦写分布和其他存储布局。
+- [TraceX](docs/tracex.md) 的 10 个示例已在 H417 通过短测。后续补实板中断号、时间戳精度和记录开销测试，并在 PC 端 TraceX GUI 直接打开实板导出的 `.trx` 文件。
+- [FileX](docs/filex.md) 的 24 个示例和 [LevelX](docs/levelx.md#v307rc-实测) 的 12 个示例已在 CH32V307RCT6 上用重定位镜像通过 40 个配置的短测，其中 34 个使用 RAM 介质，6 个使用真实 NOR。V317 已验证 RAM 盘读写和重挂载，V203 的旧版 4 KiB 盘仅有仿真记录。
+- [LevelX](docs/levelx.md) 已在 CH32V307RCT6 开发板的片内和外部 NOR 上验证复位后读回及块回收。后续补真实 NAND、写入中途断电恢复、长期擦写分布和其他存储布局。
 - [NetX Duo](docs/netxduo.md) 在 V307、V317 与双核 H417（V3F/V5F/AMP）已通过直连回显验证。待补 V307 连续短段压测、交换机多机、物理拔插网线和长时间老化，按板型扩展外置 PHY。
-- [Addons、Secure 与 Crypto](examples/dual/README.md#netx-duo-应用服务) 已在 H417 上验证 HTTP、DNS、mDNS、SNTP、MQTT、TLS 1.2 服务器和独立 Crypto。[直连客户端](examples/dual/README.md#双栈和加密客户端)已用 H417 AMP 与 NUCLEO-H563ZI 验证 IPv6 邻居发现和双向 Ping、DHCPv4 获取地址、HTTP、FTP/TFTP 下载、WebSocket 文本回显、MQTT 发布订阅、TLS 1.3 上的 HTTPS 和 MQTTS、DTLS 1.2 数据报回显。加密客户端仍需接入可信时钟。V317 的独立 Crypto 待上板。
-- [直连协议示例](examples/dual/README.md#直连协议示例)在 H417 AMP 与 NUCLEO-H563ZI 分组验证了 DHCPv6、IPv6 单播和组播、IPv6 HTTP 与 MQTT、IGMP、DHCPv4 服务、FTP/TFTP 双向传输、TLS 1.3 上的 HTTPS 服务、WS/WSS 客户端与服务端、DTLS 服务与 CoAP/CoAPS、SSH/SFTP 客户端、AutoIP、SNMP、Telnet、BSD UDP、SMTP/POP3、PPP 与 PPPoE、PTP 软件授时、RTSP 与 RTP。SSH/SFTP 依赖可选的 wolfSSH 与 wolfCrypt。双接口 NAT、Azure IoT 和硬件算法加速另行验证。
-- [USBX](docs/usbx.md) 已在 H417 P1 验证 V3F 全速回显，P2 高速专项固件已分别在 V3F、V5F 完成 [WinUSB 单向实测](docs/usbx.md#p2-winusb-单向实测)。后续复测 P2 独立回显镜像，补 P1 双头 Type-C 连接、V317 P4 经全速集线器自动降速、挂起恢复和物理拔插测试，再扩展 MSC、HID 和 Host 模式。
+- [Addons、Secure 与 Crypto](examples/NetX/README.md) 已整理为按协议拆分的 38 个独立 NetX Duo 示例（覆盖 IP/ARP/ICMP/TCP/UDP/DHCP/DNS/mDNS/MQTT/HTTP/HTTPS/TLS/SNTP/FTP/TFTP/IPv6/Crypto/性能基准）。历史直连验证已在 H417 AMP 与 NUCLEO-H563ZI 覆盖主要协议栈；加密客户端仍需接入可信时钟。
+- [USBX](docs/usbx.md) 的 14 个设备及复合设备示例中，13 个在 H417 通过主机短测。P1 全速已支持 [Audio 和 Video 的等时 IN](ports/usbx/usbfs/README.md#等时-in)。[PowerAndDescriptors](examples/USBX/Device/PowerAndDescriptors/README.md) 仅验证了描述符、CDC 查询和拔插事件，未观察到主机授权远程唤醒或空闲挂起。后续补设备主动远程唤醒、等时 OUT、USB Host HCD 与 OTG 驱动。V317 P4/P6 的历史回显结果见 [V317 实测](docs/usbx.md#v317-实测)。
 
 后续按板子的屏幕、RAM 和射频条件验证 GUIX 与无线协议栈共存，分别提供独立示例和回归。

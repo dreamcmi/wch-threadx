@@ -107,7 +107,10 @@ static UINT dispatch(UX_SLAVE_DCD *dcd, UINT command, VOID *arg)
         *(ULONG *)arg = USBHSD->FRAME_NO & FRAME_MASK;
         return UX_SUCCESS;
     case UX_DCD_CHANGE_STATE:
-        /* 配置阶段的端点由 CREATE/DESTROY 管理，描述符未声明远程唤醒。 */
+        /* SET_CONFIGURATION(0) 只撤销配置。已配置事件仍由各类的激活回调发布。 */
+        if ((uintptr_t)arg == UX_DEVICE_ATTACHED &&
+            _ux_system_slave->ux_system_slave_change_function)
+            _ux_system_slave->ux_system_slave_change_function(UX_DEVICE_ATTACHED);
         return (uintptr_t)arg == UX_DEVICE_ATTACHED || (uintptr_t)arg == UX_DEVICE_CONFIGURED
                    ? UX_SUCCESS
                    : UX_FUNCTION_NOT_SUPPORTED;
@@ -357,13 +360,15 @@ static void process_setup(void)
 static void worker(ULONG input)
 {
     (void)input;
+    UINT suspended = 0;
     for (;;)
     {
         ULONG pending;
-        tx_event_flags_get(&events, RESET_EVENT | SETUP_EVENT, TX_OR_CLEAR, &pending,
+        tx_event_flags_get(&events, RESET_EVENT | SETUP_EVENT | POWER_EVENT, TX_OR_CLEAR, &pending,
                            TX_WAIT_FOREVER);
         if (pending & RESET_EVENT)
         {
+            suspended = 0;
             ULONG epoch = bus_resets;
             if (_ux_system_slave->ux_system_slave_device.ux_slave_device_state != UX_DEVICE_RESET)
                 ux_device_stack_disconnect();
@@ -382,6 +387,20 @@ static void worker(ULONG input)
         }
         if (pending & SETUP_EVENT)
             process_setup();
+        /* 在线程内按最新总线状态通知应用，复位时丢弃上一连接的挂起事件。 */
+        if ((pending & (POWER_EVENT | RESET_EVENT)) == POWER_EVENT && !resetting &&
+            _ux_system_slave->ux_system_slave_device.ux_slave_device_state == UX_DEVICE_CONFIGURED)
+        {
+#ifdef WCH_USBX_H417
+            UINT now = !!(USBHSD->MIS_ST & USBHS_UDMS_SUSPEND);
+#else
+            UINT now = !!(USBHSD->MIS_ST & USBHS_UMS_SUSPEND);
+#endif
+            if (now != suspended && _ux_system_slave->ux_system_slave_change_function)
+                _ux_system_slave->ux_system_slave_change_function(now ? UX_DEVICE_SUSPENDED
+                                                                      : UX_DEVICE_RESUMED);
+            suspended = now;
+        }
     }
 }
 

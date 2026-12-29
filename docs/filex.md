@@ -10,51 +10,52 @@
 
 | 想验证什么 | 示例 | 复位后会怎样 |
 | --- | --- | --- |
-| 先在 SRAM 里跑通目录和文件操作 | [filex.c](../examples/single/filex.c) 调用官方 `_fx_ram_driver` | 重新建盘，计数从 1 开始 |
-| 把文件保存在片内 Flash 或板载 SPI Flash | [levelx.c](../examples/single/levelx.c) 通过 [LevelX](levelx.md) 读写 NOR | 打开已有卷，在上次计数的基础上加 1 |
+| 先在 SRAM 里跑通文件操作 | [FileX/Storage/RamDisk](../examples/FileX/Storage/RamDisk/example.c) 调用官方 `_fx_ram_driver`（完整 24 个示例见 [examples/FileX/](../examples/FileX/README.md)） | 重新建盘并验证文件 |
+| 把文件保存在片内 Flash 或板载 SPI Flash | [FileX/Storage/NorFlash](../examples/FileX/Storage/NorFlash/example.c) 或 [LevelX/FileX/NorFileSystem](../examples/LevelX/FileX/NorFileSystem/example.c) 通过 [LevelX](levelx.md) 读写 NOR | 打开已有卷，保留持久化数据 |
 
-两个示例都使用 FAT12，运行在单核纯 M 态。RAM 盘只占用单片机的 SRAM，电脑上看不到 U 盘。
+上述示例使用 FAT12。RAM 盘只占用单片机的 SRAM，电脑上看不到 U 盘。真实 NOR 的可用配置与分区见 [LevelX 说明](levelx.md#适配情况)。
 
 ## 适配效果
 
 | 目标 | 介质 | 验证情况 |
 | --- | --- | --- |
 | CH32V317WCU6 | 8 KiB RAM 盘 | Release、Debug 和开启 TraceX 的 Release 均通过仿真和实板验证 |
-| CH32V203C8T6 | 4 KiB RAM 盘 | Release 和 Debug 通过仿真，未上板 |
+| CH32V203C8T6 | 旧版 4 KiB RAM 盘 | Release 和 Debug 通过仿真，未上板 |
 | CH32V307VCT6 | RAM 盘 | TIM6 和硬浮点 ABI 组合通过编译和镜像检查 |
-| CH32V307RCT6 开发板 | 片内 Flash、外部 W25Q16 | 两个卷都通过文件读写、重挂载和复位验证，见 [V307RC 实测](levelx.md#v307rc-实测) |
+| CH32V307RCT6 开发板 | RAM、片内 Flash、外部 W25Q16 | 24 个 FileX 示例均已使用重定位镜像上板短测，见 [V307RC 实测](levelx.md#v307rc-实测) |
 
 ### 怎么看读写结果
 
-运行 `single-filex-v317`，在调试器里看 `example_count`。第一轮成功后它变成 1，之后约每秒加 1。复位后 RAM 盘会重新格式化，计数也从 1 开始。
+`single-filex`、`single-filex-v317` 和 `dual-filex` 默认运行 [FileX/Storage/RamDisk](../examples/FileX/Storage/RamDisk/example.c)。工作线程格式化并挂载 RAM 盘，写入 `INFO.TXT` 和 256 字节的 `DATA.BIN`。卸载后检查引导签名，重新挂载，核对文本内容和二进制文件的 CRC-32。
 
-[示例](../examples/single/filex.c)在进入循环前创建 `LOG/COUNT.BIN`，每轮用下面四行代码覆盖上一次的计数。用 `FX_OPEN_FOR_WRITE` 打开已有文件时，写指针在文件末尾。如果省掉 `fx_file_seek()`，文件每轮都会多出 4 字节。
+查看调试器中的 `example_log_ring`，确认有 `PASS: RamDisk full persistence cycle verified`。之后 `example_count` 约每秒加 1，表示线程心跳。文件校验每次启动执行一次。
+
+在自己的应用中用 `FX_OPEN_FOR_WRITE` 打开已有文件时，写指针位于文件末尾。要从头覆写，先调用 `fx_file_seek(&file, 0)`。
 
 ```c
-example_check(fx_file_open(&media, &file, file_path, FX_OPEN_FOR_WRITE));
-example_check(fx_file_seek(&file, 0));
-example_check(fx_file_write(&file, &value, sizeof(value)));
-example_check(fx_file_close(&file));
+EXAMPLE_CHECK(fx_file_open(&media, &file, file_path, FX_OPEN_FOR_WRITE));
+EXAMPLE_CHECK(fx_file_seek(&file, 0));
+EXAMPLE_CHECK(fx_file_write(&file, &value, sizeof(value)));
+EXAMPLE_CHECK(fx_file_close(&file));
 ```
 
-线程随后卸载 RAM 盘，重新挂载并读回文件。覆盖写不会截掉原有的尾部，所以还要检查 `fx_file_current_file_size`。只有文件总长和实际读回长度都等于 4 字节，且读回的值与写入值相同，线程才更新 `example_count`。
+覆盖写不会截掉原有的尾部，读回校验时还要检查 `fx_file_current_file_size`。上面的 [EXAMPLE_CHECK](../examples/common/include/example_assert.h) 检查每个 API 的返回值。
 
 ## 如何移植代码到自己的项目中
 
 ### 1. 先跑通 RAM 盘
 
-按[快速上手](../README.md#先跑起来)配好工具链，在仓库根目录执行下面的命令。最后一行用于导出 MRS3 工程。
+按[快速上手](../README.md#先跑起来)配好工具链，在仓库根目录执行下面的命令。
 
 ```powershell
 python tools/fetch.py --target ch32v317wcu6 --filex
 cmake --preset single-filex-v317
 cmake --build --preset single-filex-v317
-python tools/mrs.py build/examples/single-filex-v317
 ```
 
 固件在 `build/examples/single-filex-v317/single.bin`。换其他单核料号时，先用对应料号准备依赖，再给 `single-release` 指定独立构建目录、`-DWCH_TARGET=<料号>` 和 `-DWCH_EXAMPLE=filex`。
 
-RAM 盘示例要求芯片至少有 20 KiB RAM。刚好 20 KiB 时分给磁盘 4 KiB，更多时分给磁盘 8 KiB。两种配置都另占 2 KiB 扇区缓存和 4 KiB 线程栈，剩余空间还要放内核和控制块，最终以链接报告为准。Flash 不超过 64 KiB 时，Debug 构建会加 `-Os` 并保留调试符号。
+单核 FileX 构建要求芯片至少有 20 KiB RAM。[RAM 盘配置](../examples/FileX/common/fx_example_common.h)预留 8 KiB 磁盘。RAM 不超过 24 KiB 时，扇区缓存为 1 KiB，工作线程栈为 1,536 字节。更大的目标两者各为 2 KiB。剩余空间还要放内核和控制块，最终以链接报告为准。Flash 不超过 128 KiB 时，单核 FileX 的 Debug 构建会加 `-Os` 并保留调试符号。
 
 ### 2. 在已有的 ThreadX 工程中加入 FileX
 
@@ -65,6 +66,6 @@ RAM 盘示例要求芯片至少有 20 KiB RAM。刚好 20 KiB 时分给磁盘 4 
 
 ## 排错
 
-计数停住时先看 `wch_fault`。它等于 `0x20` 时，`wch_fault_detail` 记录出错的 API 返回值。文件总长、读回长度或内容不符时，示例填入 `FX_FILE_CORRUPT`（`0x08`）。
+计数停住时先看 `wch_fault` 和 `example_log_ring`。`wch_fault` 等于 `0x20` 时，`wch_fault_detail` 记录出错的 API 返回值或内容断言的 `0xFF`。
 
-打开 [TraceX](tracex.md) 可以按顺序查看写入、卸载、挂载和读回事件。RAM 盘示例的对象表固定用 6 项。反复挂载会复用同一个文件对象，多留空槽时 ThreadX 可能把同一地址登记两次。旧构建目录若缓存了 16 项，执行 `cmake --preset single-filex-v317 -DWCH_TRACE=ON -UWCH_TRACE_OBJECTS`，再重新构建。
+排查任务调度问题时，可通过 `-DWCH_TRACE=ON` 启用 [TraceX](tracex.md)，根据链接余量调整缓冲大小和对象表项数。

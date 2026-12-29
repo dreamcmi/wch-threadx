@@ -13,12 +13,12 @@
 
 [CMake](../cmake/dependencies.cmake) 和 [Python](../tools/target.py) 读取相同清单。运行 `python tools/fetch.py --list-targets` 可以查看板型与实际版本，不会下载。
 
-[versions.cmake](versions.cmake) 中的 `WS_*` 和 `WC_*` 分别锁定可选的 wolfSSH 和 wolfSSL。升级时同步核对 [SSH 编译单元](../cmake/dual/netx-ssh.cmake)、[配置头](../configs/dual/ssh/README.md)和 [MRS3 导出](../tools/mrs.py)。
+[versions.cmake](versions.cmake) 中的 `WS_*` 和 `WC_*` 分别锁定可选的 wolfSSH 和 wolfSSL。复现历史工程时核对 [SSH 编译单元](../cmake/dual/netx-ssh.cmake)及[配置头](../configs/dual/ssh/README.md)。
 
 ## 升级 EVT 或 Eclipse ThreadX 组件版本
 
 单核系列对照见 [ThreadX 内核文档](../docs/threadx.md#适配情况)。CH564 和 CH581M 走本机原厂 MRS3 模板，`mrs://` 只定位到安装目录，查找路径见[工具说明](../tools/README.md)。修改这些包时也要更新摘要，并核实版本号来源。
 
-1. 核实新版本包的官方来源，算好压缩包 SHA-256（Eclipse 组件同时核对 ZIP 注释里的 Git 提交号），更新 `versions.cmake`。FileX 升级时核对 [Generic 端口和 RAM 盘驱动](../cmake/single/filex.cmake)。NetX Duo 升级时复核 [NetX、Secure 和 Crypto 三份端口头](../cmake/netx.cmake)的实现和摘要，以及 [Addons 源文件清单](../cmake/netx-addons.cmake)。重新检查[只读 HTTP 回调](../docs/netxduo.md#只读-http-回调)和 [TLS 连接关闭](../docs/netxduo.md#tls-连接关闭)，确认新版本是否还需生成副本，再处理 `NX_WEB_SERVER_SHA` 和 `NX_SECURE_RECEIVE_SHA`。USBX 升级时核对 [Generic 端口和设备栈源文件](../cmake/single/usbx.cmake)。
+1. 核实新版本包的官方来源，算好压缩包 SHA-256（Eclipse 组件同时核对 ZIP 注释里的 Git 提交号），更新 `versions.cmake`。FileX 升级时核对 [Generic 端口和 RAM 盘驱动](../cmake/examples.cmake)。NetX Duo 升级时复核 [NetX、Secure 和 Crypto 三份端口头](../cmake/netx.cmake)的实现和摘要，以及 [Addons 源文件清单](../cmake/netx-addons.cmake)。重新检查[HTTP 服务器的请求回调](../docs/netxduo.md#http-服务器的请求回调)和 [TLS 连接关闭](../docs/netxduo.md#tls-连接关闭)，确认 TLS 接收逻辑是否仍需生成副本并核对 `NX_SECURE_RECEIVE_SHA`。USBX 升级时核对 [Generic 端口和设备栈源文件](../cmake/usbx.cmake)。
 2. 运行 `python tools/fetch.py --target ch32h417qeu6` 校验缓存并按需解压到 `third_party/`。其他板换成对应的料号。升级 LevelX 时运行 `python tools/fetch.py --target ch32v307rct6 --levelx`，同时核对 FileX、LevelX 的源文件清单和 NOR 驱动接口。发现本地改过的原厂文件时会停止。
 3. 换空目录构建，核对启动汇编、链接脚本和向量表，再用仓库外的移植验收工具校验新生成的 ELF 和 BIN。保留旧版的固件摘要以便比对。

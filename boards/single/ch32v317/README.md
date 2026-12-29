@@ -10,17 +10,17 @@
 
 ## USBFS 全速设备
 
-**P6** 连接 PA11（DM）和 PA12（DP）。[usbfs.c](usbfs.c) 为独立的全速控制器开启 AHB 时钟并设置中断优先级。两口共用 [usb_phy.h](usb_phy.h) 中的时钟配置。8 MHz HSE 经二分频为高速 PHY 的 PLL 提供 4 MHz 参考时钟，USBFS 从该 PLL 取得 48 MHz。USBX 示例的系统时钟为 144 MHz，双口运行时只初始化一次共享 PLL。
+**P6** 连接 PA11（DM）和 PA12（DP）。[usbfs.c](usbfs.c) 为独立的全速控制器开启 AHB 时钟并设置中断优先级。两口共用 [usb_phy.h](usb_phy.h) 中的时钟配置。8 MHz HSE 经二分频为高速 PHY 的 PLL 提供 4 MHz 参考时钟，USBFS 从该 PLL 取得 48 MHz。USBX 示例的系统时钟为 144 MHz，按[构建预设](../../../cmake/single/README.md#usbx-设备)选择 P4 或 P6。
 
-调试时，建议在同一个 WCH OpenOCD 会话内复位、运行和暂停。实测在程序运行中重新连接 WCH-LinkE 调试会话后，HSE 和 USB PHY PLL 的使能位可能已清零。此时只执行 `resume` 会让两个设备都无法通信，即使 Windows 仍显示原设备。关闭主机端句柄，复位运行固件使板级时钟重新初始化，等待两口重新枚举后再打开。
+调试时，建议在同一个 WCH OpenOCD 会话内复位、运行和暂停。实测在程序运行中重新连接 WCH-LinkE 调试会话后，HSE 和 USB PHY PLL 的使能位可能已清零。此时只执行 `resume` 可能无法恢复通信，即使 Windows 仍显示原设备。关闭主机端句柄，复位运行固件使板级时钟重新初始化，等待所选端口重新枚举后再打开。
 
 ## 双口供电
 
-[CH32V307EVT-3.22](https://www.wch.cn/downloads/CH32V307EVT_ZIP.html) 中的 `CH32V30xSCH.pdf` 第 13 页显示，**P4 和 P6 的 VBUS 直接连在同一条 5 V 电源网上**。开关 S3 控制板上稳压器的供电，无法隔离两口 VBUS。接两根 USB 线前先核对实物与供电方案，确保两路上游电源已隔离，避免反向供电。接线和操作见 [USBX 回显示例](../../../examples/single/README.md#usbx-高速虚拟串口)。
+[CH32V307EVT-3.22](https://www.wch.cn/downloads/CH32V307EVT_ZIP.html) 中的 `CH32V30xSCH.pdf` 第 13 页显示，**P4 和 P6 的 VBUS 直接连在同一条 5 V 电源网上**。开关 S3 控制板上稳压器的供电，无法隔离两口 VBUS。接两根 USB 线前先核对实物与供电方案，确保两路上游电源已隔离，避免反向供电。接线和操作见 [USBX 回显示例](../../../docs/usbx.md#v317-移植步骤)。
 
 ## 内置 10/100M PHY
 
-使用带 8 MHz 外部晶振的开发板，从片内 PHY 对应的 RJ45 口直连电脑，网卡保持自动协商。原厂 CH32V317W 评估板原理图中该网口为 P2，无需外接 PHY 或另接 50 MHz 时钟。构建、烧录和回显见 [single-netx-v317](../../../examples/single/README.md#netx-duo-直连回显)。
+使用带 8 MHz 外部晶振的开发板，从片内 PHY 对应的 RJ45 口直连电脑，网卡保持自动协商。原厂 CH32V317W 评估板原理图中该网口为 P2，无需外接 PHY 或另接 50 MHz 时钟。构建、烧录和回显见 [single-netx-v317](../../../docs/netxduo.md#1-先在本仓库跑通直连回显)。
 
 [ethernet.c](ethernet.c) 按 [CH32V307EVT-3.22](https://www.wch.cn/downloads/CH32V307EVT_ZIP.html) 中 `EVT/EXAM/ETH/MAC_RAW/ETH_Driver/eth_driver_CH32V317.c` 和 `eth_driver.h` 配置片内 RMII。引脚与通用外置 RMII 接法不同，应用应避免重复占用。
 

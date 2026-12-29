@@ -17,17 +17,17 @@
 
 两个预设默认允许在中断入口直接续传整包。设置 `-DWCH_USBFS_FAST_IRQ=OFF` 可强制使用 ThreadX 通用中断入口。Debug、无优化或启用 `WCH_TRACE` 时会自动回退，配置输出的 `fast IRQ` 和缓存的 `WCH_USBFS_FAST_IRQ_ACTIVE` 显示实际状态。H417 用信号量等待设备配置完成，启用 TraceX 时 CDC ACM 和 WinUSB 分别至少需要 17 和 12 项对象表。
 
-[`dual-usbx-hs` 和 `dual-usbx-hs-winusb`](../../examples/dual/README.md#usbx-高速设备) 选择 `WCH_USBX_PORT=HS`，构建 `v3f`、`v5f_boot`、`v5f` 和组合镜像 `v5f_pair.bin`。P2 独占 TIM6，两个核的节拍都要避开它。高速中断始终走 ThreadX 通用入口。V5F 运行时，`.usb_dma` 使用 V3F 引导堆和启动栈之间的 SRAM。链接脚本同时约束引导镜像的堆栈边界和应用镜像的 DMA 容量。P2 不提供 AMP 配置。
+[`dual-usbx-hs` 与 `dual-usbx-hs-winusb` / `dual-usbx-composite`](../../examples/USBX/README.md) 选择 `WCH_USBX_PORT=HS`，构建 `v3f`、`v5f_boot`、`v5f` 和组合镜像 `v5f_pair.bin`。P2 独占 TIM6，两个核的节拍都要避开它。高速中断始终走 ThreadX 通用入口。V5F 运行时，`.usb_dma` 使用 V3F 引导堆和启动栈之间的 SRAM。链接脚本同时约束引导镜像的堆栈边界和应用镜像的 DMA 容量。P2 不提供 AMP 配置。
 
-[Addons 和 Secure](../../examples/dual/README.md#netx-duo-应用服务) 预设使用 `-Os`，只生成 V5F 单核及 AMP 的四个子镜像和两个组合 BIN。V3F 的代码区为 64 KiB，承担引导或 AMP 心跳。独立 `netx_crypto` 使用 [Crypto 源码](../netx.cmake) 且保留三种运行模式，无需以太网。CH32H417QEU6 的 TLS 和独立 Crypto 均由 V3F 在启动时初始化 RNG。
+含 Addons、TLS、IPv6 或 FileX/LevelX 的[示例](../../examples/README.md)统一使用 `-Os`，仅生成 V5F 单核及 AMP 组合包（V3F 负责引导或运行 `ThreadX/Platform/DualCoreAMP` 伴随心跳）。独立 [NetX/Crypto/Standalone](../../examples/NetX/Crypto/Standalone/README.md) 保留三种运行模式，无需以太网；CH32H417QEU6 的 TLS 和独立 Crypto 均由 V3F 在启动时初始化硬件 RNG。
 
-`v5f_boot` 只负责唤醒 V5F，登记时内核名和示例名均传空字符串。它和纯 M 态的运行核都使用 [fault.S](../../soc/dual/fault.S) 处理 HardFault 与 NMI。其余四个镜像都链接 ThreadX，启用 M/U 时由 [context.S](../../ports/threadx/qingke/i/context.S) 接管异常。启用 `WCH_EXAMPLE=netx`（仅 `ch32h417qeu6` 纯 M 态）时，`v3f`、`v5f` 与 `amp_v5f` 链接 `netxduo` 并编译[双核回显示例](../../examples/dual/netx.c)；`v5f_boot` 与 `amp_v3f` 仅定义 `WCH_H4_ETH` 负责 ETH 时钟与中断路由，不引入网络协议栈。因 V3F 沿用 64 KiB 代码分区，`dual-netx` 预设继承 `dual-release`（仍带 `-g3` 调试符号）；无优化的 `Debug`（`-O0`）仅 `v5f` 与 `amp_v5f` 可放入 128 KiB 分区。
+真实 NOR 是上述组合的例外。[H417 片内 Flash](../../boards/dual/README.md#片内-flash-存储分区) 仅接受 `ch32h417qeu6` 纯 M 态和显式选择的 `-DWCH_LEVELX_MEDIA=INTERNAL`，只生成 `single_v5f` 组合镜像。V3F 引导后保持休眠，V5F 独占控制器。启用该模式时，两个链接脚本都检查程序区不会覆盖最小容量下的第一个数据分区。
+
+`v5f_boot` 只负责唤醒 V5F，登记时内核名和示例名均传空字符串。它和纯 M 态的运行核都使用 [fault.S](../../soc/dual/fault.S) 处理 HardFault 与 NMI。其余运行镜像链接 ThreadX，通过 [examples.cmake](../examples.cmake) 挂载指定示例；当以 `-DWCH_NETX_DRIVER=ETH`（默认）构建 NetX Duo 示例时，`v5f_boot` 与 `amp_v3f` 仅定义 `WCH_H4_ETH` 负责 ETH 时钟与中断路由，不引入网络协议栈。
 
 ### V5F 的 NetX 以太网内存
 
-[netx.cmake](netx.cmake) 由 `WCH_NETX_APP` 选择[客户端预设](../../examples/dual/README.md#双栈和加密客户端)。`client` 在同一接口启用 IPv4 和 IPv6，`tls13` 和 `dtls` 使用各自的 NetX Secure 配置。TLS 1.3 版本只给协议库开启跨文件优化，保留 V5F 的 128 KiB 代码区。网络库与应用必须共用同一组协议宏，不能跨预设复用目标文件。
-
-[直连协议示例](../../examples/dual/README.md#直连协议示例)按功能选择 Addons 和 Secure。仅 `ssh` 调用 [netx-ssh.cmake](netx-ssh.cmake)，给服务线程分配 32 KiB 栈，预设为 C 库预留 96 KiB 堆。该镜像使用 NetX Duo TCP 和硬件 RNG，SSH 握手与 SFTP 由独立的 wolfSSH 库提供。
+[netx.cmake](netx.cmake) 根据所选 `NetX/*` 示例自动装配所需 Addons、IPv6、组播与 NetX Secure TLS（含 LTO 优化以适配 V5F 128 KiB 代码区），并支持 `-DWCH_NETX_DRIVER=RAM` 切换至官方虚拟驱动。
 
 在 V5F 单核和 AMP 模式下，[netx.cmake](netx.cmake) 为以太网 DMA 单独划出系统 SRAM。回显示例使用 `[0x2014A000, 0x2017E000)`，共 208 KiB。服务示例的包池和收发槽较小，使用 `[0x20166000, 0x2017E000)`，共 96 KiB。两种配置都在 V3F 启动栈下方，避开 `0x2017F000` 起的共享区。
 

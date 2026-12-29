@@ -23,6 +23,14 @@
 | [fault.S](fault.S) | 纯 M 态和 V3F 引导镜像的 HardFault、NMI 入口。保存异常 CSR，重建 `gp` 和本核启动栈，再进入[板级停机处理](../../boards/dual/README.md#故障现场wch_fault) |
 | [amp.c](amp.c) | 双核 AMP 握手演示（仅 `Run_Core == 2` 时编入）。V3F 在唤醒 V5F 前通过 `amp_init()` 初始化 IPC 通道 0/1 和 `0x2017F000` 处的 4 KiB 共享 RAM；运行后两端轮询 `amp_poll()`，用 `HSEM_ID1` 互斥保护共享计数并加 `fence iorw, iorw` 屏障，超过 5 秒无进展报 `0xA1`，数据或序号校验失败报 `0xA2` / `0xA3` |
 
+## 片内 Flash 适配
+
+[internal_nor.c](internal_nor.c) 和 [internal_nor.h](internal_nor.h) 为[板级保留分区](../../boards/dual/README.md#片内-flash-存储分区)提供同步 NOR 回调。仅用于 CH32H417QEU6 的 V5F 单核纯 M 态。按 CH32H417EVT-1.81 的 `FLASH_GetCapacity()` 读取 `FLASH_CFGR0` 位 28，单 Flash 为 480 KiB、4 KiB 页，双 Flash 为 960 KiB、8 KiB 页。每页前 4 KiB 对应一个逻辑块，其余空间不分配给其他用途。挂载核对芯片 ID、写保护、容量、起点、保留空间和块头，不改选项字。
+
+每个分区含八个物理页，首个页保留卷标识，另七页交给 [LevelX 适配层](../../ports/levelx/README.md)。物理擦除值为 `0xE339E339`，数据字与 `0x1CC61CC6` 异或，映射为逻辑全 1。块头的 11 个字采用顺序追加的 8 字节记录，依次写编号、数据、编号反码。遇到记录缺口、未完整提交或非法置位时停止挂载。改变 LevelX 块头布局时需同步检查此编码。
+
+V5F 从 ITCM 执行，进入驱动时退出增强读模式。调用 EVT 的 `FLASH_ProgramHalfWord()` 或 `FLASH_ErasePage()` 时保存中断状态、解锁控制器，操作完成后重新上锁并同步总线。编程逐半字读回，擦除后验证整个物理页。编程或擦除会延迟中断，不适用于有严格中断时延限制的场景。
+
 ## 常用改动提示
 
 - 换节拍源直接改 [configs/dual/wch_timers.h](../../configs/dual/wch_timers.h) 或在 CMake 传 `-DWCH_V3F_TIM=.. -DWCH_V5F_TIM=..`（`systick` 或 `2`～`7`），不要手改 `vectors.S` 里的向量名。使用 SysTick 时禁止在内核启动后调用原厂 SDK 的 `Delay_Init` / `Delay_Us` / `Delay_Ms`。

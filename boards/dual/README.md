@@ -23,9 +23,27 @@ cmake --build build/examples/h416-release
 ## 上电之后 `boot.c` 的执行顺序
 
 1. 关闭全局中断和硬件压栈。进门先执行 `csrci mstatus, 8` 和 `csrw 0x804, zero`，关掉原厂启动代码开启的青稞硬件自动压栈和中断嵌套，改由 ThreadX 端口的软件栈帧接管。
-2. V3F 完成全局硬件初始化。只有 V3F 镜像执行 `SystemInit()`（配成 V5F 400 MHz、V3F 100 MHz、HCLK 100 MHz）和 `route_timers()`（一次性打开两核所需的 TIM 时钟，并用 `NVIC_SetAllocateIRQ()` 分配定时器中断归属，避免双核同时改写 RCC）。QEU6 官方板在这一步同时打开 GPIOA、AFIO 和 USART2 时钟。开启 `WCH_H4_ETH`（`netx`、`netx_addons`、`netx_secure`）时，还会通过 `route_eth()` 启动 ETH PLL、使能 ETH 与 GPIOF 时钟，并按运行模式把 `ETH_IRQn` 分配给 V3F（单核 V3F）或 V5F（V5F 单核与双核 AMP）。CH32H417QEU6 的 `netx_secure` 和 `netx_crypto` 还会在 V3F 启动阶段完成[硬件随机数源](../../soc/dual/netx_random.c)初始化。
+2. V3F 完成全局硬件初始化。只有 V3F 镜像执行 `SystemInit()`（配成 V5F 400 MHz、V3F 100 MHz、HCLK 100 MHz）和 `route_timers()`（一次性打开两核所需的 TIM 时钟，并用 `NVIC_SetAllocateIRQ()` 分配定时器中断归属，避免双核同时改写 RCC）。QEU6 官方板在这一步同时打开 GPIOA、AFIO 和 USART2 时钟。使用硬件以太网的 [NetX 示例](../../examples/NetX/README.md)在 V3F 上定义 `WCH_H4_ETH`，通过 `route_eth()` 启动 ETH PLL、使能 ETH 与 GPIOF 时钟，并按运行模式把 `ETH_IRQn` 分配给 V3F（单核 V3F）或 V5F（V5F 单核与双核 AMP）。CH32H417QEU6 的 TLS 和独立 Crypto 示例还会在 V3F 启动阶段完成[硬件随机数源](../../soc/dual/netx_random.c)初始化。
 3. 两核各自调 `SystemAndCoreClockUpdate()` 更新 `HCLKClock`。QEU6 官方板通过 `WCH_CONSOLE_OWNER` 决定哪个核初始化 USART2 并在 PA2（AF7）发送，PA3 留给应用。V3F 单核和 AMP 模式由 V3F 输出，AMP 下 V5F 的 `wch_log()` 为空操作。V5F 单核模式由 V5F 输出。
 4. 按运行模式唤醒 V5F 并启动内核：V3F 单核（`Run_Core == 0`）直接调 `tx_kernel_enter()`；V5F 单核（`Run_Core == 1`）由 V3F 打 `fence iorw, iorw` 屏障后调 `NVIC_WakeUp_V5F(0x00010000)` 唤醒 V5F，随后 V3F 留在 `wfi` 循环中，V5F 启动后进入 `tx_kernel_enter()`；AMP 双核（`Run_Core == 2`）由 V3F 先调 `amp_init()` 初始化共享 RAM（`0x2017F000`）和 IPC，打屏障后唤醒 V5F，两核再各自调 `tx_kernel_enter()`。
+
+## 片内 Flash 存储分区
+
+[storage.c](storage.c) 和 [storage.h](storage.h) 为 CH32H417QEU6 的 V5F 单核纯 M 态示例选择分区。只有显式选用 `-DWCH_LEVELX_MEDIA=INTERNAL` 时才启用。V3F 完成引导后休眠，两个镜像都受链接断言限制。程序使用前 192 KiB，分区地址按 [CH32H417EVT-1.81 的容量检测](../../soc/dual/README.md#片内-flash-适配)选择。
+
+| 容量 | 物理擦除页 | [NorFlash](../../examples/FileX/Storage/NorFlash/README.md) 和 [NorFileSystem](../../examples/LevelX/FileX/NorFileSystem/README.md) 共用第 104～111 页 | [DriverAdapter](../../examples/LevelX/NOR/DriverAdapter/README.md) 独占第 112～119 页 |
+| --- | --- | --- | --- |
+| 480 KiB | 4 KiB | `0x08068000`～`0x0806FFFF` | `0x08070000`～`0x08077FFF` |
+| 960 KiB | 8 KiB | `0x080D0000`～`0x080DFFFF` | `0x080E0000`～`0x080EFFFF` |
+
+只使用空白专用区或本例已建立的卷。960 KiB 模式下每页的高 4 KiB 也必须留空，回收时会擦除整页。示例输出的 `bytes=32768` 指映射给 LevelX 的容量。
+
+### 复位与重新烧录
+
+- **验证复位持久性**时，等示例输出 `PASS`，直接按复位键或重新上电，观察计数是否连续。此步骤不重新下载固件。
+- **首次烧录、换固件或重新下载前**，用原厂工具确认容量，备份上表两个完整物理分区并校验备份。禁用整片擦除，核对实际擦除范围。即使镜像与分区地址互不重叠，烧录异常也可能使分区数据丢失。
+- **烧录失败、超时或调试器断线后**，不要自动重试。重连后先停核，保留原备份，另存并校验当前分区，再决定如何恢复或重新下载。若卷标消失、数据不一致或无法稳定读回，先停止写入。空白分区会触发首次建卷，直接运行示例可能改写现场。
+- **验证跨下载保留**时，下载后先停核，核对两个分区与下载前的备份，确认一致后再启动。仅凭复位后计数递增或卷标存在，无法确认跨下载保留了全部文件。
 
 ## 串口接线
 

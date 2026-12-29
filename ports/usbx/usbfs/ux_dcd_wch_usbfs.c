@@ -32,6 +32,7 @@ enum
 {
     RESET_EVENT = 1,
     SETUP_EVENT = 2,
+    POWER_EVENT = 4,
     BUS_RESET = 1,
     SIE_RECOVERY = 2,
     CONTROL_SIZE = 64,
@@ -65,6 +66,9 @@ typedef struct
     uint8_t toggle;
     uint8_t in;
     uint8_t mode;
+#ifdef WCH_USBFS_ISO_IN
+    uint8_t iso_in;
+#endif
 } WCH_ENDPOINT;
 
 static WCH_ENDPOINT endpoints[ENDPOINTS];
@@ -127,6 +131,22 @@ static volatile uint8_t *mode_register(UINT number)
     return number == 1 ? &USBFSD->UEP4_1_MOD : &USBFSD->UEP2_3_MOD;
 }
 
+#ifdef WCH_USBFS_ISO_IN
+/** @brief H417 P1 固定使用 DATA0 且不等待 ACK。没有排队数据时发送空包，避免重放旧缓冲。 */
+static void iso_arm(WCH_ENDPOINT *slot, UX_SLAVE_TRANSFER *request)
+{
+    ULONG length = request ? request->ux_slave_transfer_request_requested_length : 0u;
+    slot->last = (uint16_t)length;
+    *slot->dma = (uintptr_t)(length ? request->ux_slave_transfer_request_data_pointer : ep0);
+    if (slot == &endpoints[3])
+        USBFSD->UEP3_TX_LEN = slot->last;
+    else
+        *slot->length = (WCH_TX_LENGTH)slot->last;
+    dma_fence();
+    *slot->response = USBFS_UEP_T_RES_NONE;
+}
+#endif
+
 /** @brief 每个端点号只占一个方向，单缓冲模式下 DMA 地址始终指向当前包。 */
 static UINT create_endpoint(UX_SLAVE_ENDPOINT *ep)
 {
@@ -136,15 +156,30 @@ static UINT create_endpoint(UX_SLAVE_ENDPOINT *ep)
     UINT type = ep->ux_slave_endpoint_descriptor.bmAttributes & UX_MASK_ENDPOINT_TYPE;
     /* USBFS 接收缓冲至少需要 min(最大包长 + 2, 64) 字节，只开放 64 B 的 OUT。
      * IN 可以是 CDC 通知端点，要求整包间距保持字对齐。 */
-    if (number >= ENDPOINTS || !size || size > 64 || (size & 3u) || endpoints[number].endpoint ||
-        (!(address & DIRECTION) && size != 64) ||
-        (number && type != UX_BULK_ENDPOINT && type != UX_INTERRUPT_ENDPOINT))
+    if (number >= ENDPOINTS || !size || endpoints[number].endpoint)
+        return UX_FUNCTION_NOT_SUPPORTED;
+#ifdef WCH_USBFS_ISO_IN
+    UINT iso_in = type == UX_ISOCHRONOUS_ENDPOINT;
+    if (iso_in)
+    {
+        /* CH32H417RM §26.2.2。只有 EP3 可发送超过 64 B 的全速等时包。 */
+        if (!number || !(address & DIRECTION) || size > (number == 3 ? 1023u : 64u) ||
+            size > UX_SLAVE_REQUEST_DATA_MAX_LENGTH)
+            return UX_FUNCTION_NOT_SUPPORTED;
+    }
+    else
+#endif
+        if (size > 64 || (size & 3u) || (!(address & DIRECTION) && size != 64) ||
+            (number && type != UX_BULK_ENDPOINT && type != UX_INTERRUPT_ENDPOINT))
         return UX_FUNCTION_NOT_SUPPORTED;
     WCH_ENDPOINT *slot = &endpoints[number];
     slot->endpoint = ep;
     slot->packet_size = size;
     slot->in = address & DIRECTION;
     slot->toggle = 0;
+#ifdef WCH_USBFS_ISO_IN
+    slot->iso_in = iso_in;
+#endif
     ep->ux_slave_endpoint_ed = slot;
     if (number)
     {
@@ -157,7 +192,12 @@ static UINT create_endpoint(UX_SLAVE_ENDPOINT *ep)
         slot->mode = (slot->in ? USBFS_UEP2_TX_EN : USBFS_UEP2_RX_EN) << ((number & 1u) * 4u);
         TX_INTERRUPT_SAVE_AREA
         TX_DISABLE
-        *slot->response = NAK;
+#ifdef WCH_USBFS_ISO_IN
+        if (slot->iso_in)
+            iso_arm(slot, UX_NULL);
+        else
+#endif
+            *slot->response = NAK;
         if (!resetting)
             *mode_register(number) |= slot->mode;
         TX_RESTORE
@@ -227,7 +267,13 @@ static inline void complete(WCH_ENDPOINT *slot, UX_SLAVE_TRANSFER *request)
  */
 static UINT wait_for_sie(void)
 {
-    for (UINT i = 0; i < 2048; ++i)
+#ifdef WCH_USBFS_ISO_IN
+    /* EP3 单包最长 1023 字节，保留与 64 字节传输相同的每字节等待预算。 */
+    const UINT limit = 32768u;
+#else
+    const UINT limit = 2048u;
+#endif
+    for (UINT i = 0; i < limit; ++i)
     {
         if ((USBFSD->MIS_ST & USBFS_UMS_SIE_FREE) ||
             (USBFSD->INT_FG & (USBFS_UIF_TRANSFER | USBFS_UIF_BUS_RST)))
@@ -253,6 +299,29 @@ static UINT wait_for_sie(void)
     tx_event_flags_set(&events, RESET_EVENT, TX_OR);
     return 0;
 }
+
+#ifdef WCH_USBFS_ISO_IN
+/** @brief 关中断期间停止等时 IN，结清前一包，防止迟到的空包中断完成新请求。 */
+static UINT iso_pause(WCH_ENDPOINT *slot)
+{
+    UINT number = (UINT)(slot - endpoints);
+    if (!wait_for_sie())
+        return 0;
+    *mode_register(number) &= ~slot->mode;
+    dma_fence();
+    if (!wait_for_sie())
+        return 0;
+    if ((USBFSD->INT_FG & USBFS_UIF_TRANSFER) &&
+        (USBFSD->INT_ST & (USBFS_UIS_TOKEN_MASK | USBFS_UIS_ENDP_MASK)) ==
+            (USBFS_UIS_TOKEN_IN | number))
+    {
+        if (slot->active)
+            slot->active->ux_slave_transfer_request_actual_length = slot->last;
+        USBFSD->INT_FG = USBFS_UIF_TRANSFER;
+    }
+    return 1;
+}
+#endif
 
 /** @brief 在关中断期间暂停数据端点，结算已 ACK 但尚未进中断的包。
  *  @return 最后一包已经完成本次请求时返回非零。暂停本身不通知线程。
@@ -332,7 +401,15 @@ void wch_usbfs_gap_isr(void)
 /** @brief USBX 自己通知被取消的线程，DCD 不得再释放一次信号量。 */
 static void cancel(WCH_ENDPOINT *slot)
 {
-    (void)pause_endpoint(slot);
+#ifdef WCH_USBFS_ISO_IN
+    if (slot->iso_in)
+    {
+        if (!resetting)
+            (void)iso_pause(slot);
+    }
+    else
+#endif
+        (void)pause_endpoint(slot);
     slot->active = UX_NULL;
 }
 
@@ -361,6 +438,9 @@ static UINT transfer(UX_SLAVE_TRANSFER *request)
         return UX_SUCCESS;
     }
     if ((length && !request->ux_slave_transfer_request_data_pointer) ||
+#ifdef WCH_USBFS_ISO_IN
+        (slot->iso_in && length > slot->packet_size) ||
+#endif
         ((uintptr_t)request->ux_slave_transfer_request_data_pointer & 3u) ||
         (!slot->in && (!length || length % slot->packet_size)))
     {
@@ -382,8 +462,25 @@ static UINT transfer(UX_SLAVE_TRANSFER *request)
      * 唤醒本次传输并提前把 DMA 缓冲交还调用者。 */
     if (request->ux_slave_transfer_request_semaphore.tx_semaphore_count)
         (void)tx_semaphore_get(&request->ux_slave_transfer_request_semaphore, TX_NO_WAIT);
-    slot->active = request;
-    arm_packet(slot, request);
+#ifdef WCH_USBFS_ISO_IN
+    if (slot->iso_in)
+    {
+        if (!iso_pause(slot) || (USBFSD->INT_FG & USBFS_UIF_BUS_RST))
+        {
+            request->ux_slave_transfer_request_status = UX_TRANSFER_STATUS_ABORT;
+            TX_RESTORE
+            return UX_TRANSFER_BUS_RESET;
+        }
+        slot->active = request;
+        iso_arm(slot, request);
+        *mode_register(slot - endpoints) |= slot->mode;
+    }
+    else
+#endif
+    {
+        slot->active = request;
+        arm_packet(slot, request);
+    }
     TX_RESTORE
     if (tx_semaphore_get(&request->ux_slave_transfer_request_semaphore,
                          request->ux_slave_transfer_request_timeout) != TX_SUCCESS)
@@ -423,7 +520,10 @@ static UINT dispatch(UX_SLAVE_DCD *dcd, UINT command, VOID *arg)
         control.address = (uintptr_t)arg | 0x80;
         return UX_SUCCESS;
     case UX_DCD_CHANGE_STATE:
-        /* 配置阶段的端点由 CREATE/DESTROY 管理，描述符未声明远程唤醒。 */
+        /* SET_CONFIGURATION(0) 只撤销配置。已配置事件仍由各类的激活回调发布。 */
+        if ((uintptr_t)arg == UX_DEVICE_ATTACHED &&
+            _ux_system_slave->ux_system_slave_change_function)
+            _ux_system_slave->ux_system_slave_change_function(UX_DEVICE_ATTACHED);
         return (uintptr_t)arg == UX_DEVICE_ATTACHED || (uintptr_t)arg == UX_DEVICE_CONFIGURED
                    ? UX_SUCCESS
                    : UX_FUNCTION_NOT_SUPPORTED;
@@ -441,6 +541,11 @@ static UINT dispatch(UX_SLAVE_DCD *dcd, UINT command, VOID *arg)
         WCH_ENDPOINT *slot = ep->ux_slave_endpoint_ed;
         if (!slot)
             return UX_ENDPOINT_HANDLE_UNKNOWN;
+#ifdef WCH_USBFS_ISO_IN
+        /* 等时端点没有 HALT 状态，也不使用数据翻转位。 */
+        if (slot->iso_in && command != UX_DCD_DESTROY_ENDPOINT)
+            return command == UX_DCD_RESET_ENDPOINT ? UX_SUCCESS : UX_FUNCTION_NOT_SUPPORTED;
+#endif
         TX_INTERRUPT_SAVE_AREA
         TX_DISABLE
         if (slot == endpoints)
@@ -561,6 +666,12 @@ static UINT interface_request(UX_SLAVE_TRANSFER *request, UINT index, UINT value
     for (UX_SLAVE_ENDPOINT *ep = itf->ux_slave_interface_first_endpoint; ep;
          ep = ep->ux_slave_endpoint_next_endpoint)
     {
+#ifdef WCH_USBFS_ISO_IN
+        /* 重复选择同一个 Alt 不会重新触发类的 change 回调，保留正在运行的流。 */
+        if ((ep->ux_slave_endpoint_descriptor.bmAttributes & UX_MASK_ENDPOINT_TYPE) ==
+            UX_ISOCHRONOUS_ENDPOINT)
+            continue;
+#endif
         ux_device_stack_transfer_abort(&ep->ux_slave_endpoint_transfer_request,
                                        UX_TRANSFER_BUS_RESET);
         if (resetting || dispatch(&_ux_system_slave->ux_system_slave_dcd, UX_DCD_RESET_ENDPOINT,
@@ -655,13 +766,15 @@ static void process_setup(void)
 static void worker(ULONG input)
 {
     (void)input;
+    UINT suspended = 0;
     for (;;)
     {
         ULONG pending;
-        tx_event_flags_get(&events, RESET_EVENT | SETUP_EVENT, TX_OR_CLEAR, &pending,
+        tx_event_flags_get(&events, RESET_EVENT | SETUP_EVENT | POWER_EVENT, TX_OR_CLEAR, &pending,
                            TX_WAIT_FOREVER);
         if (pending & RESET_EVENT)
         {
+            suspended = 0;
             ULONG epoch = bus_resets;
             if (_ux_system_slave->ux_system_slave_device.ux_slave_device_state != UX_DEVICE_RESET)
                 ux_device_stack_disconnect();
@@ -680,6 +793,16 @@ static void worker(ULONG input)
         }
         if (pending & SETUP_EVENT)
             process_setup();
+        /* 在线程内按最新总线状态通知应用，复位时丢弃上一连接的挂起事件。 */
+        if ((pending & (POWER_EVENT | RESET_EVENT)) == POWER_EVENT && !resetting &&
+            _ux_system_slave->ux_system_slave_device.ux_slave_device_state == UX_DEVICE_CONFIGURED)
+        {
+            UINT now = !!(USBFSD->MIS_ST & USBFS_UMS_SUSPEND);
+            if (now != suspended && _ux_system_slave->ux_system_slave_change_function)
+                _ux_system_slave->ux_system_slave_change_function(now ? UX_DEVICE_SUSPENDED
+                                                                      : UX_DEVICE_RESUMED);
+            suspended = now;
+        }
     }
 }
 
@@ -724,11 +847,27 @@ __attribute__((noinline)) UINT wch_usbfs_try_advance(void)
 }
 #endif
 
-/** @brief 完成一个批量或中断事务。只在整个传输结束时通知 USBX。 */
+/** @brief 完成一个数据事务。只在整个传输结束时通知 USBX。 */
 static inline void data_done(UINT number, uint8_t status)
 {
     WCH_ENDPOINT *slot = &endpoints[number];
     UX_SLAVE_TRANSFER *request = slot->active;
+#ifdef WCH_USBFS_ISO_IN
+    if (slot->iso_in)
+    {
+        /* 每笔请求仅占一个服务周期。INT_BUSY 解除前切回空包，避免空闲时重复读 DMA。 */
+        if (request && (status & USBFS_UIS_TOKEN_MASK) == USBFS_UIS_TOKEN_IN)
+        {
+            request->ux_slave_transfer_request_actual_length = slot->last;
+            iso_arm(slot, UX_NULL);
+            USBFSD->INT_FG = USBFS_UIF_TRANSFER;
+            complete(slot, request);
+        }
+        else
+            USBFSD->INT_FG = USBFS_UIF_TRANSFER;
+        return;
+    }
+#endif
     if (request && packet_accepted(slot, status))
     {
         if (!account_packet(slot, request))
@@ -875,7 +1014,11 @@ static __attribute__((noinline)) void control_irq(uint8_t flags, uint8_t status)
         USBFSD->INT_FG = USBFS_UIF_TRANSFER;
     }
     else
+    {
         USBFSD->INT_FG = flags;
+        if (flags & USBFS_UIF_SUSPEND)
+            tx_event_flags_set(&events, POWER_EVENT, TX_OR);
+    }
 }
 
 void wch_usbfs_isr(void)

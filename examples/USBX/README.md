@@ -1,0 +1,106 @@
+<!-- SPDX-License-Identifier: Apache-2.0
+     @file README.md
+     @brief Eclipse ThreadX USBX 设备示例总索引、WCH 端口约束及 Host/OTG/SD 卡说明。 -->
+
+# USBX 示例集合（`examples/USBX/`）
+
+本目录提供 14 个独立的 USBX 6.5.2 设备侧示例。各示例通过 `UINT example_init(void)` 创建工作线程，在线程中启动协议栈与设备控制器驱动（DCD）。先按下表选择端口，再按各示例的 README 构建和核对主机数据。
+
+## 实板验证范围
+
+CH32H417QEU6 的 V3F 单核纯 M 态分批完成了 14 个示例的主机端检查。**13 个通过对应功能短测，PowerAndDescriptors 部分验证**。单类设备使用 P1 全速口，三种复合设备使用 P2 高速口。下表仅列已验证功能，不覆盖其他板型、速率、运行核或长期稳定性。
+
+| 端口 | 已验证功能 | 限制 |
+| --- | --- | --- |
+| P1 | CDC ACM 与 WinUSB 的短包、整包和跨包回显 | WinUSB 读请求应按预期回显长度提交 |
+| P1 | 键盘按下和释放、三种锁定键 LED 回报、鼠标相对位移、Vendor HID 双向 32 B 报告 | 未单独验证 Vendor HID 的 Feature 控制报告。键鼠会直接产生主机输入 |
+| P1 | 两种 MSC 磁盘的预置文件读取、DFU 下载后上传比对 | 均使用 RAM。单类 MSC 未专门验证主机写入，DFU 不写片内 Flash |
+| P1 | 16 kHz 单声道 PCM 合成信号和 160×120 YUY2、5 fps 灰度条取流 | 等时 IN 仅支持 H417 P1 的 Audio 和 Video 示例 |
+| P1 | 电源描述符、CDC 状态查询、保持供电时重连的挂起与恢复事件 | 未观察到主机空闲挂起和远程唤醒授权，DCD 未实现主动唤醒 |
+| P2 | CDC + HID 的回显与累计计数、CDC 回显期间的 MSC RAM 盘文件写读、双 CDC 并发和独立回显 | 三种复合设备均需 USBHS 控制器，不能选择 P1 或 V317 P6 |
+
+CH32V317WCU6 的 P4/P6 有 [CDC 与 WinUSB 回显实测](../../docs/usbx.md)。当前复合示例在 V317 上仅按 P4 构建，H417 的测试结果不能直接用于判断 V317 的主机交互。板端日志可查看 `example_log_ring` 与 `example_log_head`，有调试串口时也可从串口读取。
+
+## 公共辅助层
+
+| 文件 | 职责 |
+| --- | --- |
+| [common/ux_example_common.h](common/ux_example_common.h) | USB 2.0 描述符构造宏（`UX_EX_LE16`/`UX_EX_DEVICE_DESC`/`UX_EX_IAD_DESC` 等）、`WCH_USBHS_DMA` 与对齐修饰、平台自适应栈/超时常量及状态快照接口 |
+| [common/ux_example_common.c](common/ux_example_common.c) | `ux_example_stack_start()`（按 `WCH_USBX_FS` 自动切换全速/双速框架）、`ux_example_dcd_start()`（封装 WCH USBFS/USBHS 启动及 H417 P2 5 秒调试窗口）与 `ux_example_device_change_callback()` |
+
+移植至其他控制器时，除替换 DCD 启动函数外，还需重新核对端点方向、包长、DMA 可见区域、缓存一致性、类缓冲和等时传输支持。
+
+## 示例总表（共 14 个）
+
+### Device 单类设备（11 个）
+
+| 示例路径 | 设备类 / 协议 | 关键能力 | WCH 推荐端口与说明 |
+| --- | --- | --- | --- |
+| [Device/CdcAcmEcho](Device/CdcAcmEcho/README.md) | CDC ACM | 零拷贝双线程并行回显、会话代次隔离、线路参数回调 | V317 P4/P6、H417 P1/P2 |
+| [Device/HidKeyboard](Device/HidKeyboard/README.md) | HID Boot Keyboard | 63 B 报告描述符，8 B 按下与释放报告，接收 LED 状态 | 优先 H417 P1 |
+| [Device/HidMouse](Device/HidMouse/README.md) | HID Boot Mouse | 4 B 相对位移报告，按键和滚轮始终为 0 | 优先 H417 P1 |
+| [Device/HidCustom](Device/HidCustom/README.md) | Custom Vendor HID | 32 B 双向报告，OUT 端点最大包长 64 B，IN 为 32 B | 优先 H417 P1 |
+| [Device/MscRamDisk](Device/MscRamDisk/README.md) | MSC BOT / SCSI | 预格式化 FAT12 RAM 磁盘（含 `README.TXT`，V317 8 KiB / H417 32 KiB） | 推荐 V317 P6 / H417 P1（USBFS）¹ |
+| [Device/MscFlashDisk](Device/MscFlashDisk/README.md) | MSC BOT + Flash 分层 | `ux_msc_flash_ops_t` 块抽象 + 4 KiB 擦除块 NOR 物理规则模拟 | 推荐 V317 P6 / H417 P1（USBFS）¹ |
+| [Device/Audio](Device/Audio/README.md) | Audio 1.0 (UAC 1.0) | 16 kHz/16-bit 麦克风流、静音/音量/采样率控制回调、正弦测试帧 | H417 P1 等时 IN，EP1² |
+| [Device/Video](Device/Video/README.md) | Video (UVC 1.1) | 160×120 YUY2 灰度条、Probe/Commit 协商、全速 5 fps | H417 P1 等时 IN，EP3² |
+| [Device/Dfu](Device/Dfu/README.md) | DFU 1.1 | EP0 按 128 B 分块写入 RAM、计算 IEEE CRC-32、主机回读比对 | V317 P4/P6、H417 P1/P2，Windows 使用系统自带 WinUSB |
+| [Device/WinUsbBulk](Device/WinUsbBulk/README.md) | Custom WinUSB Bulk | Microsoft OS 1.0（WCID + GUID）免驱识别、零拷贝双线程回显 | V317 P4/P6、H417 P1/P2 |
+| [Device/PowerAndDescriptors](Device/PowerAndDescriptors/README.md) | 完整描述符 + 电源 | 自供电 + 远程唤醒属性（`0xE0`）、6 组字符串、Suspend/Resume 与 `host_wakeup` | V317 P4/P6、H417 P1/P2（RWU 需 DCD 扩展³） |
+
+### Composite 复合设备（3 个）
+
+| 示例路径 | 组合功能 | 接口 / 端点数 | WCH 端口兼容说明 |
+| --- | --- | --- | --- |
+| [Composite/CdcHid](Composite/CdcHid/README.md) | CDC ACM + Vendor HID | 3 接口 / 4 端点（1 OUT + 3 IN） | H417 P2、V317 P4（USBHS）⁴ |
+| [Composite/CdcMsc](Composite/CdcMsc/README.md) | CDC ACM + MSC RAM Disk | 3 接口 / 5 端点（2 OUT + 3 IN） | H417 P2、V317 P4（USBHS）⁴ |
+| [Composite/DualCdc](Composite/DualCdc/README.md) | 双路 CDC ACM 虚拟串口 | 4 接口 / 6 端点（2 OUT + 4 IN） | H417 P2、V317 P4（USBHS）⁴ |
+
+## WCH 硬件端口、引脚与 DCD 边界说明
+
+| 目标芯片 | USB 端口 | 引脚与时钟要点 | 现有 DCD 能力边界 |
+| --- | --- | --- | --- |
+| **CH32V317WCU6**（32 KiB SRAM） | P4（USBHS，`-DWCH_USBX_PORT=HS`） | 双缓冲 DMA，端点号上限 15，实际数量受 `UX_MAX_DEVICE_ENDPOINTS` 限制 | 支持控制、批量和中断传输。无等时或同号双向端点 |
+| **CH32V317WCU6**（32 KiB SRAM） | P6（USBFS，`-DWCH_USBX_PORT=FS`） | 48 MHz 时钟，单缓冲 DMA | 支持 EP1~EP3，OUT 端点最大包长固定 64 B；不支持 ISO |
+| **CH32H417QEU6** | P1（USBFS，preset `dual-usbx-fs`） | V3F 单核运行，独占 TIM6 做满包空闲交付 | 支持 EP1~EP3，OUT 固定 64 B。音视频示例开启等时 IN² |
+| **CH32H417QEU6** | P2（USBHS，preset `dual-usbx-hs`） | 与调试口共用 **PB8/PB9**，启动延时 5 秒。V5F 的静态 DMA 缓冲须用 `WCH_USBHS_DMA` 放入 `.usb_dma` | EP1～EP7 各限一个方向，按配置的端点预算建立。EP1 OUT 和 EP2 IN 支持 60 KiB 突发 DMA，其他端点逐包收发。不支持 ISO |
+
+**上表脚注说明：**
+1. **MSC 的命令块接收**　[构建脚本](../../cmake/usbx.cmake) 在构建目录生成 USBX 存储线程副本，以协商的 OUT 最大包长接收 CBW。全速预留 64 B，高速预留 512 B。仅接受长度为 31 B 的有效 CBW。
+2. **等时 IN** 仅在 H417 P1 的 Audio、Video 示例启用。主机选择 Alt 1 后，音频每毫秒发送 32 字节 PCM，视频每毫秒发送含 2 字节头的 194 字节负载。参见 [USBFS 等时 IN](../../ports/usbx/usbfs/README.md#等时-in)。V317 和 USBHS 驱动仍不支持等时端点。
+3. **挂起与唤醒**　控制线程根据总线状态向应用通知挂起和恢复。当前 DCD 未实现主动驱动总线 K 态的远程唤醒。
+4. **复合设备端点预算**　USBFS 仅开放 EP1～EP3，配置复合设备时 CMake 会拒绝 `WCH_USBX_PORT=FS`。CdcHid 使用 EP4 IN，DualCdc 和 CdcMsc 使用 EP4 OUT。H417 先断开 P2，通过 P3 烧录并回读。停止调试并断开 P3 后再接 P2，复位后等待 5 秒。重新调试前先拔掉 P2。
+
+## 关于 USB Host / OTG / MSC SD Card 的现状与扩展路径
+
+本仓库仅提供 Device 模式。若需扩展到主机、双角色或 SD 卡，可按以下步骤核对依赖。
+
+1. **USBX Host（主机模式）**
+   - **现状**：`configs/*/ux_user.h` 当前定义了 `UX_DEVICE_SIDE_ONLY`，`cmake/usbx.cmake` 仅编入 `ux_device_stack_*.c` 与 `usbx_device_classes`，仓库中尚未实现 WCH USBHS/USBFS 的 HCD（Host Controller Driver）。
+   - **后续接入步骤**：
+     1. 取消 `UX_DEVICE_SIDE_ONLY`，在 `cmake/usbx.cmake` 中编入 `common/core/src/ux_host_stack_*.c` 及所需主机类（`common/usbx_host_classes/src/ux_host_class_{hub,hid,cdc_acm,storage}_*.c`）。
+     2. 在 `ports/usbx/` 下参考 CH32V307EVT-3.22 或 CH32H417EVT-1.81 的 USB Host 例程实现 WCH HCD，处理传输、端口状态、复位、根集线器插拔检测与帧调度。
+     3. 在板级电路确认 **VBUS 5 V 对外升压/限流供电**（部分评估板默认仅做受电端，缺少 VBUS 供电开关）。
+2. **USB OTG（双角色 HNP/SRP）**
+   - **现状**：需要同时启用 Device Stack + Host Stack + `UX_OTG_SUPPORT`，并配合具备 ID 引脚检测与可控 VBUS 电源开关的硬件板型及 OTG 角色切换驱动。当前评估板与端口仅支持纯 Device 模式。
+3. **MSC SD Card（SD 卡读卡器）**
+   - **现状**：本仓当前聚焦片上及标准 SPI NOR 存储验证，未内置针对特定开发板卡槽的 SDIO/SPI SDHC 块驱动。
+   - **接入方式**　参考 [Device/MscFlashDisk](Device/MscFlashDisk/README.md) 的 `ux_msc_flash_ops_t`，实现容量查询、512 B 扇区读写、同步、插拔及出错处理。接入已有数据的介质前先移除 RAM 示例启动时的格式化步骤。
+
+## 快速构建示例
+
+```powershell
+# CH32V317 P4 高速 CDC ACM
+python tools/fetch.py --target ch32v317wcu6 --usbx
+cmake --preset single-usbx-v317
+cmake --build --preset single-usbx-v317
+
+# CH32H417 V3F 单核，P1 全速 Vendor HID
+python tools/fetch.py --target ch32h417qeu6 --usbx
+cmake --preset dual-usbx-fs -B build/examples/ux-hid-cust-h417 -DWCH_EXAMPLE=USBX/Device/HidCustom
+cmake --build build/examples/ux-hid-cust-h417 --target v3f
+
+# CH32H417 V3F 单核，P2 高速 CDC + HID
+cmake --preset dual-usbx-composite
+cmake --build --preset dual-usbx-composite --target v3f
+```

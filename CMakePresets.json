@@ -4,7 +4,7 @@
     "wch-threadx.local/metadata": {
       "SPDX-License-Identifier": "Apache-2.0",
       "@file": "CMakePresets.json",
-      "@brief": "单核和双核青稞的示例预设，保留已有 H417 构建命令。"
+      "@brief": "单核与双核青稞六大组件示例构建预设，兼容原有 single-*/dual-*/h417-* 命令。"
     }
   },
   "configurePresets": [
@@ -29,32 +29,47 @@
     {
       "name": "single-user",
       "inherits": "single-release",
-      "cacheVariables": { "WCH_USER_MODE": "ON", "WCH_PMP": "ON" }
+      "cacheVariables": { "WCH_USER_MODE": "ON", "WCH_PMP": "ON", "WCH_EXAMPLE": "ThreadX/Platform/UserMode" }
     },
     {
       "name": "single-trace",
       "inherits": "single-release",
-      "cacheVariables": { "WCH_TARGET": "ch32v307vct6", "WCH_EXAMPLE": "queue", "WCH_TRACE": "ON" }
+      "cacheVariables": { "WCH_TARGET": "ch32v307vct6", "WCH_EXAMPLE": "TraceX/Basic/EnableStop" }
+    },
+    {
+      "name": "single-filex",
+      "inherits": "single-release",
+      "cacheVariables": { "WCH_TARGET": "ch32v307rct6", "WCH_EXAMPLE": "FileX/Storage/RamDisk" }
     },
     {
       "name": "single-filex-v317",
       "inherits": "single-release",
-      "cacheVariables": { "WCH_TARGET": "ch32v317wcu6", "WCH_EXAMPLE": "filex" }
+      "cacheVariables": { "WCH_TARGET": "ch32v317wcu6", "WCH_EXAMPLE": "FileX/Storage/RamDisk" }
+    },
+    {
+      "name": "single-levelx-ram",
+      "inherits": "single-release",
+      "cacheVariables": { "WCH_TARGET": "ch32v307rct6", "WCH_EXAMPLE": "LevelX/NOR/WearLeveling", "WCH_LEVELX_MEDIA": "RAM" }
     },
     {
       "name": "single-levelx-v307-internal",
       "inherits": "single-release",
-      "cacheVariables": { "WCH_EXAMPLE": "levelx", "WCH_LEVELX_MEDIA": "INTERNAL" }
+      "cacheVariables": { "WCH_EXAMPLE": "LevelX/FileX/NorFileSystem", "WCH_LEVELX_MEDIA": "INTERNAL" }
     },
     {
       "name": "single-levelx-v307-spi",
       "inherits": "single-release",
-      "cacheVariables": { "WCH_EXAMPLE": "levelx", "WCH_LEVELX_MEDIA": "SPI" }
+      "cacheVariables": { "WCH_EXAMPLE": "LevelX/FileX/NorFileSystem", "WCH_LEVELX_MEDIA": "SPI" }
+    },
+    {
+      "name": "single-netx-ram",
+      "inherits": "single-release",
+      "cacheVariables": { "WCH_TARGET": "ch32v307rct6", "WCH_EXAMPLE": "NetX/IP/InitStaticIPv4", "WCH_NETX_DRIVER": "RAM" }
     },
     {
       "name": "single-netx",
       "inherits": "single-release",
-      "cacheVariables": { "WCH_TARGET": "ch32v307vct6", "WCH_EXAMPLE": "netx" }
+      "cacheVariables": { "WCH_TARGET": "ch32v307vct6", "WCH_EXAMPLE": "NetX/Performance/ThroughputBench" }
     },
     {
       "name": "single-netx-v317",
@@ -64,19 +79,17 @@
     {
       "name": "single-netx-crypto-v317",
       "inherits": "single-release",
-      "cacheVariables": { "WCH_TARGET": "ch32v317wcu6", "WCH_EXAMPLE": "netx_crypto" }
+      "cacheVariables": { "WCH_TARGET": "ch32v317wcu6", "WCH_EXAMPLE": "NetX/Crypto/Standalone" }
     },
     {
       "name": "single-usbx-v317",
       "inherits": "single-release",
-      "cacheVariables": {
-        "WCH_TARGET": "ch32v317wcu6", "WCH_EXAMPLE": "usbx", "WCH_USBX_PORT": "HS", "WCH_USBX_WINUSB": "OFF"
-      }
+      "cacheVariables": { "WCH_TARGET": "ch32v317wcu6", "WCH_EXAMPLE": "USBX/Device/CdcAcmEcho", "WCH_USBX_PORT": "HS" }
     },
     {
       "name": "single-usbx-v317-winusb",
-      "inherits": "single-usbx-v317",
-      "cacheVariables": { "WCH_USBX_WINUSB": "ON" }
+      "inherits": "single-release",
+      "cacheVariables": { "WCH_TARGET": "ch32v317wcu6", "WCH_EXAMPLE": "USBX/Device/WinUsbBulk", "WCH_USBX_PORT": "HS" }
     },
     {
       "name": "single-usbx-v317-fs",
@@ -85,13 +98,8 @@
     },
     {
       "name": "single-usbx-v317-fs-winusb",
-      "inherits": "single-usbx-v317-fs",
-      "cacheVariables": { "WCH_USBX_WINUSB": "ON" }
-    },
-    {
-      "name": "single-usbx-v317-dual",
       "inherits": "single-usbx-v317-winusb",
-      "cacheVariables": { "WCH_USBX_PORT": "BOTH" }
+      "cacheVariables": { "WCH_USBX_PORT": "FS" }
     },
     {
       "name": "dual-debug",
@@ -106,122 +114,82 @@
     {
       "name": "dual-user",
       "inherits": "dual-release",
-      "cacheVariables": { "WCH_USER_MODE": "ON", "WCH_PMP": "ON" }
+      "cacheVariables": { "WCH_USER_MODE": "ON", "WCH_PMP": "ON", "WCH_EXAMPLE": "ThreadX/Platform/UserMode" }
     },
     {
       "name": "dual-trace",
       "inherits": "dual-release",
-      "cacheVariables": { "WCH_EXAMPLE": "queue", "WCH_TRACE": "ON", "WCH_TRACE_BYTES": "98304" }
+      "cacheVariables": { "WCH_EXAMPLE": "TraceX/Basic/BufferExport" }
+    },
+    {
+      "name": "dual-filex",
+      "inherits": "dual-release",
+      "cacheVariables": { "WCH_EXAMPLE": "FileX/Storage/RamDisk" }
+    },
+    {
+      "name": "dual-levelx",
+      "inherits": "dual-release",
+      "cacheVariables": { "WCH_EXAMPLE": "LevelX/FileX/NorFileSystem" }
     },
     {
       "name": "dual-netx",
       "inherits": "dual-release",
-      "cacheVariables": { "WCH_EXAMPLE": "netx" }
+      "cacheVariables": { "WCH_EXAMPLE": "NetX/Performance/ThroughputBench" }
     },
     {
       "name": "dual-netx-crypto",
       "inherits": "dual-release",
-      "cacheVariables": { "WCH_EXAMPLE": "netx_crypto" }
+      "cacheVariables": { "WCH_EXAMPLE": "NetX/Crypto/Standalone" }
     },
     {
-      "name": "dual-netx-addons",
+      "name": "dual-netx-http",
       "inherits": "dual-release",
-      "cacheVariables": { "WCH_EXAMPLE": "netx_addons" }
+      "cacheVariables": { "WCH_EXAMPLE": "NetX/HTTP/Server" }
     },
     {
-      "name": "dual-netx-secure",
+      "name": "dual-netx-https",
       "inherits": "dual-release",
-      "cacheVariables": { "WCH_EXAMPLE": "netx_secure" }
+      "cacheVariables": { "WCH_EXAMPLE": "NetX/HTTPS/Server" }
     },
     {
-      "name": "dual-netx-client",
-      "inherits": "dual-netx-addons",
-      "cacheVariables": { "WCH_NETX_APP": "client", "WCH_NETX_PEER_IP": "192.168.41.8" }
+      "name": "dual-netx-mqtt",
+      "inherits": "dual-release",
+      "cacheVariables": { "WCH_EXAMPLE": "NetX/MQTT/BasicPubSub" }
     },
     {
-      "name": "dual-netx-tls13",
-      "inherits": "dual-netx-secure",
-      "cacheVariables": { "WCH_NETX_APP": "tls13" }
+      "name": "dual-netx-tls",
+      "inherits": "dual-release",
+      "cacheVariables": { "WCH_EXAMPLE": "NetX/TLS/SessionManagement" }
     },
     {
-      "name": "dual-netx-dtls",
-      "inherits": "dual-netx-secure",
-      "cacheVariables": { "WCH_NETX_APP": "dtls" }
-    },
-    {
-      "name": "dual-netx-v6",
-      "inherits": "dual-netx-addons",
-      "cacheVariables": { "WCH_NETX_APP": "v6", "WCH_NETX_PEER_IP": "192.168.41.8" }
-    },
-    {
-      "name": "dual-netx-files",
-      "inherits": "dual-netx-addons",
-      "cacheVariables": { "WCH_NETX_APP": "files", "WCH_NETX_PEER_IP": "192.168.41.8" }
-    },
-    {
-      "name": "dual-netx-dispatch",
-      "inherits": "dual-netx-addons",
-      "cacheVariables": { "WCH_NETX_APP": "dispatch", "WCH_NETX_PEER_IP": "192.168.41.8" }
-    },
-    {
-      "name": "dual-netx-media",
-      "inherits": "dual-netx-addons",
-      "cacheVariables": { "WCH_NETX_APP": "media", "WCH_NETX_PEER_IP": "192.168.41.8" }
-    },
-    {
-      "name": "dual-netx-access",
-      "inherits": "dual-netx-addons",
-      "cacheVariables": { "WCH_NETX_APP": "access", "WCH_NETX_PEER_IP": "192.168.41.8", "WCH_NETX_PPPOE_ROLE": "CLIENT" }
-    },
-    {
-      "name": "dual-netx-upload",
-      "inherits": "dual-netx-client",
-      "cacheVariables": { "WCH_NETX_UPLOAD": "ON" }
-    },
-    {
-      "name": "dual-netx-wss",
-      "inherits": "dual-netx-secure",
-      "cacheVariables": { "WCH_NETX_APP": "wss" }
-    },
-    {
-      "name": "dual-netx-websecure",
-      "inherits": "dual-netx-secure",
-      "cacheVariables": { "WCH_NETX_APP": "websecure" }
-    },
-    {
-      "name": "dual-netx-datagrams",
-      "inherits": "dual-netx-secure",
-      "cacheVariables": { "WCH_NETX_APP": "datagrams" }
-    },
-    {
-      "name": "dual-netx-ssh",
-      "inherits": "dual-netx-secure",
-      "cacheVariables": { "WCH_NETX_APP": "ssh", "WCH_LIBC_HEAP_SIZE": "98304" }
-    },
-    {
-      "name": "dual-netx-secure-mdns",
-      "inherits": "dual-netx-secure",
-      "cacheVariables": { "WCH_NETX_TLS_MDNS": "ON" }
+      "name": "dual-netx-ipv6",
+      "inherits": "dual-release",
+      "cacheVariables": { "WCH_EXAMPLE": "NetX/IPv6/AddressPing" }
     },
     {
       "name": "dual-usbx-fs",
       "inherits": "dual-release",
-      "cacheVariables": { "WCH_EXAMPLE": "usbx", "WCH_USBX_PORT": "FS", "WCH_USBX_WINUSB": "OFF" }
+      "cacheVariables": { "WCH_EXAMPLE": "USBX/Device/CdcAcmEcho", "WCH_USBX_PORT": "FS" }
     },
     {
       "name": "dual-usbx-fs-winusb",
-      "inherits": "dual-usbx-fs",
-      "cacheVariables": { "WCH_USBX_WINUSB": "ON" }
+      "inherits": "dual-release",
+      "cacheVariables": { "WCH_EXAMPLE": "USBX/Device/WinUsbBulk", "WCH_USBX_PORT": "FS" }
     },
     {
       "name": "dual-usbx-hs",
       "inherits": "dual-release",
-      "cacheVariables": { "WCH_EXAMPLE": "usbx", "WCH_USBX_PORT": "HS", "WCH_USBX_WINUSB": "OFF" }
+      "cacheVariables": { "WCH_EXAMPLE": "USBX/Device/CdcAcmEcho", "WCH_USBX_PORT": "HS" }
     },
     {
       "name": "dual-usbx-hs-winusb",
-      "inherits": "dual-usbx-hs",
-      "cacheVariables": { "WCH_USBX_WINUSB": "ON" }
+      "inherits": "dual-release",
+      "cacheVariables": { "WCH_EXAMPLE": "USBX/Device/WinUsbBulk", "WCH_USBX_PORT": "HS" }
+    },
+    {
+      "name": "dual-usbx-composite",
+      "inherits": "dual-release",
+      "cacheVariables": { "WCH_EXAMPLE": "USBX/Composite/CdcHid", "WCH_USBX_PORT": "HS" }
     },
     { "name": "h417-debug", "inherits": "dual-debug", "displayName": "兼容旧命令 h417-debug" },
     { "name": "h417-release", "inherits": "dual-release", "displayName": "兼容旧命令 h417-release" },
@@ -232,9 +200,12 @@
     { "name": "single-release", "configurePreset": "single-release" },
     { "name": "single-user", "configurePreset": "single-user" },
     { "name": "single-trace", "configurePreset": "single-trace" },
+    { "name": "single-filex", "configurePreset": "single-filex" },
     { "name": "single-filex-v317", "configurePreset": "single-filex-v317" },
+    { "name": "single-levelx-ram", "configurePreset": "single-levelx-ram" },
     { "name": "single-levelx-v307-internal", "configurePreset": "single-levelx-v307-internal" },
     { "name": "single-levelx-v307-spi", "configurePreset": "single-levelx-v307-spi" },
+    { "name": "single-netx-ram", "configurePreset": "single-netx-ram" },
     { "name": "single-netx", "configurePreset": "single-netx" },
     { "name": "single-netx-v317", "configurePreset": "single-netx-v317" },
     { "name": "single-netx-crypto-v317", "configurePreset": "single-netx-crypto-v317" },
@@ -242,44 +213,26 @@
     { "name": "single-usbx-v317-winusb", "configurePreset": "single-usbx-v317-winusb" },
     { "name": "single-usbx-v317-fs", "configurePreset": "single-usbx-v317-fs" },
     { "name": "single-usbx-v317-fs-winusb", "configurePreset": "single-usbx-v317-fs-winusb" },
-    { "name": "single-usbx-v317-dual", "configurePreset": "single-usbx-v317-dual" },
     { "name": "dual-debug", "configurePreset": "dual-debug" },
     { "name": "dual-release", "configurePreset": "dual-release" },
     { "name": "dual-user", "configurePreset": "dual-user" },
     { "name": "dual-trace", "configurePreset": "dual-trace" },
+    { "name": "dual-filex", "configurePreset": "dual-filex" },
+    { "name": "dual-levelx", "configurePreset": "dual-levelx" },
     { "name": "dual-netx", "configurePreset": "dual-netx" },
     { "name": "dual-netx-crypto", "configurePreset": "dual-netx-crypto" },
-    { "name": "dual-netx-addons", "configurePreset": "dual-netx-addons" },
-    { "name": "dual-netx-v6", "configurePreset": "dual-netx-v6" },
-    { "name": "dual-netx-files", "configurePreset": "dual-netx-files" },
-    { "name": "dual-netx-dispatch", "configurePreset": "dual-netx-dispatch" },
-    { "name": "dual-netx-media", "configurePreset": "dual-netx-media" },
-    { "name": "dual-netx-access", "configurePreset": "dual-netx-access" },
-    { "name": "dual-netx-websecure", "configurePreset": "dual-netx-websecure" },
-    { "name": "dual-netx-datagrams", "configurePreset": "dual-netx-datagrams" },
-    { "name": "dual-netx-ssh", "configurePreset": "dual-netx-ssh" },
-    { "name": "dual-netx-wss", "configurePreset": "dual-netx-wss" },
-    { "name": "dual-netx-upload", "configurePreset": "dual-netx-upload" },
-    { "name": "dual-netx-client", "configurePreset": "dual-netx-client" },
-    { "name": "dual-netx-tls13", "configurePreset": "dual-netx-tls13" },
-    { "name": "dual-netx-dtls", "configurePreset": "dual-netx-dtls" },
-    { "name": "dual-netx-secure", "configurePreset": "dual-netx-secure" },
-    { "name": "dual-netx-secure-mdns", "configurePreset": "dual-netx-secure-mdns" },
+    { "name": "dual-netx-http", "configurePreset": "dual-netx-http" },
+    { "name": "dual-netx-https", "configurePreset": "dual-netx-https" },
+    { "name": "dual-netx-mqtt", "configurePreset": "dual-netx-mqtt" },
+    { "name": "dual-netx-tls", "configurePreset": "dual-netx-tls" },
+    { "name": "dual-netx-ipv6", "configurePreset": "dual-netx-ipv6" },
     { "name": "dual-usbx-fs", "configurePreset": "dual-usbx-fs" },
     { "name": "dual-usbx-fs-winusb", "configurePreset": "dual-usbx-fs-winusb" },
     { "name": "dual-usbx-hs", "configurePreset": "dual-usbx-hs" },
     { "name": "dual-usbx-hs-winusb", "configurePreset": "dual-usbx-hs-winusb" },
-    {
-      "name": "h417-debug",
-      "configurePreset": "h417-debug"
-    },
-    {
-      "name": "h417-release",
-      "configurePreset": "h417-release"
-    },
-    {
-      "name": "h417-user",
-      "configurePreset": "h417-user"
-    }
+    { "name": "dual-usbx-composite", "configurePreset": "dual-usbx-composite" },
+    { "name": "h417-debug", "configurePreset": "h417-debug" },
+    { "name": "h417-release", "configurePreset": "h417-release" },
+    { "name": "h417-user", "configurePreset": "h417-user" }
   ]
 }

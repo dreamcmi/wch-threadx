@@ -26,6 +26,6 @@ SPI1 使用模式 3，默认 PCLK2 二分频，96 MHz 下 SCK 配置为 48 MHz�
 
 驱动约每 10 ms 调用一次 `wch_eth_link()`，完成线对检测、极性切换和双工设置。断线后由 `wch_eth_stop()` 复位 MAC 并关闭片内 PHY，驱动至少等 500 ms 再启动协商。时序使用现有 1 kHz 节拍，不另占定时器。使用 SysTick 时，内核启动后禁止调用原厂 `Delay_Init`、`Delay_Us` 和 `Delay_Ms`。
 
-接线、无效出厂 MAC 的处理和 IP 地址见[直连回显示例](../../../examples/single/README.md#netx-duo-直连回显)。这里只配置 V307 的片内 10M PHY。
+接线和 IP 地址见[直连回显示例](../../../docs/netxduo.md#1-先在本仓库跑通直连回显)，无效出厂 MAC 的处理见[换板说明](../../../docs/netxduo.md#第五步适配自己板子时的注意点)。这里只配置 V307 的片内 10M PHY。
 
 链路建立后先按原厂流程检查接收极性，收到正确单播帧后恢复地址过滤。描述符、中断和数据包所有权由 [NetX Duo 驱动](../../../ports/netxduo/eth/netx_driver.c) 管理。FIFO 异常需要复位时，板级返回 `-1`，由驱动重建描述符。

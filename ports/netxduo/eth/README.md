@@ -4,7 +4,7 @@
 
 # WCH ETH MAC 端口
 
-[netx_driver.h](netx_driver.h) 声明传给 `nx_ip_create()` 的 `wch_netx_driver`、包池载荷空间（默认 `1536`，可由构建覆写）和 PHY 维护命令。[netx_driver.c](netx_driver.c) 处理单个物理接口的 IPv4 单播、广播和可选组播。[H417 双栈客户端](../../../examples/dual/README.md#双栈和加密客户端)还收发以太类型 `0x86dd`，用完整目的 MAC 核对 IPv6 的 `33:33` 组播及 IPv4 组播，协议栈继续核对 IP 地址。当前不处理 VLAN。回显示例见[单核](../../../examples/single/README.md#netx-duo-直连回显)与[双核](../../../examples/dual/README.md#netx-duo-直连回显)。
+[netx_driver.h](netx_driver.h) 声明传给 `nx_ip_create()` 的 `wch_netx_driver`、包池载荷空间（默认 `1536`，可由构建覆写）和 PHY 维护命令。[netx_driver.c](netx_driver.c) 处理单个物理接口的 IPv4 单播、广播和可选组播。[IPv6 地址与 Ping 示例](../../../examples/NetX/IPv6/AddressPing/README.md)还收发以太类型 `0x86dd`，用完整目的 MAC 核对 IPv6 的 `33:33` 组播及 IPv4 组播，协议栈继续核对 IP 地址。当前不处理 VLAN。单核与双核共用[直连回显示例](../../../examples/NetX/Performance/ThroughputBench/README.md)。
 
 ## 中断与链路
 
@@ -22,10 +22,10 @@
 
 ## PPPoE 帧收发
 
-[组件选项](../../../cmake/README.md) `WCH_NETX_PPPOE_ROLE` 默认为 `OFF`。指定 `CLIENT` 或 `SERVER` 时，同一 MAC 可以同时收发普通 IPv4 和所选角色的 PPPoE 帧。应用须先用 `wch_netx_driver` 创建以太网接口，等待链路就绪，再把同一接口和驱动传给 `nx_pppoe_client_create()` 或 `nx_pppoe_server_create()`。保持上游的 `NX_PPPOE_CLIENT_INITIALIZE_DRIVER_ENABLE` 和 `NX_PPPOE_SERVER_INITIALIZE_DRIVER_ENABLE` 关闭，避免重复初始化和改变 ARP 映射。
+[追加 PPPoE 组件](../../../cmake/README.md#选择-netx-duo-示例与-addons)只编入协议源码。自建工程还需按角色统一定义 `WCH_NETX_PPPOE_CLIENT` 或 `WCH_NETX_PPPOE_SERVER`。应用先用 `wch_netx_driver` 创建以太网接口，等待链路就绪，再把同一接口和驱动传给 `nx_pppoe_client_create()` 或 `nx_pppoe_server_create()`。保持上游的 `NX_PPPOE_CLIENT_INITIALIZE_DRIVER_ENABLE` 和 `NX_PPPOE_SERVER_INITIALIZE_DRIVER_ENABLE` 关闭，避免重复初始化和改变 ARP 映射。
 
 - 发现帧与会话帧的 EtherType 分别为 `0x8863`、`0x8864`。驱动校验头与负载长度后，把包交给所选角色的延后接收队列，保留 `nx_packet_prepend_ptr` 前的 14 字节以太头，供上游读取对端地址。每个角色的接收入口都使用单个全局实例。应用的会话回调负责转交或释放接收包。
-- `WCH_NETX_POLL` 占用命令号 51。构建系统将 `NX_LINK_PPPOE_DISCOVERY_SEND` 改为 53，`NX_LINK_PPPOE_SESSION_SEND` 仍为 52。选定角色后各单元共用 `NX_PHYSICAL_HEADER=24`，给以太头、PPPoE 头、两字节 PPP 协议号及对齐留出空间。DMA 地址和长度登记后，驱动恢复 TCP 重传队列中原包的 IP 头指针和长度。
+- `WCH_NETX_POLL` 占用命令号 51。自建工程须避免命令号冲突，例如统一定义 `NX_LINK_PPPOE_DISCOVERY_SEND=53` 并保留 `NX_LINK_PPPOE_SESSION_SEND=52`。各单元还需统一设置 `NX_PHYSICAL_HEADER` 至少为 24，给以太头、PPPoE 头、两字节 PPP 协议号及对齐留出空间。
 - 启用角色只接通帧收发。要让 IP 流量经过 PPP，另选 `ppp`，先创建 `NX_PPP`，再用 `nx_ppp_driver` 挂载逻辑接口。应用负责建立会话，用 `nx_ppp_packet_send_set()` 注册的回调转发到对应会话，接收方向调用 `nx_ppp_packet_receive()`，并管理地址、路由和断线清理。以太网 MTU 为 1500 时，扣除 6 字节 PPPoE 头和 2 字节 PPP 协议号后最多可承载 1492 字节 IP 包。此版本启用 `NX_PPP_PPPOE_ENABLE` 时默认 MRU 为 1480。
 
 ## 包和 DMA

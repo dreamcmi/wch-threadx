@@ -1,45 +1,119 @@
 <!-- SPDX-License-Identifier: Apache-2.0
      @file README.md
-     @brief 按芯片核数与场景拆分的极简可运行示例目录。 -->
+     @brief Eclipse ThreadX 六大组件的示例索引、构建方法和实板验证范围。 -->
 
-# 示例目录（`examples/`）
+# Eclipse ThreadX 全家桶示例集合（`examples/`）
 
-每个示例可以独立构建和运行。通过 `-DWCH_EXAMPLE=<名称>` 切换示例，默认值为 `auto`。
+本目录收录六个组件的 **170 个独立 C11 示例**。用 `-DWCH_EXAMPLE=<组件>/<分类>/<示例>` 选择应用。各示例提供 `UINT example_init(void)` 入口，板级代码和[平台适配层](platform/README.md)负责启动、时钟、日志与 `tx_application_define()`。
 
-- V307RC 开发板上的 [LevelX 示例](single/README.md#levelx-启动计数)将启动次数保存在片内或外部 Flash 上。
-- [single/](single/README.md) 包括 `basic`（单线程休眠）、`timer`（定时器 + 信号量）、`queue`（双线程消息队列）、`user_mode`（M/U 混合态）、[`filex`（RAM 盘读写）](../docs/filex.md)、[`netx`（V307 和 V317 直连回显）](single/README.md#netx-duo-直连回显)和 [`usbx`（CH32V317WCU6 单口或双口 CDC ACM 与 WinUSB 回显）](single/README.md#usbx-高速虚拟串口)。
-- [dual/](dual/README.md)：双核示例，拆分为 `basic`（单线程）、`timer`（定时器 + 信号量）、`queue`（双线程消息队列）、`amp`（双核 AMP 握手）、`user_mode`（M/U 混合态）以及 [`netx`（CH32H417QEU6 直连回显）](dual/README.md#netx-duo-直连回显)。混合态的 AMP 镜像自动选用 `user_amp.c`。单双核的 NetX Duo 示例共用 [netx_echo.h](netx_echo.h)。
-- CH32H417QEU6 上的 [NetX Duo Addons（`netx_addons`）和 NetX Secure（`netx_secure`）](dual/README.md#netx-duo-应用服务) 分别使用 `dual-netx-addons` 和 `dual-netx-secure` 预设。要在同一镜像中通过 mDNS 发布 TLS 服务器地址，使用 `dual-netx-secure-mdns`。
-- [NetX Crypto（`netx_crypto`）](#独立运行-netx-crypto) 由单核和双核共用，无需网卡。
-- [USBX 回显示例](usbx/README.md)由 H417 的 [P1](dual/README.md#usbx-全速设备)、[P2](dual/README.md#usbx-高速设备)与 [V317 P4/P6](single/README.md#usbx-高速虚拟串口) 共用。收发线程在 [echo.c](usbx/echo.c)，CDC ACM 和 WinUSB 各自实现设备类。
+构建前请查看示例目录下的硬件要求。可用镜像取决于芯片、运行核、内存和外设。已在开发板上运行的配置见[实板验证范围](#实板验证范围)。
 
-## 独立运行 NetX Crypto
+---
 
-[netx_crypto.c](netx_crypto.c) 在一个 ThreadX 线程中调用 NetX Crypto 软件方法，不创建 IP 实例。使用纯 M 态，接好供电和调试器即可。CH32V317WCU6 见[单核构建命令](single/README.md#独立运行-netx-crypto)。CH32H417QEU6 在仓库根目录运行以下命令。
+## 目录结构
 
-```powershell
-python tools/fetch.py --target ch32h417qeu6 --netx
-cmake --preset dual-netx-crypto
-cmake --build --preset dual-netx-crypto
+```text
+examples/
+├── common/                 # 跨组件公共层（日志、断言、防回绕时间工具、平台抽象头）
+│   ├── include/            # example_common.h / log / assert / time / platform
+│   └── src/                # 轻量无堆格式化日志、状态码映射与时间换算实现
+├── platform/               # 平台适配层
+│   ├── wch/                # WCH 青稞单核/双核实现（tx_application_define、日志、周期计时、PFIC IRQ 14 软中断）
+│   └── README.md           # WCH 实现说明与 ARM Cortex-M / STM32CubeMX 移植指南
+├── ThreadX/                # 72 个示例（含 Thread/Scheduler/Semaphore/Mutex/Queue/EventFlags/BytePool/BlockPool/Timer/Interrupt/Performance/Platform）
+├── TraceX/                 # 10 个示例（Basic/Thread/Interrupt/UserEvent/Performance + PC 端 TraceX GUI 导出说明）
+├── FileX/                  # 24 个示例（Media/File/Directory/Cache/FaultTolerance/Storage）
+├── LevelX/                 # 12 个示例（NOR/NAND/FileX 联合文件系统，含 RAM 模拟与 WCH 真实 NOR）
+├── NetX/                   # 38 个示例（IP/PacketPool/ARP/ICMP/TCP/UDP/DHCP/DNS/mDNS/MQTT/HTTP/HTTPS/TLS/SNTP/FTP/TFTP/IPv6/Crypto/Performance）
+├── USBX/                   # 14 个示例（Device/Composite，含 CDC ACM/HID/MSC/Audio/Video/DFU/WinUSB/PowerAndDescriptors/复合设备）
+└── README.md               # 本总索引与验证状态记录
 ```
 
-从 `build/examples/dual-netx-crypto/` 选择一个镜像，按[双核烧录与串口接线](dual/README.md#构建与串口输出)操作。`v3f.bin` 或 `v5f_pair.bin` 单独运行时，串口应输出一次 `3 crypto 00000004` 或 `5 crypto 00000004`。`amp_pair.bin` 由 V3F 打印 `count` 和 `peer`，请在 V5F 上查看计算结果。V5F 完成计算后继续参与双核握手。
+---
 
-每次复位只运行一轮。CH32H417QEU6 先经 `NX_CRYPTO_RAND()` 读取一个硬件随机数，不保存该值。下列操作均使用固定输入，V317 示例只运行这四项。调试器中的 `example_count` 表示已成功返回的操作数，到 4 后保持不变。展开 `crypto_result` 可查看四项结果。
+## 组件总览与子索引
 
-| `example_count` | 操作 | `crypto_result` 字段及预期内容 |
+| 组件 | 示例数 | 详细索引 | 核心覆盖范围 | 配套配置与文档 |
+| --- | ---: | --- | --- | --- |
+| **ThreadX** | 72 | [ThreadX/README.md](ThreadX/README.md) | 线程生命周期、调度与抢占阈值、信号量、互斥量、消息队列与零拷贝、事件标志组、字节/块内存池、软定时器与 Tick 溢出、真实 PFIC 软中断、性能统计、WCH M/U 用户态与双核 AMP | [docs/threadx.md](../docs/threadx.md)、[docs/user-mode.md](../docs/user-mode.md) |
+| **TraceX** | 10 | [TraceX/README.md](TraceX/README.md) | MCU 端事件追踪启停、缓冲满通知、事件过滤、`.trx` 内存/串口导出、线程切换/反转/同步原语/ISR/自定义事件/延迟剖析与 PC 端 TraceX GUI 使用指南 | [docs/tracex.md](../docs/tracex.md) |
+| **FileX** | 24 | [FileX/README.md](FileX/README.md) | 介质初始化/格式化/空间查询、文件读写/追加/定位/截断/属性/时间戳/LFN/多线程访问、连续日志/循环日志/分块传输、目录操作、扇区缓存刷新、故障容错（`FX_ENABLE_FAULT_TOLERANT`）、RAM Disk、WCH 真实 NOR 与模拟 NAND | [docs/filex.md](../docs/filex.md) |
+| **LevelX** | 12 | [LevelX/README.md](LevelX/README.md) | NOR 初始化/扇区读写释放/磨损均衡/掉电恢复/WCH 片内与 SPI 驱动分层、NAND 读写释放/坏块与 256B ECC 纠错/磨损均衡、RAM 模拟器、FileX+LevelX NOR/NAND 联合卷 | [docs/levelx.md](../docs/levelx.md) |
+| **NetX Duo** | 38 | [NetX/README.md](NetX/README.md) | 静态 IPv4、链路状态恢复、字节序、PacketPool 全生命周期、ARP、ICMP Ping、TCP（客户端/服务端/多连接/分段重组/重连）、UDP（客户端/服务端/广播/IGMP 组播）、DHCP、DNS、mDNS、MQTT（含 QoS/遗嘱/保留/重连/TLS）、HTTP/HTTPS 客户端与服务端、TLS 会话与证书校验、SNTP、FTP/TFTP、IPv6、独立 Crypto 与直连吞吐回显 | [docs/netxduo.md](../docs/netxduo.md) |
+| **USBX** | 14 | [USBX/README.md](USBX/README.md) | Device（CDC ACM、HID、MSC RAM 盘与模拟 NOR、音视频、DFU、WinUSB、描述符与电源状态）和 Composite（CDC+HID、CDC+MSC、双 CDC） | [docs/usbx.md](../docs/usbx.md) |
+| **合计** | **170** | — | 六大组件全部常用功能、公共辅助层与跨平台适配接口 | [platform/README.md](platform/README.md) |
+
+---
+
+## 官方中间件基准版本（锁定于 [manifests/versions.cmake](../manifests/versions.cmake)）
+
+| 组件 | 官方发布标签 | Git Commit |
 | --- | --- | --- |
-| 1 | 对 `abc` 计算 SHA-256 | `sha256` 为 32 字节摘要，以 `ba 78 16 bf` 开头 |
-| 2 | 按 RFC 4231 用例 2 计算 HMAC-SHA-256 | `hmac_sha256` 为 32 字节消息认证码，以 `5b dc c1 46` 开头 |
-| 3 | 用 AES-128-GCM 加密 60 字节消息，同时认证 20 字节附加数据 | `ciphertext` 前 60 字节是密文，末尾 16 字节为认证标签 |
-| 4 | 用同一组附加数据认证并解密 | 标签校验成功后才写入 `plaintext`，其内容应与 `message` 相同 |
+| Eclipse ThreadX | `v6.5.2.202603b_rel` | `b2868c3d2849aab95d04cedcf8885d3f81798c86` |
+| Eclipse NetX Duo（含 Addons / NetX Secure / Crypto） | `v6.5.2.202603b_rel` | `c690f59f9a5195c465153e90ef56b865337a8a62` |
+| Eclipse USBX | `v6.5.2.202603_rel` | `d947676a22b9e0aa569bab818e592b1b75a685d3` |
+| Eclipse FileX | `v6.5.2.202603_rel` | `cdc7a593d0555cdfcfb6181341daad2df1524b23` |
+| Eclipse LevelX | `v6.5.2.202603_rel` | `d00483d4d457550704fe136595ea133715c93f9f` |
 
-**示例密钥和 nonce 仅供这组公开测试数据使用，严禁用于实际通信。** 实际应用应另行配置密钥，同一 AES-GCM 密钥下每次加密必须使用不同的 nonce。示例中 `iv` 的首字节 `12` 是 NetX Crypto 要求的长度，后面 12 字节才是 nonce。
+> 上游源码通过 `python tools/fetch.py` 下载并执行 SHA-256 校验，原样保存在 `third_party/` 下不作修改。
 
-## 共用的错误检查
+---
 
-所有示例都包含 [example.h](example.h)。`tx_application_define()` 先调用 `example_init()`，在创建应用对象前用 `tx_thread_stack_error_notify()` 注册本核的线程栈错误通知。复制示例时请保留这个头文件及其相对路径。
+## 快速构建与示例切换
 
-- M 态调用预期成功的 API 时用 `example_check()` 核对结果。注册通知或其他调用失败会以 `0x20` 停机，`wch_fault_detail` 保存原始返回值。允许超时的调用先单独处理预期的超时状态。
-- ThreadX 发现线程栈异常时，回调以 `0xE6` 停机，`wch_fault_detail` 保存出错的 `TX_THREAD` 地址。中断栈哨兵损坏由端口单独报告 `0xE1`。混合态下 ThreadX 检查的是线程的内核栈，U 栈异常另查 [wch_user_fault](../docs/user-mode.md#出错先查哪里)。
-- U 态示例检查 `wch_u_sleep()` 和 `wch_u_queue_send()` 的返回值。调用失败时计数线程直接返回，由 ThreadX 线程外壳完成退出。
+在仓库根目录执行。首次使用先按[工程入口](../README.md)拉取目标 EVT 和所需中间件。下面的 V307RC 和 H417 网络示例分别需要 `python tools/fetch.py --target ch32v307rct6` 和 `python tools/fetch.py --target ch32h417qeu6 --netx`。
+
+```powershell
+# 1. 构建 V307RC 队列示例
+cmake -G Ninja -B build/examples/demo --toolchain cmake/wch.cmake -DCMAKE_BUILD_TYPE=Release -DWCH_TARGET=ch32v307rct6 -DWCH_EXAMPLE=ThreadX/Queue/ZeroCopy
+cmake --build build/examples/demo
+
+# 2. 使用预设构建（常用预设见 CMakePresets.json）
+cmake --preset single-release -DWCH_EXAMPLE=ThreadX/Semaphore/IsrSync
+cmake --build --preset single-release
+
+cmake --preset dual-release -DWCH_EXAMPLE=NetX/TCP/Server
+cmake --build --preset dual-release
+
+# 3. 其他配置示例，选一个配置后用 cmake --build --preset 同名预设构建
+cmake --preset single-trace            # TraceX 事件追踪（CH32V307VC）
+cmake --preset single-filex            # FileX RAM 盘（CH32V307RC）
+cmake --preset single-levelx-ram       # LevelX NOR 磨损均衡 RAM 模拟（CH32V307RC）
+cmake --preset single-levelx-v307-spi  # FileX + LevelX 真实 SPI W25Q16 NOR（CH32V307RC）
+cmake --preset single-netx-ram         # NetX Duo 官方 RAM 虚拟驱动（无网口依赖）
+cmake --preset dual-netx-https         # NetX Duo HTTPS Server（CH32H417 V5F + AMP）
+cmake --preset single-usbx-v317        # USBX 高速 CDC ACM 回显（CH32V317 P4）
+cmake --preset dual-usbx-composite     # USBX 复合设备 CDC+HID（CH32H417 P2）
+```
+
+### 兼容短名称别名（[cmake/examples.cmake](../cmake/examples.cmake)）
+
+| 短名称 | 映射目标示例 |
+| --- | --- |
+| `auto` | 纯 M 态默认 `ThreadX/Thread/SingleThread`；`WCH_USER_MODE=ON` 时默认 `ThreadX/Platform/UserMode` |
+| `basic` / `timer` / `queue` | `ThreadX/Thread/SingleThread` / `ThreadX/Timer/NotifyThread` / `ThreadX/Queue/ProducerConsumer` |
+| `user_mode` / `amp` | `ThreadX/Platform/UserMode` / `ThreadX/Platform/DualCoreAMP` |
+| `filex` / `levelx` | `FileX/Storage/RamDisk` / `LevelX/FileX/NorFileSystem` |
+| `netx` / `netx_crypto` | `NetX/Performance/ThroughputBench` / `NetX/Crypto/Standalone` |
+| `usbx` | `USBX/Device/CdcAcmEcho`（`WCH_USBX_WINUSB=ON` 时映射为 `USBX/Device/WinUsbBulk`） |
+
+---
+
+## 实板验证范围
+
+截至 2026-12-29，CH32H417QEU6 上的 170 个示例均有编译链接和上板记录。按示例合并各轮结果，**169 项至少一次达到短时功能测试要求，1 项仅部分验证**。修复后集中复测了 49 项，其中 48 项达标。随后在 P1 追加测试键盘、鼠标和电源管理，确认了键盘输入与 LED 状态以及鼠标位移。公共代码变更后未全量重跑。下表仅统计实际运行的配置，不涵盖其他芯片、全部核组合或长时间稳定性。
+
+| 组件 | H417 累计短测达标 | 实测配置和限制 |
+| --- | ---: | --- |
+| [ThreadX](ThreadX/README.md) | 72/72 | 常规示例使用 V3F。用户态示例开启 M/U 与 PMP，双核 AMP 示例核对两核握手进度 |
+| [TraceX](TraceX/README.md) | 10/10 | V3F 上检查 MCU 事件记录。PC 端 TraceX GUI 打开实板导出文件仍待验证 |
+| [FileX](FileX/README.md) | 24/24 | V5F 上运行 RAM 盘、模拟 NAND 和片内 NOR 示例。未接入 SD 卡 |
+| [LevelX](LevelX/README.md) | 12/12 | V5F 上运行 RAM 模拟 NOR/NAND 和片内 NOR 示例。坏块、ECC 和掉电恢复使用模拟介质 |
+| [NetX Duo](NetX/README.md) | 38/38 | V5F 上运行。网络交互经片上 ETH 直连 NUCLEO-H563ZI，字节序、包池和独立加密在板内自检 |
+| [USBX](USBX/README.md) | 13/14 | V3F。音视频在 P1 全速验证等时 IN，三种复合设备在 P2 高速验证。DFU 仅写 RAM，MSC Flash 盘使用模拟 NOR |
+
+仅 [PowerAndDescriptors](USBX/Device/PowerAndDescriptors/README.md) 仍为部分验证。已核对描述符、CDC 状态查询，以及 P3 保持供电时拔插 P1 产生的挂起、恢复与重新配置事件。未观察到主机空闲挂起，主机未授权远程唤醒，当前 USBFS 驱动也未实现主动唤醒。
+
+**源地 CH32V307RCT6** 另测了 24 个 FileX 和 12 个 LevelX 示例，36 个示例共 40 个配置均达到短测要求。34 个配置采用 RAM 介质，另 6 个配置分别在片内 NOR 和外接 SPI W25Q16 上运行 [NorFlash](FileX/Storage/NorFlash/README.md)、[NorFileSystem](LevelX/FileX/NorFileSystem/README.md) 和 [DriverAdapter](LevelX/NOR/DriverAdapter/README.md)。实测使用重定位镜像和调试器复位启动，零地址镜像仅构建校验。未做物理断电、真实 NAND 或擦写寿命试验。
+
+运行真实 NOR 示例前，先核对分区并备份数据。H417 选择 `-DWCH_LEVELX_MEDIA=INTERNAL` 并使用 V5F 单核纯 M 态。V307RC 上直接操作扇区的 `DriverAdapter` 需要独立空白介质或分区，请勿覆盖 FileX 卷。

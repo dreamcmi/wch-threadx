@@ -11,7 +11,7 @@
 | NetX 驱动命令、收发队列和包所有权 | [eth/netx_driver.c](eth/netx_driver.c)、[eth/netx_driver.h](eth/netx_driver.h) |
 | 原厂寄存器、芯片修订版、MAC 初始化和中断绑定 | [CH32V30x 芯片层](../../soc/single/ch32v30x/README.md)、[H4 双核芯片层](../../soc/dual/README.md) |
 | 引脚、时钟、PHY 复位和链路协商 | [V307](../../boards/single/ch32v307/README.md)、[V317](../../boards/single/ch32v317/README.md)、[H417](../../boards/dual/README.md) |
-| IP 地址、包池和回显服务 | [共用回显逻辑](../../examples/netx_echo.h)、[单核示例](../../examples/single/README.md#netx-duo-直连回显)、[双核示例](../../examples/dual/README.md#netx-duo-直连回显) |
+| IP 地址、包池和回显服务 | [网络公共配置](../../examples/NetX/common/nx_example_common.h)、[单双核回显示例](../../examples/NetX/Performance/ThroughputBench/README.md) |
 
 [共用协议栈装配](../../cmake/netx.cmake)校验并生成青稞 `nx_port.h`；[单核构建入口](../../cmake/single/netx.cmake)与[双核构建入口](../../cmake/dual/netx.cmake)分别按目标选择网络端口、芯片实现和板级文件。
 
