@@ -4,7 +4,7 @@
  * @brief CH32X315MCU6 评估板 P1 的 USBHS 时钟和中断，DM 接 PD6，DP 接 PD7。
  */
 #if defined(WCH_USBX_X315) && defined(WCH_USBX_HS)
-#include "ux_dcd_wch.h"
+#include "wch_usbhs.h"
 #include "wch_fault.h"
 #include "ch32x3x5_rcc.h"
 

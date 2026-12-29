@@ -4,7 +4,7 @@
  * @brief CH32H417QEU6-R0 的 P1 全速设备口，PA11/PA12 接 DM/DP，PB3/PB4 接 CC1/CC2。
  */
 #if defined(WCH_USBX_H417) && defined(WCH_USBX_FS)
-#include "ux_dcd_wch_usbfs.h"
+#include "wch_usbfs.h"
 #include "wch_fault.h"
 #include "ch32h417.h"
 #include "ch32h417_gpio.h"

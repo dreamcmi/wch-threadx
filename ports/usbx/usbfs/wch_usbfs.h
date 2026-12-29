@@ -1,12 +1,16 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
- * @file ux_dcd_wch_usbfs.h
- * @brief USBFS 单缓冲设备接口，适用于 CH32H417QEU6、CH32V317WCU6 和 CH585M。
+ * @file wch_usbfs.h
+ * @brief USBFS 单缓冲设备接口，适用于 CH32H417QEU6、CH32V317WCU6、CH585M 和 CH592F。
  */
-#ifndef WCH_UX_DCD_USBFS_H
-#define WCH_UX_DCD_USBFS_H
+#ifndef WCH_USBFS_H
+#define WCH_USBFS_H
 
 #include "ux_api.h"
+
+#if !defined(WCH_USBX_FS) || defined(WCH_USBX_HS)
+#error "Select only the USBFS device controller"
+#endif
 
 /** @brief 在 USBX 设备栈和设备类初始化后由线程调用一次。内部会等待控制器复位。
  *  @return 成功返回 UX_SUCCESS，否则返回 ThreadX 对象创建错误。

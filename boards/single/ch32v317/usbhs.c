@@ -5,7 +5,7 @@
  */
 /* 旧 MRS3 网络工程链接整个板级目录，未启用 USBX 时不能引入其头文件。 */
 #if defined(WCH_USBX) && !defined(WCH_USBX_FS)
-#include "ux_dcd_wch.h"
+#include "wch_usbhs.h"
 #include "usb_phy.h"
 
 #ifdef WCH_USBX_DUAL

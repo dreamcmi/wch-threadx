@@ -1,29 +1,24 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
- * @file ux_dcd_wch_common.h
- * @brief CH32H417、CH32X315、CH32V317 和 CH585M 共用的 USBHS 同步传输、USBX 命令和控制线程。
- * @details 由突发 DMA 或双缓冲 DMA 驱动在定义端点操作后引入。
+ * @file dcd_transfer.h
+ * @brief USBFS 与 USBHS 共用的同步传输、取消、端点状态切换和 USBX 命令分派。
+ * @details 控制器先提供端点操作，再引入本文件。线程和中断共用同一份端点表。
  */
-#ifndef UX_DCD_WCH_COMMON_H
-#define UX_DCD_WCH_COMMON_H
-
-#ifdef WCH_USBHS_RX_GAP
-static UINT rx_gap_us;
-
-UINT wch_usbhs_set_rx_gap(UINT us)
-{
-    if (us == 1u || us > 65536u)
-        return UX_INVALID_PARAMETER;
-    /* 由接收线程在两次提交之间设置。中断只读本次请求保存的间隔。 */
-    rx_gap_us = us;
-    return UX_SUCCESS;
-}
-#endif
+#ifndef WCH_DCD_TRANSFER_H
+#define WCH_DCD_TRANSFER_H
 
 /** @brief USBX 自己通知被取消的线程，DCD 不得再释放一次信号量。 */
 static void cancel(WCH_ENDPOINT *slot)
 {
-    (void)pause_endpoint(slot);
+#ifdef WCH_USBFS_ISO_IN
+    if (slot->iso_in)
+    {
+        if (!resetting)
+            (void)iso_pause(slot);
+    }
+    else
+#endif
+        (void)pause_endpoint(slot);
     slot->active = UX_NULL;
 }
 
@@ -52,6 +47,12 @@ static UINT transfer(UX_SLAVE_TRANSFER *request)
         return UX_SUCCESS;
     }
     if ((length && !request->ux_slave_transfer_request_data_pointer) ||
+#ifdef WCH_USBFS_DMA_WINDOW
+        (length && !fs_dma_valid(request->ux_slave_transfer_request_data_pointer, length)) ||
+#endif
+#ifdef WCH_USBFS_ISO_IN
+        (slot->iso_in && length > slot->packet_size) ||
+#endif
         ((uintptr_t)request->ux_slave_transfer_request_data_pointer & 3u) ||
         (!slot->in && (!length || length % slot->packet_size)))
     {
@@ -73,14 +74,20 @@ static UINT transfer(UX_SLAVE_TRANSFER *request)
      * 唤醒本次传输并提前把 DMA 缓冲交还调用者。 */
     if (request->ux_slave_transfer_request_semaphore.tx_semaphore_count)
         (void)tx_semaphore_get(&request->ux_slave_transfer_request_semaphore, TX_NO_WAIT);
-    slot->active = request;
-#ifdef WCH_USBHS_BURST
-    slot->bad_length = 0;
+#ifdef WCH_USBFS_ISO_IN
+    if (slot->iso_in)
+    {
+        if (!iso_pause(slot) || bus_reset_pending())
+        {
+            request->ux_slave_transfer_request_status = UX_TRANSFER_STATUS_ABORT;
+            TX_RESTORE
+            return UX_TRANSFER_BUS_RESET;
+        }
+        iso_begin(slot, request);
+    }
+    else
 #endif
-#ifdef WCH_USBHS_RX_GAP
-    slot->gap_us = slot == &endpoints[1] && !slot->in ? rx_gap_us : 0;
-#endif
-    arm_packet(slot, request);
+        begin_transfer(slot, request);
     TX_RESTORE
     if (tx_semaphore_get(&request->ux_slave_transfer_request_semaphore,
                          request->ux_slave_transfer_request_timeout) != TX_SUCCESS)
@@ -119,9 +126,11 @@ static UINT dispatch(UX_SLAVE_DCD *dcd, UINT command, VOID *arg)
     case UX_DCD_SET_DEVICE_ADDRESS:
         control.address = (uintptr_t)arg | 0x80;
         return UX_SUCCESS;
+#ifdef WCH_USBX_HS
     case UX_DCD_GET_FRAME_NUMBER:
-        *(ULONG *)arg = USBHSD->FRAME_NO & FRAME_MASK;
+        *(ULONG *)arg = HS_FRAME_NUMBER();
         return UX_SUCCESS;
+#endif
     case UX_DCD_CHANGE_STATE:
         /* SET_CONFIGURATION(0) 只撤销配置。已配置事件仍由各类的激活回调发布。 */
         if ((uintptr_t)arg == UX_DEVICE_ATTACHED &&
@@ -144,6 +153,11 @@ static UINT dispatch(UX_SLAVE_DCD *dcd, UINT command, VOID *arg)
         WCH_ENDPOINT *slot = ep->ux_slave_endpoint_ed;
         if (!slot)
             return UX_ENDPOINT_HANDLE_UNKNOWN;
+#ifdef WCH_USBFS_ISO_IN
+        /* 等时端点没有 HALT 状态，也不使用数据翻转位。 */
+        if (slot->iso_in && command != UX_DCD_DESTROY_ENDPOINT)
+            return command == UX_DCD_RESET_ENDPOINT ? UX_SUCCESS : UX_FUNCTION_NOT_SUPPORTED;
+#endif
         TX_INTERRUPT_SAVE_AREA
         TX_DISABLE
         if (slot == endpoints)
@@ -169,15 +183,21 @@ static UINT dispatch(UX_SLAVE_DCD *dcd, UINT command, VOID *arg)
             if (command == UX_DCD_STALL_ENDPOINT)
             {
                 ep->ux_slave_endpoint_state = UX_ENDPOINT_HALTED;
-                *slot->response = STALL;
+                *slot->response = response_bits(slot, STALL);
             }
             else
             {
                 slot->toggle = 0;
                 if (slot->active)
+                {
                     arm_packet(slot, slot->active);
+#ifdef WCH_USBFS_RX_GAP
+                    if (slot->active->ux_slave_transfer_request_actual_length)
+                        gap_restart(slot, slot->active);
+#endif
+                }
                 else
-                    *slot->response = NAK;
+                    *slot->response = response_bits(slot, NAK);
             }
         }
         if (command == UX_DCD_DESTROY_ENDPOINT)
@@ -198,148 +218,6 @@ static UINT dispatch(UX_SLAVE_DCD *dcd, UINT command, VOID *arg)
     }
     default:
         return UX_FUNCTION_NOT_SUPPORTED;
-    }
-}
-
-/** @brief 收到首个 SETUP 后依据实际协商速率选择框架，初始化 USBX 的控制端点。 */
-static void attach(void)
-{
-    UX_SYSTEM_SLAVE *system = _ux_system_slave;
-    UX_SLAVE_DEVICE *device = &system->ux_system_slave_device;
-    UX_SLAVE_ENDPOINT *ep = &device->ux_slave_device_control_endpoint;
-    UX_SLAVE_TRANSFER *request = &ep->ux_slave_endpoint_transfer_request;
-    if (high_speed_active())
-    {
-        system->ux_system_slave_speed = UX_HIGH_SPEED_DEVICE;
-        system->ux_system_slave_device_framework =
-            system->ux_system_slave_device_framework_high_speed;
-        system->ux_system_slave_device_framework_length =
-            system->ux_system_slave_device_framework_length_high_speed;
-    }
-    else
-    {
-        system->ux_system_slave_speed = UX_FULL_SPEED_DEVICE;
-        system->ux_system_slave_device_framework =
-            system->ux_system_slave_device_framework_full_speed;
-        system->ux_system_slave_device_framework_length =
-            system->ux_system_slave_device_framework_length_full_speed;
-    }
-    _ux_utility_descriptor_parse(
-        system->ux_system_slave_device_framework, _ux_system_device_descriptor_structure,
-        UX_DEVICE_DESCRIPTOR_ENTRIES, (UCHAR *)&device->ux_slave_device_descriptor);
-    ep->ux_slave_endpoint_descriptor.wMaxPacketSize = CONTROL_SIZE;
-    ep->ux_slave_endpoint_state = UX_ENDPOINT_RESET;
-    request->ux_slave_transfer_request_endpoint = ep;
-    request->ux_slave_transfer_request_timeout = UX_MS_TO_TICK(UX_CONTROL_TRANSFER_TIMEOUT);
-    (void)create_endpoint(ep);
-    device->ux_slave_device_state = UX_DEVICE_ATTACHED;
-}
-
-/** @brief EP0 共用 64 字节 DMA 区。载入控制读的下一段或控制写的状态零包。 */
-static void control_in(UCHAR toggle)
-{
-    UX_SLAVE_TRANSFER *request = &endpoints[0].endpoint->ux_slave_endpoint_transfer_request;
-    UINT length = control.remaining > CONTROL_SIZE ? CONTROL_SIZE : control.remaining;
-    if (length)
-        memcpy(ep0, request->ux_slave_transfer_request_data_pointer + control.offset, length);
-    else
-        control.zlp = 0;
-    control.offset += length;
-    control.remaining -= length;
-    USBHSD->UEP0_TX_LEN = length;
-    dma_fence();
-    USBHSD->UEP0_TX_CTRL = toggle | ACK;
-}
-
-#include "../ux_dcd_wch_requests.h"
-
-/** @brief 协议栈分派 SETUP 时允许中断，新复位或新 SETUP 到达后放弃旧响应。 */
-static void process_setup(void)
-{
-    UX_SLAVE_DEVICE *device = &_ux_system_slave->ux_system_slave_device;
-    UX_SLAVE_ENDPOINT *ep = &device->ux_slave_device_control_endpoint;
-    UX_SLAVE_TRANSFER *request = &ep->ux_slave_endpoint_transfer_request;
-    TX_INTERRUPT_SAVE_AREA
-    TX_DISABLE
-    if (!control.ready || resetting)
-    {
-        TX_RESTORE
-        return;
-    }
-    control.ready = 0;
-    ULONG setup = setup_count;
-    memcpy(request->ux_slave_transfer_request_setup, control.setup, sizeof(control.setup));
-    if (control.received)
-        memcpy(request->ux_slave_transfer_request_data_pointer, control.data, control.received);
-    request->ux_slave_transfer_request_actual_length = control.received;
-    TX_RESTORE
-
-    if (device->ux_slave_device_state == UX_DEVICE_RESET)
-        attach();
-    control.offset = control.remaining = control.stalled = control.address = control.zlp = 0;
-    ep->ux_slave_endpoint_state = UX_ENDPOINT_RESET;
-    request->ux_slave_transfer_request_completion_code = UX_SUCCESS;
-    request->ux_slave_transfer_request_phase = UX_TRANSFER_PHASE_SETUP;
-    UINT status = standard_request(request);
-    TX_DISABLE
-    if (!resetting && setup == setup_count && !control_interrupted())
-    {
-        if (status != UX_SUCCESS || control.stalled)
-        {
-            USBHSD->UEP0_TX_CTRL = STALL;
-            USBHSD->UEP0_RX_CTRL = STALL;
-        }
-        else
-            control_in(TOGGLE);
-    }
-    TX_RESTORE
-}
-
-/** @brief 复位时让 USBX 先撤销旧类实例、终止请求，再接收新配置。 */
-static void worker(ULONG input)
-{
-    (void)input;
-    UINT suspended = 0;
-    for (;;)
-    {
-        ULONG pending;
-        tx_event_flags_get(&events, RESET_EVENT | SETUP_EVENT | POWER_EVENT, TX_OR_CLEAR, &pending,
-                           TX_WAIT_FOREVER);
-        if (pending & RESET_EVENT)
-        {
-            suspended = 0;
-            ULONG epoch = bus_resets;
-            if (_ux_system_slave->ux_system_slave_device.ux_slave_device_state != UX_DEVICE_RESET)
-                ux_device_stack_disconnect();
-            if (resetting == SIE_RECOVERY)
-            {
-                /* 让主机识别断开，等待期间允许其他线程运行。丢弃旧的 SETUP。 */
-                tx_thread_sleep(UX_MS_TO_TICK(600));
-                connect_device();
-                continue;
-            }
-            TX_INTERRUPT_SAVE_AREA
-            TX_DISABLE
-            if (epoch == bus_resets)
-                resetting = 0;
-            TX_RESTORE
-        }
-        if (pending & SETUP_EVENT)
-            process_setup();
-        /* 在线程内按最新总线状态通知应用，复位时丢弃上一连接的挂起事件。 */
-        if ((pending & (POWER_EVENT | RESET_EVENT)) == POWER_EVENT && !resetting &&
-            _ux_system_slave->ux_system_slave_device.ux_slave_device_state == UX_DEVICE_CONFIGURED)
-        {
-#ifdef WCH_USBHS_BURST
-            UINT now = !!(USBHSD->MIS_ST & USBHS_UDMS_SUSPEND);
-#else
-            UINT now = !!(USBHSD->MIS_ST & USBHS_UMS_SUSPEND);
-#endif
-            if (now != suspended && _ux_system_slave->ux_system_slave_change_function)
-                _ux_system_slave->ux_system_slave_change_function(now ? UX_DEVICE_SUSPENDED
-                                                                      : UX_DEVICE_RESUMED);
-            suspended = now;
-        }
     }
 }
 

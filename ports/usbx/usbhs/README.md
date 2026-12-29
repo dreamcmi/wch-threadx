@@ -4,16 +4,18 @@
 
 # USBHS 设备控制器
 
-[ux_dcd_wch.h](ux_dcd_wch.h) 声明驱动入口、板级时钟和中断回调。[构建脚本](../../../cmake/usbx.cmake)为高速口定义 `WCH_USBX_HS`，再按 IP 选择 `WCH_USBHS_BURST` 或 `WCH_USBHS_DOUBLE_BUFFER`，两者只能选一个。启用整包空闲检测时另定义 `WCH_USBHS_RX_GAP`。
+[wch_usbhs.h](wch_usbhs.h) 声明驱动入口、板级时钟和中断回调。[构建脚本](../../../cmake/usbx.cmake)为高速口定义 `WCH_USBX_HS`，再按 IP 选择 `WCH_USBHS_BURST` 或 `WCH_USBHS_DOUBLE_BUFFER`，两者只能选一个。启用整包空闲检测时另定义 `WCH_USBHS_RX_GAP`。
 
-两个驱动共用 [ux_dcd_wch_common.h](ux_dcd_wch_common.h) 和[标准请求处理](../ux_dcd_wch_requests.h)。销毁数据端点时，驱动先让 USBX 取消在途请求并唤醒等待线程，再关闭硬件端点、解除映射。
+[usbhs_common.h](usbhs_common.h) 负责启动控制器、配置整包空闲检测和收发 EP0 数据，突发 DMA 和双缓冲 DMA 驱动共用这段代码。USBX 命令分派、控制线程和标准请求处理见[共用 DCD 代码](../README.md#共用-dcd-代码)。
+
+销毁数据端点时，驱动先让 USBX 取消在途请求并唤醒等待线程，再关闭硬件端点、解除映射。
 
 | 设备口 | 寄存器和数据传输 | 板级时钟 | 中断向量 |
 | --- | --- | --- | --- |
-| CH32H417 P2 | [端点 DONE 与突发 DMA](ux_dcd_wch_usbhs_burst.c) | [PB8、PB9 与 USBHS PLL](../../../boards/dual/usbhs.c) | [USBHS、TIM6](../../../soc/dual/usbhs_irq.S) |
-| CH32V317 P4 | [双缓冲 DMA](ux_dcd_wch_usbhs_double_buffer.c) | [PHY](../../../boards/single/ch32v317/usbhs.c) | [USBHS](../../../soc/single/vectors.S)、[CDC ACM 回显用的 TIM2](../../../soc/single/ch32v317/README.md) |
-| CH585M P4 | [端点 DONE 与突发 DMA](ux_dcd_wch_usbhs_burst.c) | [PB12、PB13 与 USBHS PLL](../../../boards/single/ch585/usbhs.c) | [USB2_DEVICE、TMR2](../../../soc/single/ch585/README.md) |
-| CH32X315 P1 | [端点 DONE 与突发 DMA](ux_dcd_wch_usbhs_burst.c) | [UTMI 和 USBHS](../../../boards/single/ch32x315/usbhs.c) | [USBHS、TIM2](../../../soc/single/vectors.S) |
+| CH32H417 P2 | [端点 DONE 与突发 DMA](usbhs_burst_dma.c) | [PB8、PB9 与 USBHS PLL](../../../boards/dual/usbhs.c) | [USBHS、TIM6](../../../soc/dual/usbhs_irq.S) |
+| CH32V317 P4 | [乒乓 DMA](usbhs_pingpong_dma.c) | [PHY](../../../boards/single/ch32v317/usbhs.c) | [USBHS](../../../soc/single/vectors.S)、[CDC ACM 回显用的 TIM2](../../../soc/single/ch32v317/README.md) |
+| CH585M P4 | [端点 DONE 与突发 DMA](usbhs_burst_dma.c) | [PB12、PB13 与 USBHS PLL](../../../boards/single/ch585/usbhs.c) | [USB2_DEVICE、TMR2](../../../soc/single/ch585/README.md) |
+| CH32X315 P1 | [端点 DONE 与突发 DMA](usbhs_burst_dma.c) | [UTMI 和 USBHS](../../../boards/single/ch32x315/usbhs.c) | [USBHS、TIM2](../../../soc/single/vectors.S) |
 
 ## 启动和枚举
 
@@ -26,7 +28,7 @@
 
 ## CH585M P4 突发传输
 
-[CH585M 寄存器映射](ux_dcd_wch_usbhs_ch585.h)按 CH585EVT-1.9 的 `CH585SFR.h` 检查 USB2 设备寄存器的偏移和宽度。P4 与 X315、H417 共用突发传输逻辑，EP1 OUT 同步切换突发接收和 `UEP_RX_RES_MODE`，EP2 IN 支持突发发送。中断走 ThreadX 统一入口。[TMR2](../../../soc/single/ch585/README.md) 检测整包后的空闲间隔。缓冲大小和连续传输时的 ZLP 处理见 [CDC ACM 回显](../../../examples/USBX/Device/CdcAcmEcho/README.md#ch585m)。
+[CH585M 寄存器映射](usbhs_regs_ch585.h)按 CH585EVT-1.9 的 `CH585SFR.h` 检查 USB2 设备寄存器的偏移和宽度。P4 与 X315、H417 共用突发传输逻辑，EP1 OUT 同步切换突发接收和 `UEP_RX_RES_MODE`，EP2 IN 支持突发发送。中断走 ThreadX 统一入口。[TMR2](../../../soc/single/ch585/README.md) 检测整包后的空闲间隔。缓冲大小和连续传输时的 ZLP 处理见 [CDC ACM 回显](../../../examples/USBX/Device/CdcAcmEcho/README.md#ch585m)。
 
 ## X315 P1 突发传输
 

@@ -4,7 +4,7 @@
  * @brief CH32V317WCU6 评估板 P6 全速端口，PA11 为 DM，PA12 为 DP。
  */
 #if defined(WCH_USBX) && defined(WCH_USBX_FS)
-#include "ux_dcd_wch_usbfs.h"
+#include "wch_usbfs.h"
 #include "usb_phy.h"
 
 void wch_usbfs_clock_init(void)

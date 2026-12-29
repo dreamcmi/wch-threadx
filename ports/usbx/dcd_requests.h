@@ -1,11 +1,11 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
- * @file ux_dcd_wch_requests.h
- * @brief CH32H417、CH32X315、CH32V317 和 CH585M 共用的 USBX 设备标准请求处理。
+ * @file dcd_requests.h
+ * @brief CH32H417、CH32X315、CH32V317、CH585M 和 CH592F 共用的 USBX 设备标准请求处理。
  * @details 由 USBFS 和 USBHS 驱动在定义端点表和 dispatch() 后引入，仅在控制线程中调用。
  */
-#ifndef WCH_UX_DCD_REQUESTS_H
-#define WCH_UX_DCD_REQUESTS_H
+#ifndef WCH_DCD_REQUESTS_H
+#define WCH_DCD_REQUESTS_H
 
 /** @brief 处理标准接口请求。只重置被重新选择的接口，不影响同一配置的其他接口。 */
 static UINT interface_request(UX_SLAVE_TRANSFER *request, UINT index, UINT value, UINT length)

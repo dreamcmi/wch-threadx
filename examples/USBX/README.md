@@ -8,6 +8,8 @@
 
 ## 实板验证范围
 
+CH592F 的[全速 CDC ACM 回显](Device/CdcAcmEcho/README.md#ch592f)从应用 Flash 启动。Windows 主机已验证枚举、64 B 整包往返、跨缓冲区收发和大块回显。
+
 CH585M 的 [P1 全速或 P4 高速 CDC ACM 回显](Device/CdcAcmEcho/README.md#ch585m)各用一份镜像。从 SRAM 运行时，两个口都通过了枚举、整包往返和大块数据回显测试。
 
 CH32X315MCU6 的 [P1 高速 CDC ACM 回显](Device/CdcAcmEcho/README.md#ch32x315mcu6)已在 SRAM 中通过实板验证。该目标目前只开放这一个示例。
@@ -40,7 +42,7 @@ CH32V317WCU6 的 P4/P6 有 [CDC 与 WinUSB 回显实测](../../docs/usbx.md)。�
 
 | 示例路径 | 设备类 / 协议 | 关键能力 | WCH 推荐端口与说明 |
 | --- | --- | --- | --- |
-| [Device/CdcAcmEcho](Device/CdcAcmEcho/README.md) | CDC ACM | 零拷贝双线程并行回显、会话代次隔离、线路参数回调 | CH585M P1/P4、X315 P1、V317 P4/P6、H417 P1/P2 |
+| [Device/CdcAcmEcho](Device/CdcAcmEcho/README.md) | CDC ACM | 零拷贝双线程并行回显、会话代次隔离、线路参数回调 | CH592F USBFS、CH585M P1/P4、X315 P1、V317 P4/P6、H417 P1/P2 |
 | [Device/HidKeyboard](Device/HidKeyboard/README.md) | HID Boot Keyboard | 63 B 报告描述符，8 B 按下与释放报告，接收 LED 状态 | 优先 H417 P1 |
 | [Device/HidMouse](Device/HidMouse/README.md) | HID Boot Mouse | 4 B 相对位移报告，按键和滚轮始终为 0 | 优先 H417 P1 |
 | [Device/HidCustom](Device/HidCustom/README.md) | Custom Vendor HID | 32 B 双向报告，OUT 端点最大包长 64 B，IN 为 32 B | 优先 H417 P1 |
@@ -64,6 +66,7 @@ CH32V317WCU6 的 P4/P6 有 [CDC 与 WinUSB 回显实测](../../docs/usbx.md)。�
 
 | 目标芯片 | USB 端口 | 引脚与时钟要点 | 现有 DCD 能力边界 |
 | --- | --- | --- | --- |
+| **CH592F** | USBFS（`single-usbx-ch592f-fs`） | [PB10 接 D−，PB11 接 D+](../../boards/single/ch592/README.md)。系统时钟 60 MHz，TMR2 检测空闲 | 仅 CDC ACM，纯 M 态，单缓冲 DMA |
 | **CH585M** | P1（USBFS）或 P4（USBHS） | P1 单缓冲 DMA，P4 突发 DMA。两个口都用 [TMR2 检测空闲](../../soc/single/ch585/README.md) | 仅 CDC ACM，纯 M 态，[连续回显](Device/CdcAcmEcho/README.md#连续回显)仅限 P4 |
 | **CH32X315MCU6** | P1（USBHS，`single-usbx-x315`） | EP1 OUT 和 EP2 IN 使用突发 DMA，TIM2 检测空闲。普通回显用两块 4 KiB 缓冲，[连续回显](Device/CdcAcmEcho/README.md#ch32x315mcu6)用两块 10.5 KiB 缓冲 | 仅 CDC ACM，纯 M 态，空闲时禁用 `WFI` |
 | **CH32V317WCU6**（32 KiB SRAM） | P4（USBHS，`-DWCH_USBX_PORT=HS`） | 双缓冲 DMA。CDC ACM 回显默认用 [TIM2 检测空闲](../../soc/single/ch32v317/README.md)。端点号上限 15，实际数量受 `UX_MAX_DEVICE_ENDPOINTS` 限制 | 支持控制、批量和中断传输。无等时或同号双向端点 |

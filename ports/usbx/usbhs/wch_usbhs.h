@@ -1,10 +1,10 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
- * @file ux_dcd_wch.h
+ * @file wch_usbhs.h
  * @brief CH32H417、CH32X315、CH585M 突发 DMA 与 CH32V317 双缓冲 DMA 的 USBHS 设备接口。
  */
-#ifndef WCH_UX_DCD_H
-#define WCH_UX_DCD_H
+#ifndef WCH_USBHS_H
+#define WCH_USBHS_H
 
 #include "ux_api.h"
 

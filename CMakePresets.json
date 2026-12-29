@@ -97,6 +97,11 @@
       "cacheVariables": { "WCH_USBX_PORT": "FS" }
     },
     {
+      "name": "single-usbx-ch592f-fs",
+      "inherits": "single-release",
+      "cacheVariables": { "WCH_TARGET": "ch592f", "WCH_EXAMPLE": "USBX/Device/CdcAcmEcho", "WCH_USBX_PORT": "FS" }
+    },
+    {
       "name": "single-usbx-x315",
       "inherits": "single-release",
       "cacheVariables": { "WCH_TARGET": "ch32x315mcu6", "WCH_EXAMPLE": "USBX/Device/CdcAcmEcho", "WCH_USBX_PORT": "HS" }
@@ -242,6 +247,7 @@
     { "name": "single-usbx-ch585m", "configurePreset": "single-usbx-ch585m" },
     { "name": "single-usbx-ch585m-stream", "configurePreset": "single-usbx-ch585m-stream" },
     { "name": "single-usbx-ch585m-fs", "configurePreset": "single-usbx-ch585m-fs" },
+    { "name": "single-usbx-ch592f-fs", "configurePreset": "single-usbx-ch592f-fs" },
     { "name": "single-usbx-x315", "configurePreset": "single-usbx-x315" },
     { "name": "single-usbx-x315-stream", "configurePreset": "single-usbx-x315-stream" },
     { "name": "single-usbx-v317", "configurePreset": "single-usbx-v317" },

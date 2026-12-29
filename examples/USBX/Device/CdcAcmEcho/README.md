@@ -30,12 +30,31 @@
 
 ## 硬件要求
 
+- **CH592F** 使用 [PB10、PB11 全速口](#ch592f)。
 - **CH585M** 使用 [P1 全速口或 P4 高速口](#ch585m)。
 - **CH32X315MCU6** 使用 [P1 高速 USBHS 口](#ch32x315mcu6)（`single-usbx-x315`）。
 - **CH32V317WCU6**：P4 高速 USBHS 口（`-DWCH_USBX_PORT=HS`）或 P6 全速 USBFS 口（`-DWCH_USBX_PORT=FS`）
 - **CH32H417QEU6**：P2 高速 USBHS 口（`-DWCH_USBX_PORT=HS`，与 PB8/PB9 调试口复用，上电预留 5 秒调试窗口）或 P1 全速 USBFS 口（`-DWCH_USBX_PORT=FS`）
 
 ## 初始化及运行方法
+
+### CH592F
+
+用数据线把 [CH592F 的 USBFS 设备口](../../../../boards/single/ch592/README.md)接到电脑。PB10 接 D−，PB11 接 D+，两端共地。用 WCH-LinkE 供电时，避免把 USB 的 VBUS 与调试器供电直接并联。
+
+在仓库根目录构建。需要导出 MRS3 工程时再执行最后一条命令。
+
+```powershell
+python tools/fetch.py --target ch592f --usbx
+$preset = "single-usbx-ch592f-fs"
+cmake --preset $preset
+cmake --build --preset $preset
+python tools/mrs.py "build/examples/$preset"
+```
+
+核对[型号和写入范围](../../../../tools/README.md#用原厂工具烧录)，将 `build/examples/single-usbx-ch592f-fs/single.bin` 写入应用 Flash，起始地址为 `0x00000000`。回读校验后复位，按 VID/PID `1A86:FE0C` 和序列号 `WCH592FS01` 找到虚拟串口。WCH-LinkE 的调试串口不参与回显。
+
+收发线程共用 3 个 1 KiB 缓冲块。先发 64 B，确认收到相同的 64 B，再按[预期运行结果](#预期运行结果)检查连续回显。USBFS 独占 TMR2 检测整包后的空闲间隔。
 
 ### CH585M
 

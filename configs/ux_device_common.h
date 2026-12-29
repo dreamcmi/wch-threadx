@@ -1,7 +1,7 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
  * @file ux_device_common.h
- * @brief CH32H417、CH32X315、CH32V317 和 CH585M 共用的 USBX 设备容量、缓冲归属和 CDC ACM 策略。
+ * @brief CH32H417、CH32X315、CH32V317、CH585M 和 CH592F 的 USBX 缓冲配置与 CDC ACM 策略。
  */
 #ifndef WCH_UX_DEVICE_COMMON_H
 #define WCH_UX_DEVICE_COMMON_H

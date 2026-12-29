@@ -1,46 +1,46 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
- * @file ux_dcd_wch_usbhs_burst.c
- * @brief USBHS 突发 DMA 设备控制器，适用于 CH32H417QEU6、CH32X315MCU6 和 CH585M。
+ * @file usbhs_burst_dma.c
+ * @brief USBHS 突发 DMA 设备驱动，适用于 CH32H417QEU6、CH32X315MCU6 和 CH585M。
  * @details 端点独立上报 DONE。EP1 OUT 和 EP2 IN 支持突发，其他数据端点逐包传输。
  *          三款芯片共用响应模式、DATA 翻转、空闲检测和取消流程。
  */
-#include "ux_dcd_wch.h"
+#include "wch_usbhs.h"
+/* MRS 可能按目录编译两份驱动。公共头已校验 IP 互斥，只为选中的 IP 生成代码。 */
+#ifdef WCH_USBHS_BURST
 #include "ux_device_stack.h"
 #include "ux_system.h"
 #include "ux_utility.h"
 #include "wch_fault.h"
-#if !defined(WCH_USBHS_BURST) || !defined(WCH_USBHS_RX_GAP) || defined(WCH_USBHS_FAST_IRQ)
+#if !defined(WCH_USBHS_RX_GAP) || defined(WCH_USBHS_FAST_IRQ)
 #error "USBHS burst DMA requires the gap timer and the full ThreadX interrupt path"
 #endif
 #if (defined(WCH_USBX_H417) + defined(WCH_USBX_X315) + defined(WCH_USBX_CH585)) != 1
 #error "Select one supported USBHS burst DMA register definition"
 #endif
 #if defined(WCH_USBX_CH585)
-#include "ux_dcd_wch_usbhs_ch585.h"
-#elif defined(WCH_USBX_X315)
+#include "usbhs_regs_ch585.h"
+#else
+#if defined(WCH_USBX_X315)
 #include "ch32x3x5.h"
 #include "ch32x3x5_usb.h"
 #else
 #include "ch32h417.h"
 #include "ch32h417_usb.h"
 #endif
+#define HS_IRQ_DISABLE() NVIC_DisableIRQ(USBHS_IRQn)
+#define HS_IRQ_CLEAR() NVIC_ClearPendingIRQ(USBHS_IRQn)
+#define HS_IRQ_ENABLE() NVIC_EnableIRQ(USBHS_IRQn)
+#endif
 #include <string.h>
 
 enum
 {
-    RESET_EVENT = 1,
-    SETUP_EVENT = 2,
-    POWER_EVENT = 4,
-    BUS_RESET = 1,
-    SIE_RECOVERY = 2,
-    CONTROL_SIZE = 64,
     /* USBX 的端点预算不含 EP0，同一端点号只分配给一个方向。 */
     ENDPOINTS = UX_MAX_DEVICE_ENDPOINTS + 1,
     /* 硬件长度为 16 位，选用 512 B 的整数倍，避免在分段边界插入短包。 */
     BURST_SIZE = 60u * 1024u,
     FRAME_MASK = USBHS_UD_FRAME_NO,
-    DIRECTION = 0x80,
     TOGGLE = USBHS_UEP_T_TOG_DATA1,
     ACK = USBHS_UEP_T_RES_ACK,
     NAK = USBHS_UEP_T_RES_NAK,
@@ -72,28 +72,7 @@ typedef struct
 } WCH_ENDPOINT;
 
 static WCH_ENDPOINT endpoints[ENDPOINTS];
-static TX_THREAD controller;
-static TX_EVENT_FLAGS_GROUP events;
-static _Alignas(16) UCHAR worker_stack[WCH_USBX_CONTROL_STACK_SIZE];
-_Static_assert(sizeof(worker_stack) >= TX_MINIMUM_STACK, "USB control stack too small");
-static _Alignas(4) UCHAR ep0[CONTROL_SIZE] WCH_USBHS_DMA;
-/* EP0 收发共用一块硬件缓冲。把 SETUP 和数据保存到下一次请求前，允许新 SETUP 打断旧传输。 */
-static struct
-{
-    UCHAR setup[8], data[UX_SLAVE_REQUEST_CONTROL_MAX_LENGTH];
-    UINT received, remaining, offset, zlp, address;
-    UINT ready, stalled;
-} control;
-static volatile UINT resetting;
-static volatile ULONG bus_resets, setup_count;
-
-static void connect_device(void);
-
-/** @brief USBHS 无数据缓存。发布 DMA 地址和缓冲后再交出 ACK，完成后再读取数据。 */
-static inline void dma_fence(void)
-{
-    __asm__ volatile("fence iorw, iorw" ::: "memory");
-}
+#include "../dcd_state.h"
 
 /** @brief 只允许一个方向占用同一端点号。硬件每个端点的寄存器间隔为 4 字节。 */
 static UINT create_endpoint(UX_SLAVE_ENDPOINT *ep)
@@ -259,7 +238,7 @@ static UINT wait_for_sie(void)
      * 先撤上拉并强制复位 SIE，保持复位直到工作线程已撤销所有 USBX 请求。 */
     resetting = SIE_RECOVERY;
     wch_hs_gap_stop();
-    NVIC_DisableIRQ(USBHS_IRQn);
+    HS_IRQ_DISABLE();
     USBHSD->INT_EN = 0;
     USBHSD->CONTROL = USBHS_UD_RST_LINK | USBHS_UD_RST_SIE;
     USBHSD->UEP_TX_EN = 0;
@@ -372,12 +351,28 @@ static inline UINT high_speed_active(void)
 }
 
 /** @brief EP0 收到新事务或总线复位时，控制线程应放弃旧响应。 */
-static inline UINT control_interrupted(void)
+static inline __attribute__((always_inline)) UINT control_response_valid(ULONG setup)
 {
-    return (USBHSD->INT_FG & USBHS_UDIF_BUS_RST) || (USBHSD->UEP0_RX_CTRL & USBHS_UEP_R_DONE);
+    return !resetting && setup == setup_count &&
+           !((USBHSD->INT_FG & USBHS_UDIF_BUS_RST) || (USBHSD->UEP0_RX_CTRL & USBHS_UEP_R_DONE));
 }
 
-#include "ux_dcd_wch_common.h"
+static inline UINT bus_suspended(void)
+{
+    return !!(USBHSD->MIS_ST & USBHS_UDMS_SUSPEND);
+}
+
+static inline UINT ep0_rx_length(void)
+{
+    return USBHSD->UEP0_RX_LEN;
+}
+
+static inline void ep0_next_out(void)
+{
+    USBHSD->UEP0_RX_CTRL = ((USBHSD->UEP0_RX_CTRL ^ TOGGLE) & TOGGLE) | ACK;
+}
+
+#include "usbhs_common.h"
 
 /** @brief 用端点 DONE 挂起传输，发布新 DMA 或 NAK 时一起清除 DONE。 */
 static inline void data_done(WCH_ENDPOINT *slot)
@@ -427,37 +422,6 @@ static inline void data_done(WCH_ENDPOINT *slot)
         arm_packet(slot, request);
 }
 
-/** @brief 接收控制写数据，校验完整长度后再把请求交给 USBX。 */
-static void control_out(void)
-{
-    UINT length = USBHSD->UEP0_RX_LEN;
-    UINT total = control.setup[6] | (control.setup[7] << 8);
-    if (control.setup[0] & DIRECTION)
-    {
-        USBHSD->UEP0_RX_CTRL = length ? STALL : NAK;
-        return;
-    }
-    if (length > CONTROL_SIZE || total > sizeof(control.data) ||
-        control.received + length > total ||
-        (length < CONTROL_SIZE && control.received + length != total))
-    {
-        USBHSD->UEP0_RX_CTRL = STALL;
-        USBHSD->UEP0_TX_CTRL = STALL;
-        return;
-    }
-    dma_fence();
-    memcpy(control.data + control.received, ep0, length);
-    control.received += length;
-    if (control.received < total)
-        USBHSD->UEP0_RX_CTRL = ((USBHSD->UEP0_RX_CTRL ^ TOGGLE) & TOGGLE) | ACK;
-    else
-    {
-        USBHSD->UEP0_RX_CTRL = NAK;
-        control.ready = 1;
-        tx_event_flags_set(&events, SETUP_EVENT, TX_OR);
-    }
-}
-
 /** @brief 总线复位后仅开放 EP0。其余端点由 SET_CONFIGURATION 按描述符建立。 */
 static void reset_device(void)
 {
@@ -496,22 +460,7 @@ static void setup_received(void)
     dma_fence();
     memcpy(control.setup, ep0, sizeof(control.setup));
     control.ready = control.received = 0;
-    UINT length = control.setup[6] | (control.setup[7] << 8);
-    if (!(control.setup[0] & DIRECTION) && length)
-    {
-        if (length > sizeof(control.data))
-        {
-            USBHSD->UEP0_TX_CTRL = STALL;
-            USBHSD->UEP0_RX_CTRL = STALL;
-        }
-        else
-            USBHSD->UEP0_RX_CTRL = TOGGLE | ACK;
-    }
-    else
-    {
-        control.ready = 1;
-        tx_event_flags_set(&events, SETUP_EVENT, TX_OR);
-    }
+    setup_data_stage();
 }
 
 /** @brief 只在控制写的状态包发送完成后设置地址。 */
@@ -583,28 +532,14 @@ static void connect_device(void)
     USBHSD->BASE_MODE = USBHS_UD_SPEED_HIGH;
     USBHSD->INT_FG = 0xff;
     resetting = 0;
-    NVIC_ClearPendingIRQ(USBHS_IRQn);
+    HS_IRQ_CLEAR();
     dma_fence();
     USBHSD->CONTROL = USBHS_UD_DEV_EN | USBHS_UD_DMA_EN | USBHS_UD_LPM_EN | USBHS_UD_PHY_SUSPENDM;
-    NVIC_EnableIRQ(USBHS_IRQn);
+    HS_IRQ_ENABLE();
 }
 
 UINT wch_usbhs_start(void)
 {
-    UX_SLAVE_DCD *dcd = &_ux_system_slave->ux_system_slave_dcd;
-    if (tx_event_flags_create(&events, "USBHS") != TX_SUCCESS)
-        return UX_EVENT_ERROR;
-    if (tx_thread_create(&controller, "USB control", worker, 0, worker_stack, sizeof(worker_stack),
-                         3, 3, TX_NO_TIME_SLICE, TX_AUTO_START) != TX_SUCCESS)
-        return UX_THREAD_ERROR;
-    dcd->ux_slave_dcd_function = dispatch;
-    dcd->ux_slave_dcd_controller_hardware = endpoints;
-    dcd->ux_slave_dcd_status = UX_DCD_STATUS_OPERATIONAL;
-    wch_usbhs_clock_init();
-    wch_hs_gap_init();
-    USBHSD->CONTROL = USBHS_UD_RST_LINK | USBHS_UD_RST_SIE;
-    /* 超过原厂要求的 10 us，不占用 ThreadX 的 SysTick。 */
-    tx_thread_sleep(2);
-    connect_device();
-    return UX_SUCCESS;
+    return start_usbhs(USBHS_UD_RST_LINK | USBHS_UD_RST_SIE);
 }
+#endif /* WCH_USBHS_BURST */

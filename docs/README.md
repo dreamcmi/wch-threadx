@@ -13,7 +13,7 @@
 | FileX 文件系统 | [filex.md](filex.md) | FAT12 RAM 盘、文件定位和覆盖写、卸载后读回、TraceX 排错 |
 | LevelX 磨损均衡 | [levelx.md](levelx.md) | 片内 Flash 和 SPI NOR 的分区、块回收、读写速度和换板步骤 |
 | NetX Duo | [netxduo.md](netxduo.md) | V307 10M / V317 100M / H417 100M 驱动、实测速率、Addons、NetX Secure 和 NetX Crypto 移植方法 |
-| USBX | [usbx.md](usbx.md) | H417 P1 全速和 P2 高速、V317 P4 高速和 P6 全速、X315 P1 高速和 CH585M P1 全速或 P4 高速 CDC ACM 的接入与验证范围 |
+| USBX | [usbx.md](usbx.md) | H417 P1 全速和 P2 高速、V317 P4 高速和 P6 全速、X315 P1 高速、CH585M P1 全速或 P4 高速以及 CH592F 全速 CDC ACM 的接入与验证范围 |
 | M/U 用户态与 PMP | [user-mode.md](user-mode.md) | 可选特权级隔离、双栈与 ECALL 机制、核级支持表和故障排查 |
 | 给仓库加新板子 | [add-target.md](add-target.md) | 往本仓库登记新芯片、接入构建和导出 MRS3 工程的步骤 |
 

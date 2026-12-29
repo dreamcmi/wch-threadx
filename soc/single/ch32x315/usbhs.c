@@ -4,7 +4,7 @@
  * @brief CH32X315 用 TIM2 检测 USBHS EP1 OUT 收到整包后的空闲间隔。
  */
 #if defined(WCH_USBX_X315) && defined(WCH_USBX_HS)
-#include "ux_dcd_wch.h"
+#include "wch_usbhs.h"
 #include "wch_device.h"
 #include "wch_fault.h"
 #include "ch32x3x5_rcc.h"

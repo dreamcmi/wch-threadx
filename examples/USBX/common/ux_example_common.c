@@ -6,9 +6,9 @@
 #include "ux_example_common.h"
 
 #ifdef WCH_USBX_FS
-#include "ux_dcd_wch_usbfs.h"
+#include "wch_usbfs.h"
 #else
-#include "ux_dcd_wch.h"
+#include "wch_usbhs.h"
 #endif
 
 #define UX_COMMON_TAG "UX_COMMON"

@@ -1,18 +1,23 @@
 # SPDX-License-Identifier: Apache-2.0
 ## @file usbx.cmake
-# @brief 为 CH32X315MCU6、CH32V317WCU6 和 CH585M 选择 USBX 设备控制器驱动。
+# @brief 为 CH32X315MCU6、CH32V317WCU6、CH585M 和 CH592F 选择 USBX 设备控制器驱动。
 include("${PROJECT_SOURCE_DIR}/cmake/usbx.cmake")
 wch_attach_usbx(single)
 
 set(ux_port_sources "${WCH_BOARD_DIR}/${WCH_SOC}/usb${ux_port_name}.c")
-if(WCH_TARGET STREQUAL "ch585m")
-    # 两个物理口各自构建，使用同一套系统时钟和 TMR2 整包空闲计时。
-    target_compile_definitions(abi INTERFACE WCH_USBX_CH585 TX_NO_WFI
-        FREQ_SYS=78000000 SYSCLK_FREQ=CLK_SOURCE_HSE_PLL_78MHz)
+if(WCH_TARGET MATCHES "^(ch585m|ch592f)$")
+    # 两种芯片都用 TMR2 检测整包后的空闲间隔，计数值按各自的系统时钟计算。
+    target_compile_definitions(abi INTERFACE TX_NO_WFI)
+    if(WCH_TARGET STREQUAL "ch585m")
+        target_compile_definitions(abi INTERFACE WCH_USBX_CH585
+            FREQ_SYS=78000000 SYSCLK_FREQ=CLK_SOURCE_HSE_PLL_78MHz)
+    else()
+        target_compile_definitions(abi INTERFACE WCH_USBX_CH592 FREQ_SYS=60000000)
+    endif()
     if(WCH_USBX_PORT STREQUAL "FS")
         target_compile_definitions(abi INTERFACE WCH_USBFS_RX_GAP)
     endif()
-    list(APPEND ux_port_sources "${WCH_SOC_DIR}/${WCH_SOC}/usb_gap.c")
+    list(APPEND ux_port_sources "${WCH_SOC_DIR}/usb_gap_tmr.c")
 elseif(WCH_TARGET STREQUAL "ch32x315mcu6")
     # X315 用 TIM2 检测整包后的空闲间隔。
     # 实板上空闲执行 WFI 时能收到 SETUP 中断，但 EP0 缓冲区读不到请求内容。

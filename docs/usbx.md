@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0
      @file usbx.md
-     @brief USBX 设备栈在 CH32H417、CH32V317、CH32X315 和 CH585M 上的接入、实测与移植方法。 -->
+     @brief USBX 设备栈在 CH32H417、CH32V317、CH32X315、CH585M 和 CH592F 上的接入、实测与移植方法。 -->
 
 # USBX 设备协议栈
 
@@ -15,10 +15,19 @@
 | CH32V317WCU6 | P4 USBHS 或 P6 USBFS，纯 M 态 | [V317 单口预设](../cmake/single/README.md#usbx-设备) |
 | CH32X315MCU6 | P1 USBHS，V3F 纯 M 态 | `single-usbx-x315` / `single-usbx-x315-stream`，仅 [CDC ACM 回显](#x315-p1-高速-cdc-acm) |
 | CH585M | P1 USBFS 或 P4 USBHS，V3C 纯 M 态 | [单口预设](../cmake/single/README.md#usbx-设备)，仅 [CDC ACM 回显](#ch585m-全速和高速-cdc-acm) |
+| CH592F | USBFS，V4C 纯 M 态 | `single-usbx-ch592f-fs`，仅 [CDC ACM 回显](#ch592f-全速-cdc-acm) |
 
 截至 2026-12-29，H417 上 13 个示例通过主机短测。P1 的 [Audio 和 Video 等时 IN](../ports/usbx/usbfs/README.md#等时-in) 已分别验证音频采样和视频帧。复合设备使用 P2 高速口。
 
 [PowerAndDescriptors](../examples/USBX/Device/PowerAndDescriptors/README.md) 仅部分验证。P1 的描述符、CDC 状态查询和拔插事件符合预期。关闭串口等待 55 秒，未观察到主机授权远程唤醒或空闲挂起。拔插触发的挂起与恢复事件不能证明主动唤醒，当前 DCD 尚未实现设备主动远程唤醒。
+
+## CH592F 全速 CDC ACM
+
+CH592F 从应用 Flash 启动，系统时钟为 60 MHz。全速批量端点每包最多 64 B。[USBFS 单缓冲驱动](../ports/usbx/usbfs/README.md)用 16 位寄存器指定 DMA 地址，提交前先检查缓冲区是否完整落在 26 KiB SRAM 内。[构建脚本](../tools/single/prepare.py)把中断入口、USBFS 处理函数和收发线程切换时常用的代码放在 `.highcode` 段，启动时复制到 SRAM 执行。
+
+CH592F 和 CH585M 共用 [TMR2 空闲检测](../soc/single/usb_gap_tmr.c)。CH592F 在首个整包后等待 120 µs，后续整包将计时器重装为 200 µs。收到短包或填满缓冲区就立即交付数据。
+
+Windows 主机已验证全速枚举、单向收发、整包往返和连续回显。接线、构建和串口识别见 [CDC ACM 回显](../examples/USBX/Device/CdcAcmEcho/README.md#ch592f)。
 
 ## CH585M 全速和高速 CDC ACM
 
@@ -82,7 +91,7 @@ CH32X315MCU6 从 SRAM 运行时，Windows 确认 P1 以 USB 2.0 High-Speed 枚�
 
 主工程的 [CDC ACM](../examples/USBX/Device/CdcAcmEcho/example.c) 与 [WinUSB](../examples/USBX/Device/WinUsbBulk/example.c) 回显示例交替使用双缓冲块。高速协商成功后，批量 OUT 和 IN 最大包长均为 512 B。OUT 等待首包时不轮询，收到短包就交付。若首包是整包且仍有空间，驱动继续用突发 DMA 接收。收满、收到短包或检测到空闲时，线程按实际长度回送。
 
-[H417 构建配置](../cmake/dual/usbx.cmake)选择 `WCH_USBX_PORT=HS` 并定义 `WCH_USBX_H417`。[公共构建脚本](../cmake/usbx.cmake)为突发 DMA 定义 `WCH_USBX_HS`、`WCH_USBHS_BURST` 和 `WCH_USBHS_RX_GAP`。移植时为 USBHS 保留 TIM6，ThreadX 节拍可用 V3F 的 SysTick0 或 V5F 的 SysTick1。[USBX 公共初始化](../examples/USBX/common/ux_example_common.c)用 `wch_usbhs_set_rx_gap(40)` 设置收包间隔。首个整包到达且缓冲区仍有空间时，[驱动](../ports/usbx/usbhs/ux_dcd_wch_usbhs_burst.c)启动 TIM6 单次计时。40 µs 后若接收长度有增长就重新计时。这个间隔只用于交付未满的缓冲区，应用协议需要自行约定消息长度或分隔符。
+[H417 构建配置](../cmake/dual/usbx.cmake)选择 `WCH_USBX_PORT=HS` 并定义 `WCH_USBX_H417`。[公共构建脚本](../cmake/usbx.cmake)为突发 DMA 定义 `WCH_USBX_HS`、`WCH_USBHS_BURST` 和 `WCH_USBHS_RX_GAP`。移植时为 USBHS 保留 TIM6，ThreadX 节拍可用 V3F 的 SysTick0 或 V5F 的 SysTick1。[USBX 公共初始化](../examples/USBX/common/ux_example_common.c)用 `wch_usbhs_set_rx_gap(40)` 设置收包间隔。首个整包到达且缓冲区仍有空间时，[驱动](../ports/usbx/usbhs/usbhs_burst_dma.c)启动 TIM6 单次计时。40 µs 后若接收长度有增长就重新计时。这个间隔只用于交付未满的缓冲区，应用协议需要自行约定消息长度或分隔符。
 
 P2 与 X315 共用突发接收逻辑。切换 EP1 OUT 时，驱动在 NAK 期间同步设置 `UEP_RX_BURST` 和 `UEP_RX_RES_MODE`。普通回显沿用 USBX 自动补 ZLP 的方式。主机能持续提交读请求时，可选 [`dual-usbx-hs-stream`](../examples/USBX/Device/CdcAcmEcho/README.md#连续回显) 让满块之间直接续发。下文的历史实测未覆盖这两项改动。
 
@@ -114,8 +123,8 @@ CH32V317WCU6 使用外部 8 MHz 晶振倍频到 144 MHz，高速 PHY PLL 从 HSE
 
 板子上两个 USB 口各有一套独立的设备控制器驱动（DCD）：
 
-- P4 高速口（USBHS，PB6 / PB7）对应 [双缓冲驱动](../ports/usbx/usbhs/ux_dcd_wch_usbhs_double_buffer.c)。非零数据端点使用硬件双缓冲 DMA 预装和自动翻转 DATA0/1，一个端点号只配一个方向。纯整数 M 态且关闭 TraceX 时，默认开启快速整包续传入口（`WCH_USBHS_FAST_IRQ`），连续整包直接在关中断里换 DMA 地址续传，不走完整的 ThreadX 现场保存和调度，碰到尾包、短包、控制请求或复位再转回完整入口唤醒线程。数据端点上限可通过 `UX_MAX_DEVICE_ENDPOINTS` 调整（默认 3，硬件上限 15），可扩成多条批量 IN 管道并行上行。
-- P6 全速口（USBFS，PA11 / PA12）对应 [单缓冲驱动](../ports/usbx/usbfs/ux_dcd_wch_usbfs_single_buffer.c)。驱动走单缓冲模式，逐包把应用缓冲区设成 DMA 基址并由软件翻转 DATA 位，目前支持 EP1～EP3。
+- P4 高速口（USBHS，PB6 / PB7）对应 [双缓冲驱动](../ports/usbx/usbhs/usbhs_pingpong_dma.c)。非零数据端点使用硬件双缓冲 DMA 预装和自动翻转 DATA0/1，一个端点号只配一个方向。纯整数 M 态且关闭 TraceX 时，默认开启快速整包续传入口（`WCH_USBHS_FAST_IRQ`），连续整包直接在关中断里换 DMA 地址续传，不走完整的 ThreadX 现场保存和调度，碰到尾包、短包、控制请求或复位再转回完整入口唤醒线程。数据端点上限可通过 `UX_MAX_DEVICE_ENDPOINTS` 调整（默认 3，硬件上限 15），可扩成多条批量 IN 管道并行上行。
+- P6 全速口（USBFS，PA11 / PA12）对应 [单缓冲驱动](../ports/usbx/usbfs/usbfs_packet_dma.c)。驱动走单缓冲模式，逐包把应用缓冲区设成 DMA 基址并由软件翻转 DATA 位，目前支持 EP1～EP3。
 
 两套驱动都在优先级 3 的内部控制线程里处理 EP0，补齐了 USBX v6.5.2 的重复 `SetConfiguration`、`SetInterface` 和端点状态校验等标准请求。遇到协议引擎（SIE）异常持续忙时，驱动会强停 DMA、等 600 ms 后复位重枚举；如果连 DMA 都确认停不下来，会直接调用 `wch_panic` 停机保护内存。
 
@@ -169,9 +178,10 @@ cmake --build --preset $preset
 #### 第一步：准备文件
 
 - USBX 官方源码（`v6.5.2.202603_rel`）：头文件加 `common/core/inc` 和 `ports/generic/inc`（用 CDC ACM 再加 `common/usbx_device_classes/inc`）；源文件只编设备栈需要的 `common/core/src/` 下 `ux_system_*.c`、`ux_utility_*.c`、`ux_trace_*.c`、`ux_device_stack_*.c`（用 CDC ACM 再加 `common/usbx_device_classes/src/ux_device_class_cdc_acm_*.c`）。
-- 保留 [configs/single/ux_user.h](../configs/single/ux_user.h) 与 [configs/ux_device_common.h](../configs/ux_device_common.h) 的相对目录。两个端口都要用 [usb_phy.h](../boards/single/ch32v317/usb_phy.h)、[标准请求处理](../ports/usbx/ux_dcd_wch_requests.h)和 ThreadX 的 `wch_fault.h`。
-- P4 高速口编译 [板级 usbhs.c](../boards/single/ch32v317/usbhs.c) 和 [USBHS 双缓冲驱动](../ports/usbx/usbhs/ux_dcd_wch_usbhs_double_buffer.c)。保留同目录的 `ux_dcd_wch.h` 和 `ux_dcd_wch_common.h`。启用整包空闲检测时，再加入 [TIM2 驱动](../soc/single/ch32v317/usbhs.c)和[共用计时代码](../soc/single/usb_gap.h)。
-- P6 全速口编译 [板级 usbfs.c](../boards/single/ch32v317/usbfs.c) 和 [USBFS 单缓冲驱动](../ports/usbx/usbfs/ux_dcd_wch_usbfs_single_buffer.c)，保留同目录的 `ux_dcd_wch_usbfs.h`。
+- 保留 [configs/single/ux_user.h](../configs/single/ux_user.h) 与 [configs/ux_device_common.h](../configs/ux_device_common.h) 的相对目录。两个端口都要用 [usb_phy.h](../boards/single/ch32v317/usb_phy.h) 和 ThreadX 的 `wch_fault.h`。
+- P4 和 P6 共用 [ports/usbx/](../ports/usbx/README.md) 下的四个头文件 [dcd_state.h](../ports/usbx/dcd_state.h)、[dcd_requests.h](../ports/usbx/dcd_requests.h)、[dcd_transfer.h](../ports/usbx/dcd_transfer.h)、[dcd_control.h](../ports/usbx/dcd_control.h)。保留这四个文件与端口子目录的相对位置。
+- P4 高速口编译 [板级 usbhs.c](../boards/single/ch32v317/usbhs.c) 和 [USBHS 双缓冲驱动](../ports/usbx/usbhs/usbhs_pingpong_dma.c)。保留驱动同目录下的 [wch_usbhs.h](../ports/usbx/usbhs/wch_usbhs.h) 和 [usbhs_common.h](../ports/usbx/usbhs/usbhs_common.h)。启用整包空闲检测时，再加入 [TIM2 驱动](../soc/single/ch32v317/usbhs.c)和[共用计时代码](../soc/single/usb_gap.h)。
+- P6 全速口编译 [板级 usbfs.c](../boards/single/ch32v317/usbfs.c) 和 [USBFS 单缓冲驱动](../ports/usbx/usbfs/usbfs_packet_dma.c)。保留驱动同目录下的 [wch_usbfs.h](../ports/usbx/usbfs/wch_usbfs.h) 和 [usbfs_regs_ch32.h](../ports/usbx/usbfs/usbfs_regs_ch32.h)。
 
 #### 第二步：加编译宏与绑定中断
 

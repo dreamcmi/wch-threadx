@@ -4,7 +4,7 @@
  * @brief CH32H417 的 USBFS 批量 OUT 包间隔计时，V3F 单核独占 TIM6。
  */
 #if defined(WCH_USBX_H417) && defined(WCH_USBX_FS)
-#include "ux_dcd_wch_usbfs.h"
+#include "wch_usbfs.h"
 #include "usb_gap.h"
 
 #if !defined(Core_V3F) || !defined(Run_Core) || Run_Core != 0

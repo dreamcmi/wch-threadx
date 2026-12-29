@@ -4,7 +4,7 @@
  * @brief CH585M-R1 评估板 P1 全速设备口，PB10 为 D−，PB11 为 D+。
  */
 #if defined(WCH_USBX_CH585) && defined(WCH_USBX_FS)
-#include "ux_dcd_wch_usbfs.h"
+#include "wch_usbfs.h"
 #include "wch_device.h"
 #include "wch_fault.h"
 #include "CH58x_common.h"

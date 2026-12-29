@@ -4,19 +4,24 @@
 
 # USBFS 全速设备控制器
 
-[ux_dcd_wch_usbfs.h](ux_dcd_wch_usbfs.h) 声明启动函数、板级时钟回调和中断入口。[ux_dcd_wch_usbfs_single_buffer.c](ux_dcd_wch_usbfs_single_buffer.c) 为 CH32V317、CH32H417 和 CH585M 实现 USBX 设备控制器驱动（DCD）。三款芯片共用[标准请求处理](../ux_dcd_wch_requests.h)、控制传输、端点管理、DMA 和异常恢复逻辑。
+[wch_usbfs.h](wch_usbfs.h) 声明启动函数、板级时钟回调和中断入口。[usbfs_packet_dma.c](usbfs_packet_dma.c) 为 CH32V317、CH32H417、CH585M 和 CH592F 实现 USBX 设备控制器驱动（DCD）。四款芯片共用逐包 DMA 和中断处理逻辑。控制传输和端点管理见[共用 DCD 代码](../README.md#共用-dcd-代码)。
+
+[usbfs_regs_ch32.h](usbfs_regs_ch32.h) 对应 CH32V317 和 CH32H417，[usbfs_regs_ch5xx.h](usbfs_regs_ch5xx.h) 对应 CH585M 和 CH592F。两份头文件处理寄存器地址、访问宽度、应答位和 SETUP 标识的差异。
 
 | 芯片 | 板级初始化 | 中断绑定 | 寄存器和时序依据 |
 | --- | --- | --- | --- |
-| CH585M | [P1 引脚和时钟检查](../../../boards/single/ch585/usbfs.c) | [USB 和 TMR2](../../../soc/single/ch585/README.md) | CH585EVT-1.9 的 `CH585SFR.h` 和 `MSC_U-Disk_FS` |
+| CH585M | [P1 引脚和时钟检查](../../../boards/single/ch585/usbfs.c) | [USB 和 TMR2](../../../soc/single/vectors.S) | CH585EVT-1.9 的 `CH585SFR.h` 和 `MSC_U-Disk_FS` |
+| CH592F | [PB10、PB11 和时钟检查](../../../boards/single/ch592/usbfs.c) | [USB 和 TMR2](../../../soc/single/vectors.S) | CH592EVT-1.9 的 `CH592SFR.h`、`CH59x_usbdev.c` 和 `USB/Device/COM` |
 | CH32V317 | [P6 时钟](../../../boards/single/ch32v317/usbfs.c) | [单核向量](../../../soc/single/vectors.S) | 《CH32FV2x_V3x 参考手册》第 23 章、[CH32V307EVT-3.22](https://www.wch.cn/downloads/CH32V307EVT_ZIP.html) 的 `SimulateCDC` 和 `CH372Device_Double_Buffering` |
 | CH32H417 | [P1 受电端下拉与时钟](../../../boards/dual/usbfs.c) | [V3F USBFS 和 TIM6 向量](../../../soc/dual/usbfs_irq.S) | 《CH32H417 参考手册》第 26 章、CH32H417EVT-1.81 的 `USBFS/DEVICE/SimulateCDC` 和 `CH372Device` |
 
 ## 接入
 
-1. 为 USBFS 设备栈和应用定义 `WCH_USBX_FS`，[H417 构建](../../../cmake/dual/usbx.cmake)另定义 `WCH_USBX_H417`，[CH585M 构建](../../../cmake/single/usbx.cmake)另定义 `WCH_USBX_CH585`。这两个目标还定义了 `WCH_USBFS_RX_GAP`。在线程里调用 [ux_example_stack_start()](../../../examples/USBX/common/ux_example_common.c) 初始化 USBX 内存池和设备框架，注册设备类后调用 `ux_example_dcd_start()`。全速配置下该函数调用 `wch_usbfs_start()`。
+为 USBFS 设备栈和应用定义 `WCH_USBX_FS`。[H417 构建](../../../cmake/dual/usbx.cmake)另定义 `WCH_USBX_H417`，[单核构建](../../../cmake/single/usbx.cmake)为 CH585M 和 CH592F 分别定义 `WCH_USBX_CH585` 和 `WCH_USBX_CH592`。这三个目标都用 `WCH_USBFS_RX_GAP` 开启整包空闲检测。
+
+1. 在线程里调用 [ux_example_stack_start()](../../../examples/USBX/common/ux_example_common.c) 初始化 USBX 内存池和设备框架，注册设备类后调用 `ux_example_dcd_start()`。全速配置下该函数调用 `wch_usbfs_start()`。
 2. 板级回调 `wch_usbfs_clock_init()` 按芯片配置或核对 USBFS 时钟，设置引脚和中断优先级。驱动复位协议引擎后通过 ThreadX 睡眠等待，准备 EP0 后才开启中断、内部上拉和物理端口。复位过程中保持共享时钟运行。
-3. 统一中断入口调用 `wch_usbfs_isr()`。USBFS 通过同一个传输中断上报 SETUP、IN 和 OUT，CH585M 用 `RB_UIS_SETUP_ACT` 识别 SETUP，其他芯片按令牌区分。SETUP 和控制写数据暂存在独立缓冲区，由优先级 3 的控制线程调用 USBX。控制读按 64 B 分包，SET_ADDRESS 在状态包成功发出后生效。
+3. 统一中断入口调用 `wch_usbfs_isr()`。USBFS 通过同一个传输中断上报 SETUP、IN 和 OUT。CH585M 和 CH592F 用 `RB_UIS_SETUP_ACT` 识别 SETUP，H417 和 V317 按令牌区分。SETUP 和控制写数据暂存在独立缓冲区，由优先级 3 的控制线程调用 USBX。控制读按 64 B 分包，SET_ADDRESS 在状态包成功发出后生效。
 
 USBFS 只使用全速设备框架。设备限定符和另一速度配置请求（描述符类型 6 和 7）返回 STALL。重复选择当前配置时撤销并重建全部接口。重复选择当前备用设置时只取消该接口的在途请求，清除其端点 HALT 并恢复 DATA0。查询端点状态时校验完整地址和方向。
 
@@ -38,11 +43,13 @@ USBFS 每个端点号只有一个 DMA 基址。双缓冲模式要求两块相邻
 
 当前支持设备控制、批量和中断传输，H417 P1 另有下述等时 IN 路径。未实现等时 OUT、远程唤醒、同号双向数据端点或 USB Host。
 
-## CH585M P1 单缓冲传输
+## CH585M P1 和 CH592F 的单缓冲传输
 
-[CH585M 寄存器映射](ux_dcd_wch_usbfs_ch585.h)沿用原厂寄存器的访问宽度。每个端点的 IN 和 OUT 共用一个控制字节。写 EP0 某一方向的应答和 DATA 位时，驱动保留另一方向的状态。若 SETUP 与上一笔数据端点事务同时挂起，先结算数据端点，再处理新的控制请求。
+两款芯片共用[寄存器映射](usbfs_regs_ch5xx.h)。相邻端点的 DMA 地址寄存器都相隔 4 字节，CH585M 按 32 位访问，CH592F 按 16 位访问。CH592F 只写入地址低 16 位。为避免 DMA 访问错误的缓冲区，驱动先检查整个数据缓冲区是否位于片内 SRAM。
 
-[CDC ACM 回显](../../../examples/USBX/Device/CdcAcmEcho/README.md#ch585m)通过 ThreadX 统一入口处理 USB 和 [TMR2](../../../soc/single/ch585/README.md) 中断，不启用 H417 的快速入口和等时 IN。
+每个端点的 IN 和 OUT 共用一个控制字节。写 EP0 某一方向的应答和 DATA 位时，驱动保留另一方向的状态。若 SETUP 与上一笔数据端点事务同时挂起，先结算数据端点，再处理新的控制请求。
+
+[CH585M](../../../examples/USBX/Device/CdcAcmEcho/README.md#ch585m) 和 [CH592F](../../../examples/USBX/Device/CdcAcmEcho/README.md#ch592f) 的 CDC ACM 回显都通过 ThreadX 统一入口处理 USB 和 [TMR2](../../../soc/single/usb_gap_tmr.c) 中断，不启用 H417 的快速入口和等时 IN。EP1 OUT 收到 64 B 整包且读请求尚未收满时，驱动重启 TMR2。CH585M 每次等待 155 µs。CH592F 首次启动计时器时等待 120 µs，连续收到整包时每次等待 200 µs。计时到期且没有新包时，按实际接收长度完成请求。
 
 ## 等时 IN
 

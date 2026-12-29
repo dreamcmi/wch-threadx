@@ -10,8 +10,8 @@
 #ifdef WCH_NETX
     WCH_THREADX_IRQ ETH_IRQHandler, wch_eth_isr
 #endif
-#if defined(WCH_USBX_CH585)
-    /* CH585M 的 FS 和 HS 设备中断号不同，每个镜像只启用一个口和一条 TMR2 向量。 */
+#if defined(WCH_USBX_CH585) || defined(WCH_USBX_CH592)
+    /* CH585M 和 CH592F 的全速口共用 USB 向量。每个镜像只启用一个口和一条 TMR2 向量。 */
 #ifdef WCH_USBX_FS
     WCH_THREADX_IRQ USB_IRQHandler, wch_usbfs_isr
     WCH_THREADX_IRQ TMR2_IRQHandler, wch_usbfs_gap_isr

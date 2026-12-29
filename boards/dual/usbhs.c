@@ -4,7 +4,7 @@
  * @brief CH32H417QEU6-R0 的 P2 高速设备时钟和调试引脚复用，依据 CH32H417EVT-1.81。
  */
 #if defined(WCH_USBX_H417) && defined(WCH_USBX_HS) && !(defined(Core_V3F) && Run_Core == 1)
-#include "ux_dcd_wch.h"
+#include "wch_usbhs.h"
 #include "wch_fault.h"
 #include "ch32h417.h"
 #include "ch32h417_gpio.h"

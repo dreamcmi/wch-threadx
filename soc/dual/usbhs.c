@@ -4,7 +4,7 @@
  * @brief CH32H417 P2 高速设备的批量 OUT 空闲计时，支持 V3F 或 V5F 单核。
  */
 #if defined(WCH_USBX_H417) && defined(WCH_USBX_HS) && !(defined(Core_V3F) && Run_Core == 1)
-#include "ux_dcd_wch.h"
+#include "wch_usbhs.h"
 #include "usb_gap.h"
 
 #if !defined(Run_Core) || (defined(Core_V3F) && Run_Core != 0) ||                                  \

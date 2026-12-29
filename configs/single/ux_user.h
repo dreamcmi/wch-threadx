@@ -1,7 +1,7 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
  * @file ux_user.h
- * @brief V317、X315 和 CH585M 的 USBX 设备栈，批量传输使用应用缓冲区。
+ * @brief V317、X315、CH585M 和 CH592F 的 USBX 设备栈，批量传输使用应用缓冲区。
  */
 #ifndef WCH_UX_USER_H
 #define WCH_UX_USER_H

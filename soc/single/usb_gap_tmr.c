@@ -1,26 +1,33 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
- * @file usb_gap.c
- * @brief CH585M 的 USBFS 或 USBHS 设备独占 TMR2，检测 EP1 OUT 整包后的空闲间隔。
+ * @file usb_gap_tmr.c
+ * @brief CH585M 和 CH592F 的 USBFS、CH585M 的 USBHS 用 TMR2 检测 EP1 OUT 整包后的空闲间隔。
  */
+/* 旧版 MRS 工程可能编译整个 soc/single 目录，其他目标不应依赖 USBX 头文件。 */
+#if defined(WCH_USBX_CH585) || defined(WCH_USBX_CH592)
 #include "wch_device.h"
 #include WCH_CHIP_HEADER
 #ifdef WCH_USBX_FS
-#include "ux_dcd_wch_usbfs.h"
+#include "wch_usbfs.h"
 #else
-#include "ux_dcd_wch.h"
+#include "wch_usbhs.h"
 #endif
 
 enum
 {
     COUNTS_PER_US = WCH_TIMER_HZ / 1000000u,
+#ifdef WCH_USBX_CH592
+    FS_FIRST_GAP_US = 120u,
+    FS_GAP_US = 200u
+#else
     FS_GAP_US = 155u
+#endif
 };
 
-_Static_assert(WCH_TIM != 2 && TMR2_IRQn == 25, "CH585M USBX requires TMR2");
+_Static_assert(WCH_TIM != 2 && TMR2_IRQn == 25, "USBX requires TMR2");
 _Static_assert(WCH_TIMER_HZ == FREQ_SYS && WCH_TIMER_HZ % 1000000u == 0,
-               "CH585M TMR2 requires integer counts per us");
-_Static_assert(COUNTS_PER_US * 65536u < (1u << 26), "CH585M TMR2 count overflow");
+               "TMR2 requires integer counts per us");
+_Static_assert(COUNTS_PER_US * 65536u < (1u << 26), "TMR2 count overflow");
 
 /** @brief 关中断时先停止并清零计数，再写一清除周期标志，避免旧事件交付下一次请求。 */
 static inline void gap_stop(void)
@@ -75,7 +82,12 @@ void wch_usbfs_gap_stop(void)
 
 void wch_usbfs_gap_restart(void)
 {
+#ifdef WCH_USBX_CH592
+    /* 每次交付或取消都停表。首次启动缩短单包等待，连续整包重装时给下一包留出余量。 */
+    gap_start((R8_TMR2_CTRL_MOD & RB_TMR_COUNT_EN) ? FS_GAP_US : FS_FIRST_GAP_US);
+#else
     gap_start(FS_GAP_US);
+#endif
 }
 
 UINT wch_usbfs_gap_elapsed(void)
@@ -103,4 +115,5 @@ void wch_hs_gap_isr(void)
     if (gap_elapsed())
         wch_hs_gap_elapsed();
 }
+#endif
 #endif

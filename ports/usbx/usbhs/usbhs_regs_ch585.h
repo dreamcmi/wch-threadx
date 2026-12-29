@@ -1,11 +1,11 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
- * @file ux_dcd_wch_usbhs_ch585.h
+ * @file usbhs_regs_ch585.h
  * @brief 将 CH585M 的 USB2 设备寄存器映射到 USBHS 突发 DMA 驱动使用的寄存器布局。
  * @details 仅由突发驱动引入。CH585EVT-1.9 的 CH585SFR.h 按地址定义寄存器，没有 USBHSD 结构体。
  */
-#ifndef WCH_USBHS_CH585_H
-#define WCH_USBHS_CH585_H
+#ifndef WCH_USBHS_REGS_CH585_H
+#define WCH_USBHS_REGS_CH585_H
 
 #include "CH58x_common.h"
 #include <stddef.h>
@@ -84,9 +84,9 @@ CHECK_USBHS_REG(UEP_RX_ISO, R16_U2EP_R_ISO);
 #define USBHS_UEP0_R_EN RB_EP0_EN
 #define USBHS_UEP1_R_EN RB_EP1_EN
 #define USBHS_UEP2_T_EN RB_EP2_EN
-#define USBHS_IRQn USB2_DEVICE_IRQn
-#define NVIC_DisableIRQ PFIC_DisableIRQ
-#define NVIC_ClearPendingIRQ PFIC_ClearPendingIRQ
-#define NVIC_EnableIRQ PFIC_EnableIRQ
+
+#define HS_IRQ_DISABLE() PFIC_DisableIRQ(USB2_DEVICE_IRQn)
+#define HS_IRQ_CLEAR() PFIC_ClearPendingIRQ(USB2_DEVICE_IRQn)
+#define HS_IRQ_ENABLE() PFIC_EnableIRQ(USB2_DEVICE_IRQn)
 
 #endif

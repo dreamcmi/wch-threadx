@@ -417,12 +417,13 @@ def prepare_inputs(board, out, timer, integer, package, archive, heap, user_mode
         # 与 CH32V307EVT 的 MAC_RAW 示例一致，8 MHz 外部晶振同时供系统 PLL 和 PHY 的 PLL3 使用。
         hw = dict(hw, clock="SYSCLK_FREQ_96MHz_HSE", mhz=96)
     elif usbx:
-        require(board.name in ("ch32v317wcu6", "ch32x315mcu6", "ch585m") and not user_mode,
-                "USBX 示例仅支持 CH32V317WCU6、CH32X315MCU6 和 CH585M 纯 M 态")
-        if board.name == "ch585m":
-            require(parse_timer(board, timer) != 2, "CH585M USBX 独占 TMR2")
-            # 使用外部晶振和 312 MHz PLL，USBX 以外的示例仍使用原时钟。
-            hw = dict(hw, clock="CLK_SOURCE_HSE_PLL_78MHz", mhz=78)
+        require(board.name in ("ch32v317wcu6", "ch32x315mcu6", "ch585m", "ch592f") and not user_mode,
+                "USBX 示例仅支持 CH32V317WCU6、CH32X315MCU6、CH585M 和 CH592F 纯 M 态")
+        if board.name in ("ch585m", "ch592f"):
+            require(parse_timer(board, timer) != 2, f"{board.name} USBX 独占 TMR2")
+            # CH592F 沿用原厂 USB COM 示例的 60 MHz 配置。CH585M 另选外部晶振和 312 MHz PLL。
+            if board.name == "ch585m":
+                hw = dict(hw, clock="CLK_SOURCE_HSE_PLL_78MHz", mhz=78)
         elif board.name == "ch32x315mcu6":
             require(parse_timer(board, timer) != 2, "CH32X315 USBHS 独占 TIM2，请选 SysTick、TIM3 或 TIM4")
             # 同原厂 USBHS/Device/SimulateCDC，20 MHz HSE 驱动 USBHS PLL，二分频给内核与总线。
@@ -468,6 +469,22 @@ def prepare_inputs(board, out, timer, integer, package, archive, heap, user_mode
     # 原厂注释保留原字节，新增链接断言只使用 ASCII。
     script = link_source(board, checked(src / "Ld/Link.ld"), heap,
                          user_mode=user_mode, pmp=pmp, code_bytes=code_bytes, data_bytes=data_bytes, caps=caps)
+    if usbx and board.name == "ch592f":
+        # CH592F 每 64 B 都要重装 USBFS DMA。把中断和收发线程交接时常用的代码放入
+        # EVT 启动时搬到 SRAM 的 .highcode 段。各向量用 j 跳到 wch_irq_entry，需同段放置。
+        hot = """
+        *(.text.wch_context .text.SysTick_Handler .text.*_IRQHandler)
+        *(.text.wch_irq_dispatch .text.wch_dispatch .text.idle)
+        *(.text.wch_usbfs_isr .text.wch_usbfs_gap_* .text.pause_endpoint)
+        *(.text._tx_thread_system_suspend .text._tx_thread_system_resume)
+        *(.text._tx_semaphore_get .text._tx_semaphore_put)
+        *(.text._txe_semaphore_get .text._txe_semaphore_put)
+        *(.text._ux_device_stack_transfer_request .text.dispatch)
+        *(.text._ux_device_class_cdc_acm_read .text._ux_device_class_cdc_acm_write)"""
+        script = one_uncommented(script, r"\*\(\.highcode\.\*\);", lambda m: m[0] + hot)
+        for symbol in ("wch_irq_entry", "USB_IRQHandler", "TMR2_IRQHandler", "wch_usbfs_isr"):
+            script += (f"ASSERT({symbol} >= _highcode_vma_start && {symbol} < _highcode_vma_end, "
+                       f'"{symbol} must run from SRAM")\n')
     write("Link.ld", script.encode("latin1"))
     support = []
     clock_body = None

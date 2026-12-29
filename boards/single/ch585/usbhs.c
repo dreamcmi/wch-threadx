@@ -4,7 +4,7 @@
  * @brief CH585M 高速 USB 设备口的时钟检查和引脚复用，PB12 接 U2DM，PB13 接 U2DP。
  */
 #if defined(WCH_USBX_CH585) && defined(WCH_USBX_HS)
-#include "ux_dcd_wch.h"
+#include "wch_usbhs.h"
 #include "wch_device.h"
 #include "wch_fault.h"
 #include "CH58x_common.h"

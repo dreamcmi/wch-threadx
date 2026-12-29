@@ -4,7 +4,7 @@
 
 # CH585M USB 整包空闲检测
 
-[usb_gap.c](usb_gap.c) 用 TMR2 检测 EP1 OUT 在整包后是否还有数据。P1 和 P4 分别构建，两个镜像都独占 TMR2。ThreadX 默认使用 SysTick，也可选 TMR0、TMR1 或 TMR3。
+[usb_gap_tmr.c](../usb_gap_tmr.c) 用 TMR2 检测 EP1 OUT 在整包后是否还有数据。P1 和 P4 分别构建，两个镜像都独占 TMR2。ThreadX 默认使用 SysTick，也可选 TMR0、TMR1 或 TMR3。
 
 [向量表](../vectors.S)用 `WCH_THREADX_IRQ` 绑定所选设备中断和 TMR2 中断（25）。两者同时挂起时，优先处理 USB。停表和重装时先清零计数，再清除周期标志，避免上一轮中断提前结束新的接收请求。
 
