@@ -6,7 +6,7 @@
 
 ## 适配情况
 
-CH32H417QEU6 使用 V5F 单核纯 M 态镜像和 `WCH_LEVELX_MEDIA=INTERNAL`。运行前查阅[片内 Flash 分区与备份](../boards/dual/README.md#片内-flash-存储分区)和[页大小与擦除值适配](../soc/dual/README.md#片内-flash-适配)。[文件系统示例](../examples/LevelX/FileX/NorFileSystem/README.md)与[直接读写扇区示例](../examples/LevelX/NOR/DriverAdapter/README.md)使用不同的物理页。
+CH32H417QEU6 使用 V5F 单核纯 M 态镜像和 `WCH_LEVELX_MEDIA=INTERNAL`。运行前查阅[片内 Flash 分区与备份](../boards/dual/README.md#片内-flash-存储分区)和[页大小与擦除值适配](../soc/ch32h4/README.md#片内-flash-适配)。[文件系统示例](../examples/LevelX/FileX/NorFileSystem/README.md)与[直接读写扇区示例](../examples/LevelX/NOR/DriverAdapter/README.md)使用不同的物理页。
 
 CH32V307RCT6 开发板可以用片内 Flash 或板载 W25Q16 保存文件。[FileX+LevelX NOR 示例](../examples/LevelX/FileX/NorFileSystem/example.c) 支持 `WCH_LEVELX_MEDIA=INTERNAL/SPI/RAM`。用片内 Flash 时，重新烧录要避开文件分区。用 W25Q16 时，重新烧录单片机不会擦掉外部卷。其余示例见 [LevelX 索引](../examples/LevelX/README.md)。
 
@@ -28,7 +28,7 @@ FileX 还要用一部分空间存放引导扇区、FAT 和根目录。要知道�
 
 ## 适配效果
 
-[片内驱动](../soc/single/ch32v30x/README.md#ch32v307rc-内部-flash)用 384 B RAM 缓存块头。新卷更新常用的扇区映射时，只需写一个半字。[SPI1 驱动](../boards/single/ch32v307/spi_bus.c)用轮询发送短命令，数据段达到 24 B 时改用 DMA1 通道 2 和 3。
+[片内驱动](../soc/ch32v30x/README.md#ch32v307rc-内部-flash)用 384 B RAM 缓存块头。新卷更新常用的扇区映射时，只需写一个半字。[SPI1 驱动](../boards/single/ch32v307/spi_bus.c)用轮询发送短命令，数据段达到 24 B 时改用 DMA1 通道 2 和 3。
 
 ### V307RC 实测
 
@@ -81,10 +81,10 @@ cmake --build --preset $preset
 | --- | --- |
 | LevelX NOR | 官方 `common/src/lx_nor_flash_*.c`，排除 `lx_nor_flash_simulator.c`。头文件路径加入 `common/inc` |
 | 两种介质共用 | [fx_wch_nor.c](../ports/levelx/fx_wch_nor.c)、[lx_wch_nor.c](../ports/levelx/lx_wch_nor.c) 和板级 [storage.c](../boards/single/ch32v307/storage.c) |
-| 片内 Flash | 定义 `WCH_LEVELX_INTERNAL`，编入 [internal_nor.c](../soc/single/ch32v30x/internal_nor.c) 和 EVT 的 `ch32v30x_flash.c` |
+| 片内 Flash | 定义 `WCH_LEVELX_INTERNAL`，编入 [internal_nor.c](../soc/ch32v30x/internal_nor.c) 和 EVT 的 `ch32v30x_flash.c` |
 | SPI Flash | 定义 `WCH_LEVELX_SPI`，编入 [spi_nor.c](../ports/storage/spi_nor.c) 和板级 [spi_bus.c](../boards/single/ch32v307/spi_bus.c) |
 
-两种介质选一种。头文件路径还要包括 `ports`、`ports/levelx`、`configs/single`、`boards/single/ch32v307` 和 `soc/single`。库、驱动和应用共用 [lx_user.h](../configs/single/lx_user.h)，统一定义 `LX_INCLUDE_USER_DEFINE_FILE`。驱动靠控制块找到所属分区，LevelX 用的地址只参与偏移计算，不能打开 `LX_DIRECT_READ`。手动编译真实 NOR 文件系统示例时还要定义 `WCH_FILEX`、`WCH_LEVELX` 和 `WCH_LEVELX_HW`。
+两种介质选一种。把 `ports/`、`ports/levelx/`、`configs/` 和 `boards/single/ch32v307/` 加入头文件搜索路径。使用片内 Flash 时还要加 `soc/`，以便 `storage.c` 引入 `ch32v30x/internal_nor.h`。库、驱动和应用共用 [lx_user.h](../configs/lx_user.h)，统一定义 `LX_INCLUDE_USER_DEFINE_FILE`。驱动靠控制块找到所属分区，LevelX 用的地址只参与偏移计算，不能打开 `LX_DIRECT_READ`。手动编译真实 NOR 文件系统示例时还要定义 `WCH_FILEX`、`WCH_LEVELX` 和 `WCH_LEVELX_HW`。
 
 #### 在应用中使用
 
@@ -111,7 +111,7 @@ EXAMPLE_CHECK(wch_nor_unmount(&volume));
 - 移动分区或调整容量，先导出文件，再按[分区布局](../ports/levelx/README.md#分区布局)修改 [storage.c](../boards/single/ch32v307/storage.c) 的起点、字节数和逻辑扇区数。当前每个物理驱动同一时间只能绑定一个分区。
 - 新增板型时，在 [levelx.cmake](../cmake/single/levelx.cmake) 指定板级目录，同步更新[目标检查](../cmake/single/target.cmake)、[启动文件生成脚本](../tools/single/prepare.py)和 [MRS3 导出检查](../tools/mrs.py)。
 
-片内旧卷继续用原格式追加记录。新卷使用[紧凑块头](../soc/single/ch32v30x/README.md#ch32v307rc-内部-flash)，旧固件读不了，回退前要先导出文件。外部 NOR 的布局保持不变。
+片内旧卷继续用原格式追加记录。新卷使用[紧凑块头](../soc/ch32v30x/README.md#ch32v307rc-内部-flash)，旧固件读不了，回退前要先导出文件。外部 NOR 的布局保持不变。
 
 ## 排错
 

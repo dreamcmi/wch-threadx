@@ -4,16 +4,18 @@
 
 # H4 双核镜像怎么生成
 
+H4 的 `abi` 目标定义 `WCH_SOC_CH32H4`。[组件配置头](../../configs/README.md)据此选择 H4 的默认值。片上外设驱动、双核通信和中断向量见 [soc/ch32h4/](../../soc/ch32h4/README.md)。
+
 | 文件 | 作用 |
 | --- | --- |
-| [target.cmake](target.cmake) | 读取 [wch_timers.h](../../configs/dual/wch_timers.h)（默认 SysTick0 / SysTick1）和 CMake 覆盖项（`systick` 或 `2`～`7`），拒绝两核共用同一 TIM，打印 SysTick 禁调 SDK 延时提示，并设置启动时的 `mstatus` 和 C 库堆上限 |
+| [target.cmake](target.cmake) | 读取 [ch32h4_timers.h](../../configs/ch32h4_timers.h)（默认 SysTick0 / SysTick1）和 CMake 覆盖项（`systick` 或 `2`～`7`），拒绝两核共用同一 TIM，打印 SysTick 禁调 SDK 延时提示，并设置启动时的 `mstatus` 和 C 库堆上限 |
 | [images.cmake](images.cmake) | 在构建目录生成链接脚本和启动汇编，接入板级启动、片上外设、AMP 以及各自的内核库 |
 | [merge.cmake](merge.cmake) | 核对两个 BIN 的分区大小、料号、运行核、模式和示例用途，用 WCH objcopy 补齐核间空隙并合并 |
 | [user-mode.cmake](user-mode.cmake) | 开启混合态时为用户代码、用户栈和向量表安排地址，并加入链接断言 |
 | [netx.cmake](netx.cmake) | 调用[共用装配](../netx.cmake)建立 `netxduo` 静态库（设 `WCH_NETX_PAYLOAD=1568u`、双包池、低水位和硬件接收校验和），仅为运行 NetX Duo 的镜像挂载 ETH HAL、芯片层、板级 PHY 和共用驱动 |
 | [usbx.cmake](usbx.cmake) | 为[共用 USBX 设备栈](../usbx.cmake)选择 P1 全速或 P2 高速的板级代码、中断入口、TIM6 和[控制器驱动](../../ports/usbx/README.md) |
 
-`dual-usbx-fs`（CDC ACM）和 `dual-usbx-fs-winusb`（WinUSB）只生成 CH32H417QEU6 的 V3F 单核纯 M 态镜像 `v3f.elf` / `v3f.bin`，不生成 V5F、AMP 和组合镜像。两者均选择 `WCH_USBX_PORT=FS`，使用[双核系列配置](../../configs/dual/ux_user.h)。USBFS 独占 TIM6，`WCH_V3F_TIM` 可保留默认 SysTick0 或改用其他空闲定时器。
+`dual-usbx-fs`（CDC ACM）和 `dual-usbx-fs-winusb`（WinUSB）只生成 CH32H417QEU6 的 V3F 单核纯 M 态镜像 `v3f.elf` / `v3f.bin`，不生成 V5F、AMP 和组合镜像。两者均选择 `WCH_USBX_PORT=FS`，使用 [ux_user.h](../../configs/ux_user.h) 中的 H4 配置。USBFS 独占 TIM6，`WCH_V3F_TIM` 可保留默认 SysTick0 或改用其他空闲定时器。
 
 两个预设默认允许在中断入口直接续传整包。设置 `-DWCH_USBFS_FAST_IRQ=OFF` 可强制使用 ThreadX 通用中断入口。Debug、无优化或启用 `WCH_TRACE` 时会自动回退，配置输出的 `fast IRQ` 和缓存的 `WCH_USBFS_FAST_IRQ_ACTIVE` 显示实际状态。H417 用信号量等待设备配置完成，启用 TraceX 时 CDC ACM 和 WinUSB 分别至少需要 17 和 12 项对象表。
 
@@ -25,7 +27,9 @@
 
 真实 NOR 是上述组合的例外。[H417 片内 Flash](../../boards/dual/README.md#片内-flash-存储分区) 仅接受 `ch32h417qeu6` 纯 M 态和显式选择的 `-DWCH_LEVELX_MEDIA=INTERNAL`，只生成 `single_v5f` 组合镜像。V3F 引导后保持休眠，V5F 独占控制器。启用该模式时，两个链接脚本都检查程序区不会覆盖最小容量下的第一个数据分区。
 
-`v5f_boot` 只负责唤醒 V5F，登记时内核名和示例名均传空字符串。它和纯 M 态的运行核都使用 [fault.S](../../soc/dual/fault.S) 处理 HardFault 与 NMI。其余运行镜像链接 ThreadX，通过 [examples.cmake](../examples.cmake) 挂载指定示例；当以 `-DWCH_NETX_DRIVER=ETH`（默认）构建 NetX Duo 示例时，`v5f_boot` 与 `amp_v3f` 仅定义 `WCH_H4_ETH` 负责 ETH 时钟与中断路由，不引入网络协议栈。
+`v5f_boot` 只负责唤醒 V5F，登记时内核名和示例名均传空字符串。它和纯 M 态的运行核都使用 [fault.S](../../soc/ch32h4/fault.S) 处理 HardFault 与 NMI。其余运行镜像链接 ThreadX，通过 [examples.cmake](../examples.cmake) 挂载指定示例。
+
+NetX Duo 的 IP 示例默认使用 `WCH_NETX_DRIVER=auto`。CMake 为 `ch32h417qeu6` 选择 ETH，为其他 H4 目标选择 RAM。选用 ETH 时，`v5f_boot` 与 `amp_v3f` 定义 `WCH_H4_ETH`，只负责 ETH 时钟和中断路由，不引入网络协议栈。
 
 ### V5F 的 NetX 以太网内存
 

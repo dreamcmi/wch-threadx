@@ -93,7 +93,9 @@ python tools/mrs.py $out --target $chip
 
 - ThreadX 官方源码（`v6.5.2.202603b_rel`）：头文件加 `common/inc` 和 `ports/risc-v32/gnu/inc`（用到其中的 `tx_port_riscv32_common.h`），源文件编入 `common/src/*.c`。如果没定义 `TX_DISABLE_INLINE`，再编入 `ports/risc-v32/gnu/src/tx_thread_interrupt_control.S`；RV32I 如果不用 `WCH_COMPACT_TICK`，再编入 `ports/risc-v32/gnu/src/tx_timer_interrupt.S`。
 - 本仓库青稞端口：头文件加 `ports/threadx/qingke/`，编入 `dispatch.c`。上下文子目录按内核二选一，不能两个一起加（符号重名）：32 寄存器内核（V3 / V4 / V5）加 `ports/threadx/qingke/i/` 并编入 `i/context.S`；16 寄存器内核（V2A / V2C）加 `ports/threadx/qingke/e/` 并编入 `e/context.S`。
-- 配置、时基和故障处理：拷一份 `configs/single/tx_user.h`（双核看 `configs/dual/tx_user.h`），按芯片 RAM 调整中断栈、空闲栈和最小线程栈；RAM <= 8 KiB 时定义 `TX_TIMER_PROCESS_IN_ISR` 省掉定时器线程。时基和向量参考 `soc/single/tick.c` 与 `soc/single/vectors.S`（双核看 `soc/dual/`），实现 `void wch_tick_init(void)`，在 1 kHz 节拍中断清标志后调用 `_tx_timer_interrupt()`（RV32E 或开启 `WCH_COMPACT_TICK` 时调用 `compact_tick.h` 的 `advance_tick()`）。端口异常停机会调用 `wch_fault.h` 声明的 `wch_panic()` / `wch_panic_detail()`，在板级代码里补上实现（可参考 `boards/single/boot.c`）。
+- 把 `configs/` 加入头文件搜索路径。单核芯片按 RAM 容量在 [tx_user.h](../configs/tx_user.h) 中选择中断栈、空闲栈和最小线程栈的大小。RAM 不超过 8 KiB 时，配置头会定义 `TX_TIMER_PROCESS_IN_ISR`，省掉定时器线程。H4 两核的默认时基在 [ch32h4_timers.h](../configs/ch32h4_timers.h) 中设置。
+- 单核芯片的节拍和向量参考 [tick.c](../soc/common/tick.c) 和 [vectors.S](../soc/common/vectors.S)，H4 参考 [soc/ch32h4/](../soc/ch32h4/README.md)。实现 `void wch_tick_init(void)`，在 1 kHz 节拍中断里先清标志，再调用 `_tx_timer_interrupt()`。RV32E 或开启 `WCH_COMPACT_TICK` 时改用 `compact_tick.h` 的 `advance_tick()`。
+- 端口异常停机时会调用 `wch_fault.h` 声明的 `wch_panic()` 和 `wch_panic_detail()`。参考 [boards/single/boot.c](../boards/single/boot.c)，在板级代码中实现这两个函数。
 
 #### 2. 改启动汇编
 
@@ -130,7 +132,8 @@ C、汇编、ThreadX 静态库、原厂外设库和链接器必须用同一套 `
 
 所有编译单元统一传下面这些宏：
 
-- `TX_INCLUDE_USER_DEFINE_FILE`：必加，启用 `tx_user.h`
+- 定义 `TX_INCLUDE_USER_DEFINE_FILE`，启用 `tx_user.h`。
+- H4 定义 `WCH_SOC_CH32H4`，只跑一个核时也要加。其他芯片用 `WCH_RAM_KB` 指定 RAM 容量，例如 32 KiB 的芯片定义 `WCH_RAM_KB=32`。内核、中间件和应用都要用同一组宏。
 - `TX_DISABLE_INLINE`：推荐，内联关开中断
 - `WCH_FAST_SWITCH`：推荐，主动切任务走精简帧
 - `WCH_COMPACT_TICK`：RV32E 必加；RV32I 可选，用 C 版节拍入口代替 `tx_timer_interrupt.S`
@@ -167,7 +170,7 @@ void my_timer_isr(void)
 
 #### 6. 双核 H417 和排错速查
 
-H417 两核共用 RCC，外设时钟和 `NVIC_SetAllocateIRQ()` 要由 V3F 在唤醒 V5F 前一次性配完。烧录时，V5F 单核烧合并好的 `v5f_pair.bin`，双核 AMP 烧 `amp_pair.bin`（V5F 位于文件偏移 `0x10000`），都从 Flash 0 地址写入，不要把 `v5f.bin` 单独烧到 0 地址。AMP 下两核不能传递对方核的 ThreadX 句柄，跨核通信走共享内存 + IPC + HSEM（参考 `soc/dual/amp.c`）。
+H417 两核共用 RCC，外设时钟和 `NVIC_SetAllocateIRQ()` 要由 V3F 在唤醒 V5F 前一次性配完。烧录时，V5F 单核烧合并好的 `v5f_pair.bin`，双核 AMP 烧 `amp_pair.bin`（V5F 位于文件偏移 `0x10000`），都从 Flash 0 地址写入，不要把 `v5f.bin` 单独烧到 0 地址。AMP 下两核不能传递对方核的 ThreadX 句柄，跨核通信走共享内存 + IPC + HSEM（参考 `soc/ch32h4/amp.c`）。
 
 板子卡住时停核查 `wch_fault`（H417 为 `wch_fault.code`）、`wch_fault_caller`（用 `addr2line` 反查源码行）和 `wch_fault_detail`（附加错误码），完整定义见 `ports/threadx/qingke/wch_fault.h`：
 

@@ -22,7 +22,7 @@
 ## 必要配置宏
 
 - `UX_DEVICE_SIDE_ONLY`、`UX_DEVICE_ENDPOINT_BUFFER_OWNER=1`
-- `WCH_USBX_WINUSB` 由 [CMake](../../../../cmake/usbx.cmake) 定义，`WCH_USBX_BULK` 由目标的 `ux_user.h` 定义。
+- `WCH_USBX_WINUSB` 由 [CMake](../../../../cmake/usbx.cmake) 定义，`WCH_USBX_BULK` 由 [ux_user.h](../../../../configs/ux_user.h) 定义。
 - `WCH_USBHS_DMA`（CH32H417 V5F 高速构建将 DMA 块置于 `.usb_dma`）
 
 ## 硬件要求

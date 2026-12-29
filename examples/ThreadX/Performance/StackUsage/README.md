@@ -23,7 +23,7 @@
 
 ## 必要配置宏
 
-- `TX_ENABLE_STACK_CHECKING`（本仓单核/双核 `tx_user.h` 默认开启）
+- `TX_ENABLE_STACK_CHECKING`（[tx_user.h](../../../../configs/tx_user.h) 默认开启）
 
 ## 硬件要求
 

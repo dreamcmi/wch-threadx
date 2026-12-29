@@ -27,6 +27,10 @@ ONE_WIRE = {"V003", "V006", "CH641", "M030", "V205", "V407", "X315",
 
 # @brief 顺序对应 Run_Core=0/1/2，每组按 V3F、V5F 排列。
 H4 = {"V3Only": ("v3f",), "V5Only": ("v5f_boot", "v5f"), "AMP": ("amp_v3f", "amp_v5f")}
+CONFIGS = ROOT / "configs"
+SOC = ROOT / "soc"
+SOC_COMMON = SOC / "common"
+SOC_H4 = SOC / "ch32h4"
 EXAMPLES = ROOT / "examples"
 AMP = "ThreadX/Platform/DualCoreAMP"
 BASIC = "ThreadX/Thread/SingleThread"
@@ -249,6 +253,7 @@ class Build:
                 require(re.fullmatch("[1-9][0-9]*", value), f"{key} 无效，请重新配置")
                 symbols.append(f"{key}={value}")
             if clock == "timer":
+                require((SOC_COMMON / "trace_clock.h").is_file(), "缺少 TraceX 计时头文件")
                 symbols.append("WCH_TRACE_TIMER")
 
         pattern = re.compile(r"(?:^|\s)-D((?:TX_ENABLE_EVENT_TRACE|WCH_TRACE_(?:BYTES|OBJECTS|TIMER))"
@@ -263,6 +268,7 @@ class Build:
 
     def check_timers(self, images):
         """@brief 引导、运行核和原厂库都必须使用 CMake 解析后的同一对时基。"""
+        require((CONFIGS / "ch32h4_timers.h").is_file(), "缺少 H4 时基配置头文件")
         timers = self.options.get("WCH_H4_TIMERS", "").split(",")
         require(len(timers) == 2 and all(re.fullmatch("255|[2-7]", t) for t in timers)
                 and (timers[0] == "255" or timers[0] != timers[1]), "双核时基配置无效，请重新配置")
@@ -408,9 +414,14 @@ def project_sources(build, name, *, kernel="threadx"):
             require(re.findall(rf"(?:^|\s)-{key}=(\S+)", row["command"]) == [value],
                     f"MRS 目标 ABI 不一致: {path.name} 应使用 -{key}={value}")
     require(ROOT / "boards" / board.series / "boot.c" in sources, f"{name}: 缺少板级引导")
+    soc = SOC_H4 if board.series == "dual" else SOC_COMMON
+    # V5F 的引导核只负责启动，不链接 ThreadX 的节拍和中断入口。
+    expected = {soc / "tick.c", soc / "vectors.S"} if kernel else set()
+    actual = {p for p in sources if p.name in ("tick.c", "vectors.S") and p.is_relative_to(SOC)}
+    require(actual == expected,
+            f"{name}: 节拍或中断入口与运行核不符，请重新配置")
     if kernel:
-        for path in (board.arch_dir / "context.S", board.port_dir / "dispatch.c",
-                     ROOT / "soc" / board.series / "tick.c"):
+        for path in (board.arch_dir / "context.S", board.port_dir / "dispatch.c"):
             require(path in sources, f"MRS 缺少端口源码 {path.name}，请重新配置并构建")
     # 应用的私有 -I 需排在库路径前。不同目标允许增加宏，同名宏的取值不得冲突。
     symbols, paths = {}, {}
@@ -424,6 +435,7 @@ def project_sources(build, name, *, kernel="threadx"):
             key = flag.partition("=")[0]
             require(symbols.setdefault(key, flag) == flag, f"{name}: 编译目标之间的 {key} 定义冲突")
         paths.update(dict.fromkeys(includes))
+    require(soc in paths, f"{name}: 缺少芯片层头文件目录 {soc}，请重新配置")
     return sources, list(symbols.values()), list(paths)
 
 
@@ -483,6 +495,7 @@ def write_project(build, output, proj, *, sources, groups, generated, includes, 
     for label, src in groups.items():
         if src not in dirs:
             continue
+        dirs.remove(src)
         linked.append({"name": label, "location": relative(src, output)})
         for item in sorted(src.iterdir()):
             if item in sources:
@@ -561,6 +574,14 @@ def compile_options(commands, board):
     symbols, includes = options.pop()
     require("WCH_BOARD_ID=" + board.name in symbols and "TX_INCLUDE_USER_DEFINE_FILE" in symbols,
             "MRS 缺少目标或 ThreadX 宏")
+    # 共用 tx_user.h 按芯片系列和 SRAM 容量裁剪，C 和汇编必须选中同一套配置。
+    selector = "WCH_SOC_CH32H4" if board.series == "dual" else f"WCH_RAM_KB={board.ram}"
+    require([s for s in symbols if s.partition("=")[0] in ("WCH_SOC_CH32H4", "WCH_RAM_KB")] == [selector]
+            and CONFIGS in includes and (CONFIGS / "tx_user.h").is_file(),
+            f"{board.name}: ThreadX 配置目录、芯片系列或 SRAM 容量不符，请重新配置")
+    if "WOLFSSL_USER_SETTINGS" in symbols:
+        settings = CONFIGS / "ssh/user_settings.h"
+        require(settings.parent in includes and settings.is_file(), "SSH 配置头文件不完整，请重新配置")
     port_paths = {p for p in includes if p.is_relative_to(board.port_dir)}
     require(port_paths == {board.port_dir, board.arch_dir}, "青稞端口头文件路径不匹配，请重新配置并构建后再导出")
     require(all(p.is_dir() for p in includes), "MRS 头文件目录缺失")
@@ -568,8 +589,9 @@ def compile_options(commands, board):
 
 
 def usb_drivers(sources):
-    """@brief 按完整路径区分同名的板级、芯片层 USB 驱动，另计中断入口和 DCD 源文件。"""
-    names = {"usbfs.c", "usbhs.c", "usb_gap_tmr.c", "usbfs_irq.S", "usbhs_irq.S"}
+    """@brief 核对板级 USB 初始化、芯片层计时和中断入口，以及 DCD 源文件。"""
+    names = {"usbfs.c", "usbhs.c", "usbfs_gap.c", "usbhs_gap.c", "usb_gap_tmr2.c",
+             "usbfs_irq.S", "usbhs_irq.S"}
     return {p for p in sources if p.name in names or p.is_relative_to(ROOT / "ports/usbx")}
 
 
@@ -675,10 +697,8 @@ def check_usbx(build, sources, symbols, paths, generated):
         if board.soc == "ch32v317":
             require((board_dir / "usb_phy.h").is_file(), "缺少 V317 USB PHY 配置，请重新配置")
     headers = (core / "inc/ux_api.h", ux / "ports/generic/inc/ux_port.h",
-               ROOT / "configs" / board.series / "ux_user.h",
-               dcd / f"wch_{controller}.h")
+               CONFIGS / "ux_user.h", dcd / f"wch_{controller}.h")
     # 驱动通过相对路径引用共用私有头，不将其目录加入应用的头文件搜索路径。
-    require((ROOT / "configs/ux_device_common.h").is_file(), "缺少 USBX 公共配置")
     for name in ("dcd_state.h", "dcd_transfer.h", "dcd_control.h", "dcd_requests.h"):
         require((dcd.parent / name).is_file(), f"USBX 驱动缺少共用头文件 {name}")
     if build.usbx_port == "FS":
@@ -688,14 +708,13 @@ def check_usbx(build, sources, symbols, paths, generated):
         if board.soc == "ch585":
             headers += (dcd / "usbhs_regs_ch585.h",)
     if board.soc in ("ch32v317", "ch32x315") and "WCH_USBHS_RX_GAP" in expected_usb:
-        require((ROOT / "soc/single/usb_gap.h").is_file(), "USBHS 缺少 TIM2 计时头文件")
+        require((SOC_COMMON / "usb_gap_tim2.h").is_file(), "USBHS 缺少 TIM2 计时头文件")
     require(all(p.parent in paths and p.is_file() for p in headers), "USBX 配置不完整，请重新配置")
     drivers = {board_dir / (controller + ".c"), dcd / driver}
     peripheral = board.evt / "SRC/Peripheral/src"
     if board.series == "dual":
-        soc = ROOT / "soc/dual"
-        drivers.update((soc / (controller + ".c"), soc / (controller + "_irq.S")))
-        require((soc / "usb_gap.h").is_file() and peripheral / "ch32h417_gpio.c" in sources,
+        drivers.update((SOC_H4 / f"{controller}_gap.c", SOC_H4 / f"{controller}_irq.S"))
+        require((SOC_H4 / "usb_gap_tim6.h").is_file() and peripheral / "ch32h417_gpio.c" in sources,
                 "H417 USBX 缺少包间隔计时头文件或原厂 GPIO 驱动，请重新配置")
         require("WCH_V3F_TIM=6" not in symbols and
                 (build.usbx_port == "FS" or "WCH_V5F_TIM=6" not in symbols),
@@ -726,8 +745,8 @@ def check_usbx(build, sources, symbols, paths, generated):
         else:
             clock_driver = peripheral / "ch32v30x_rcc.c"
         if {"WCH_USBHS_RX_GAP", "WCH_USBFS_RX_GAP"} & expected_usb:
-            timer, gap_source = ("TMR2", "usb_gap_tmr.c") if ch5xx else ("TIM2", f"{board.soc}/usbhs.c")
-            drivers.add(ROOT / "soc/single" / gap_source)
+            timer = "TMR2" if ch5xx else "TIM2"
+            drivers.add(SOC / "ch5xx/usb_gap_tmr2.c" if ch5xx else SOC / board.soc / "usbhs_gap.c")
             require(build.options.get("WCH_TIM") != "2" and
                     "#define WCH_TIM 2" not in header and "WCH_TIM=2" not in symbols,
                     f"{board.soc} USB{build.usbx_port} 空闲检测独占 {timer}，请重新配置")
@@ -760,8 +779,7 @@ def check_usbx(build, sources, symbols, paths, generated):
 def check_storage(build, sources, symbols, paths):
     """@brief 检查文件系统源码和介质选择，不将板上另一种存储器的写入驱动混入工程。"""
     if "filex" in build.libraries:
-        headers = (FX / "common/inc/fx_api.h", FX / "ports/generic/inc/fx_port.h",
-                   ROOT / "configs" / build.board.series / "fx_user.h")
+        headers = (FX / "common/inc/fx_api.h", FX / "ports/generic/inc/fx_port.h", CONFIGS / "fx_user.h")
         require({"WCH_FILEX", "FX_INCLUDE_USER_DEFINE_FILE"} <= set(symbols) and
                 all(p.parent in paths and p.is_file() for p in headers), "FileX 配置不完整，请重新配置")
         units = {Path(r["file"]) for r in build.units["filex"]}
@@ -773,7 +791,7 @@ def check_storage(build, sources, symbols, paths):
         return
     port = ROOT / "ports/levelx"
     series = build.board.series
-    headers = (LX / "common/inc/lx_api.h", ROOT / "configs" / series / "lx_user.h")
+    headers = (LX / "common/inc/lx_api.h", CONFIGS / "lx_user.h")
     require("LX_INCLUDE_USER_DEFINE_FILE" in symbols and
             all(p.parent in paths and p.is_file() for p in headers), "LevelX 配置不完整，请重新配置")
     units = {Path(r["file"]) for r in build.units["levelx"]}
@@ -796,10 +814,12 @@ def check_storage(build, sources, symbols, paths):
             if build.levelx_media == "SPI":
                 expected.update((board / "spi_bus.c", ROOT / "ports/storage/spi_nor.c"))
             else:
-                expected.update((ROOT / "soc/single/ch32v30x/internal_nor.c",
+                require(SOC in paths and (SOC / "ch32v30x/internal_nor.h").is_file(),
+                        "V307 片内 NOR 缺少 soc 头文件目录或 ch32v30x/internal_nor.h，请重新配置")
+                expected.update((SOC / "ch32v30x/internal_nor.c",
                                  build.board.evt / "SRC/Peripheral/src/ch32v30x_flash.c"))
         else:
-            expected.add(ROOT / "soc/dual/internal_nor.c")
+            expected.add(SOC_H4 / "internal_nor.c")
             require(build.board.evt / "SRC/Peripheral/src/ch32h417_flash.c" in sources,
                     "缺少 H417 Flash 驱动")
         expected.update((board / "storage.c", port / "lx_wch_nor.c"))
@@ -844,7 +864,7 @@ def export_single(build):
         require(required <= set(symbols) and (device / "nx_port.h").is_file(),
                 "NetX Duo 配置不完整，请重新配置")
         phy = ROOT / "boards/single" / board.soc / "ethernet.c"
-        soc = ROOT / "soc/single/ch32v30x"
+        soc = SOC / "ch32v30x"
         mac = ROOT / "ports/netxduo/eth"
         drivers = {phy, soc / "ethernet_common.c", mac / "netx_driver.c"}
         driver_names = {p.name for p in drivers}
@@ -925,7 +945,7 @@ def export_core(build, folder, target, core, mode):
     groups = {"Core": evt / "SRC/Core", "Debug": evt / "SRC/Debug",
               "Startup": evt / "SRC/Startup", "Driver": evt / "SRC/Peripheral/src",
               "System": example / core / "User", "Board": ROOT / "boards" / board.series,
-              "SoC": ROOT / "soc" / board.series, "Kernel": tx / "common/src",
+              "SoC": SOC_H4, "Kernel": tx / "common/src",
               "RV32": tx / "ports/risc-v32/gnu/src", "Port": board.port_dir, "Context": board.arch_dir,
               "Example": EXAMPLES / build.example, "Common": EXAMPLES / "common/src",
               "Platform": EXAMPLES / "platform/wch"}

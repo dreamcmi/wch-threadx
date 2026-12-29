@@ -32,8 +32,8 @@ USBFS 拒绝设备限定符和另一速度配置请求，USBHS 按协商速率�
 | 入口 | 职责 |
 | --- | --- |
 | [共用构建](../../cmake/usbx.cmake)、[H417](../../cmake/dual/usbx.cmake)、[单核](../../cmake/single/usbx.cmake) | 从[锁定版本](../../manifests/versions.cmake)构建设备栈，复用官方 Generic 处理器端口和 ThreadX 中断保护 |
-| [H417 配置](../../configs/dual/ux_user.h)、[单核配置](../../configs/single/ux_user.h) | 引入[共用设备配置](../../configs/ux_device_common.h)，再按芯片设置控制线程栈和 DMA 内存区域 |
-| [H417 P1](../../soc/dual/usbfs_irq.S)、[H417 P2](../../soc/dual/usbhs_irq.S)、[单核向量](../../soc/single/vectors.S) | H417 绑定所选设备口和 TIM6。V317 绑定 USBHS 或 USBFS，P4 高速 CDC ACM 回显默认另用 TIM2。X315 绑定 USBHS 和 TIM2。CH585M 绑定 USBFS 或 USBHS，CH592F 绑定 USBFS，两者都用 [TMR2](../../soc/single/usb_gap_tmr.c) |
+| [ux_user.h](../../configs/ux_user.h) | 设置 USBX 对象上限、缓冲区归属和 CDC ACM 传输选项，按芯片配置控制线程栈和 DMA 内存区域 |
+| [H417 P1](../../soc/ch32h4/usbfs_irq.S)、[H417 P2](../../soc/ch32h4/usbhs_irq.S)、[单核向量](../../soc/common/vectors.S) | H417 绑定所选设备口和 TIM6。V317 绑定 USBHS 或 USBFS，P4 高速 CDC ACM 回显默认另用 TIM2。X315 绑定 USBHS 和 TIM2。CH585M 绑定 USBFS 或 USBHS，CH592F 绑定 USBFS，两者都用 [TMR2](../../soc/ch5xx/usb_gap_tmr2.c) |
 | [USBX 示例](../../examples/USBX/README.md) | 提供设备线程、描述符和 USBX 内存池，按所选示例编入设备类 |
 
 每个镜像使用一个控制器。接线、构建和电脑端操作见 [H417 P1](../../docs/usbx.md#h417-p1-全速设备)、[H417 P2](../../docs/usbx.md#h417-p2-高速设备)、[V317](../../docs/usbx.md#v317-移植步骤)、[X315](../../docs/usbx.md#x315-p1-高速-cdc-acm)、[CH585M](../../docs/usbx.md#ch585m-全速和高速-cdc-acm) 和 [CH592F](../../examples/USBX/Device/CdcAcmEcho/README.md#ch592f)。复合设备在同一个高速口提供多个接口。当前范围限于设备模式。

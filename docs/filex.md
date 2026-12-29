@@ -60,7 +60,7 @@ cmake --build --preset single-filex-v317
 ### 2. 在已有的 ThreadX 工程中加入 FileX
 
 1. 参照 [filex.cmake](../cmake/single/filex.cmake) 编入 FileX 的 `common/src/*.c`，头文件路径加入 `common/inc` 和 `ports/generic/inc`。RAM 盘驱动在 `common/src/fx_ram_driver.c`。
-2. 库和应用都定义 `FX_INCLUDE_USER_DEFINE_FILE`，共用 [fx_user.h](../configs/single/fx_user.h)。`FX_MAX_SECTOR_CACHE` 设为 4，对应 4 个 512 B 扇区。这个宏会改变 `FX_MEDIA` 的大小，调整后要一起重编。
+2. 把 `configs/` 加入头文件搜索路径。库和应用都定义 `FX_INCLUDE_USER_DEFINE_FILE`，共用 [fx_user.h](../configs/fx_user.h)。`FX_MAX_SECTOR_CACHE` 限制缓存管理项的数量，H4 默认为 8，其他芯片默认为 4。[RAM 盘示例](../examples/FileX/common/fx_example_common.h)实际提供 2 或 4 个扇区的缓存。修改 `FX_MAX_SECTOR_CACHE` 会改变 `FX_MEDIA` 的大小，库和应用要一起重新编译。
 3. 在 `tx_application_define()` 中调用一次 `fx_system_initialize()`，在线程里挂载介质。用 RAM 盘时，把 `ram_disk` 作为驱动参数传入，另用 `cache` 做扇区缓存，两块内存不能重叠。启动时调用一次 `fx_media_format()`，以后只调用 `fx_media_open()`，卸载时保留 `ram_disk`。
 4. 参照[官方示例](https://github.com/eclipse-threadx/filex/blob/v6.5.2.202603_rel/samples/demo_filex.c)创建目录和文件。写完关闭文件，卷要继续使用时可调用 `fx_media_flush()` 把缓存写回介质。关闭文件、刷新和卸载都要检查返回值。使用 NOR 时，按 [LevelX 挂载步骤](levelx.md#在应用中使用)处理首次建卷。
 

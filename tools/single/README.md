@@ -4,7 +4,7 @@
 
 # 单核构建准备
 
-[prepare.py](prepare.py) 由 [CMake](../../cmake/single/target.cmake) 自动调用。它按完整料号选择启动文件、存储范围、时基路由和用户区尺寸，核对原厂 ZIP、源码及替换位置，在构建目录的 `device/` 中生成启动汇编、时钟代码（按需）、链接脚本、配置头和 `device.cmake`。原厂文件保持不变。
+[prepare.py](prepare.py) 由 [CMake](../../cmake/single/target.cmake) 自动调用。脚本按完整料号选择启动文件、存储范围和用户区尺寸，从 [devices.json](../../soc/common/devices.json) 读取时钟和中断路由。核对原厂 ZIP、源码及替换位置后，脚本在构建目录的 `device/` 中生成启动汇编、时钟代码（按需）、链接脚本、配置头和 `device.cmake`。原厂文件保持不变。
 
 切换时基、ABI、堆或 PMP 用户区尺寸后，重新配置并构建。用[原厂工具](../README.md#用原厂工具烧录)写入 `single.bin`。移植验收时还要核对实际链接的向量、节拍入口和各区边界。
 

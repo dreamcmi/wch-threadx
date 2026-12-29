@@ -15,7 +15,7 @@ if __name__ == "__main__":
 from fetch import filex_sources, levelx_sources, verified_zip
 from target import ROOT, abi, require, select
 
-DEVICES = json.loads((ROOT / "soc/single/devices.json").read_bytes())["devices"]
+DEVICES = json.loads((ROOT / "soc/common/devices.json").read_bytes())["devices"]
 # 只供 CH32V307RC 的存储示例选择。HSI 直连或经 PLL ×12，不依赖板载晶振。
 STORAGE_CLOCKS = {8: "SYSCLK_FREQ_HSI", 96: "SYSCLK_FREQ_96MHz_HSI"}
 # 青稞 RV32I 支持 U 态的内核；V2A/V2C（RV32E）与 V3A 仅支持 M 态；V4J（CH564）暂标记 TBD。

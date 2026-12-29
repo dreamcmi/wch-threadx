@@ -23,13 +23,13 @@ cmake --build build/examples/h416-release
 ## 上电之后 `boot.c` 的执行顺序
 
 1. 关闭全局中断和硬件压栈。进门先执行 `csrci mstatus, 8` 和 `csrw 0x804, zero`，关掉原厂启动代码开启的青稞硬件自动压栈和中断嵌套，改由 ThreadX 端口的软件栈帧接管。
-2. V3F 完成全局硬件初始化。只有 V3F 镜像执行 `SystemInit()`（配成 V5F 400 MHz、V3F 100 MHz、HCLK 100 MHz）和 `route_timers()`（一次性打开两核所需的 TIM 时钟，并用 `NVIC_SetAllocateIRQ()` 分配定时器中断归属，避免双核同时改写 RCC）。QEU6 官方板在这一步同时打开 GPIOA、AFIO 和 USART2 时钟。使用硬件以太网的 [NetX 示例](../../examples/NetX/README.md)在 V3F 上定义 `WCH_H4_ETH`，通过 `route_eth()` 启动 ETH PLL、使能 ETH 与 GPIOF 时钟，并按运行模式把 `ETH_IRQn` 分配给 V3F（单核 V3F）或 V5F（V5F 单核与双核 AMP）。CH32H417QEU6 的 TLS 和独立 Crypto 示例还会在 V3F 启动阶段完成[硬件随机数源](../../soc/dual/netx_random.c)初始化。
+2. V3F 完成全局硬件初始化。只有 V3F 镜像执行 `SystemInit()`（配成 V5F 400 MHz、V3F 100 MHz、HCLK 100 MHz）和 `route_timers()`（一次性打开两核所需的 TIM 时钟，并用 `NVIC_SetAllocateIRQ()` 分配定时器中断归属，避免双核同时改写 RCC）。QEU6 官方板在这一步同时打开 GPIOA、AFIO 和 USART2 时钟。使用硬件以太网的 [NetX 示例](../../examples/NetX/README.md)在 V3F 上定义 `WCH_H4_ETH`，通过 `route_eth()` 启动 ETH PLL、使能 ETH 与 GPIOF 时钟，并按运行模式把 `ETH_IRQn` 分配给 V3F（单核 V3F）或 V5F（V5F 单核与双核 AMP）。CH32H417QEU6 的 TLS 和独立 Crypto 示例还会在 V3F 启动阶段完成[硬件随机数源](../../soc/ch32h4/netx_random.c)初始化。
 3. 两核各自调 `SystemAndCoreClockUpdate()` 更新 `HCLKClock`。QEU6 官方板通过 `WCH_CONSOLE_OWNER` 决定哪个核初始化 USART2 并在 PA2（AF7）发送，PA3 留给应用。V3F 单核和 AMP 模式由 V3F 输出，AMP 下 V5F 的 `wch_log()` 为空操作。V5F 单核模式由 V5F 输出。
 4. 按运行模式唤醒 V5F 并启动内核：V3F 单核（`Run_Core == 0`）直接调 `tx_kernel_enter()`；V5F 单核（`Run_Core == 1`）由 V3F 打 `fence iorw, iorw` 屏障后调 `NVIC_WakeUp_V5F(0x00010000)` 唤醒 V5F，随后 V3F 留在 `wfi` 循环中，V5F 启动后进入 `tx_kernel_enter()`；AMP 双核（`Run_Core == 2`）由 V3F 先调 `amp_init()` 初始化共享 RAM（`0x2017F000`）和 IPC，打屏障后唤醒 V5F，两核再各自调 `tx_kernel_enter()`。
 
 ## 片内 Flash 存储分区
 
-[storage.c](storage.c) 和 [storage.h](storage.h) 为 CH32H417QEU6 的 V5F 单核纯 M 态示例选择分区。只有显式选用 `-DWCH_LEVELX_MEDIA=INTERNAL` 时才启用。V3F 完成引导后休眠，两个镜像都受链接断言限制。程序使用前 192 KiB，分区地址按 [CH32H417EVT-1.81 的容量检测](../../soc/dual/README.md#片内-flash-适配)选择。
+[storage.c](storage.c) 和 [storage.h](storage.h) 为 CH32H417QEU6 的 V5F 单核纯 M 态示例选择分区。只有显式选用 `-DWCH_LEVELX_MEDIA=INTERNAL` 时才启用。V3F 完成引导后休眠，两个镜像都受链接断言限制。程序使用前 192 KiB，分区地址按 [CH32H417EVT-1.81 的容量检测](../../soc/ch32h4/README.md#片内-flash-适配)选择。
 
 | 容量 | 物理擦除页 | [NorFlash](../../examples/FileX/Storage/NorFlash/README.md) 和 [NorFileSystem](../../examples/LevelX/FileX/NorFileSystem/README.md) 共用第 104～111 页 | [DriverAdapter](../../examples/LevelX/NOR/DriverAdapter/README.md) 独占第 112～119 页 |
 | --- | --- | --- | --- |
@@ -61,11 +61,11 @@ CH32H417QEU6-R0 的 P2 使用 USBHS。**P2 的 D+（PB8）和 D−（PB9）与 P
 
 V3F 在 `boot.c` 的 `route_usbhs()` 中把 USBHS 和 TIM6 的中断一起分配给运行 USBX 的核，支持 V3F 单核和 V3F 引导的 V5F 单核。引导阶段保留调试口。示例启动后等待 5 秒，随后由应用核调用 [usbhs.c](usbhs.c) 的 `wch_usbhs_clock_init()`。板载 25 MHz HSE 为 USBHS PLL 提供参考时钟，PLL 锁定后才关闭双线调试并开启 UTMI 和 USBHS 时钟。P2 的超高速通道未启用。
 
-如需重新连接调试器，先断开 P2，接回 WCH-LinkE，复位后在示例的 5 秒等待窗口内连接并暂停。包间隔计时和向量绑定见[芯片层说明](../../soc/dual/README.md)。
+如需重新连接调试器，先断开 P2，接回 WCH-LinkE，复位后在示例的 5 秒等待窗口内连接并暂停。包间隔计时和向量绑定见[芯片层说明](../../soc/ch32h4/README.md)。
 
 ## 故障现场（`wch_fault`）
 
-纯 M 态的 `HardFault_Handler` 和 `NMI_Handler` 共用 [fault.S](../../soc/dual/fault.S) 入口，包含 V5F 单核运行时的 V3F 引导镜像。入口先保存三个 CSR，重建本核的 `gp` 和启动栈指针，再调用 [boot.c](boot.c) 的 `wch_h4_fault()`。即使原栈指针损坏，也能记录故障。此时 `wch_fault_caller` 和 `wch_fault_detail` 均为 0。M/U 运行核的异常仍由[端口汇编](../../ports/threadx/qingke/i/context.S)处理。
+纯 M 态的 `HardFault_Handler` 和 `NMI_Handler` 共用 [fault.S](../../soc/ch32h4/fault.S) 入口，包含 V5F 单核运行时的 V3F 引导镜像。入口先保存三个 CSR，重建本核的 `gp` 和启动栈指针，再调用 [boot.c](boot.c) 的 `wch_h4_fault()`。即使原栈指针损坏，也能记录故障。此时 `wch_fault_caller` 和 `wch_fault_detail` 均为 0。M/U 运行核的异常仍由[端口汇编](../../ports/threadx/qingke/i/context.S)处理。
 
 软件停机时，`wch_panic()` 和 `wch_panic_detail()` 在 `wch_fault_caller` 保存调用方返回地址，后者另在 `wch_fault_detail` 保存附加值。两条停机路径都在关中断状态下记录现场，写完故障码后调用一次弱符号钩子 `wch_panic_hook()`。钩子返回后原地停核。
 

@@ -16,7 +16,8 @@ if(WCH_EXAMPLE_LEVELX_MODE STREQUAL "NOR_HW")
         if(WCH_FLASH_KB GREATER 128)
             message(FATAL_ERROR "内部 NOR 保留区与程序 Flash 重叠")
         endif()
-        target_sources(single PRIVATE "${WCH_SOC_DIR}/ch32v30x/internal_nor.c"
+        target_include_directories(abi INTERFACE "${WCH_SOC_ROOT}")
+        target_sources(single PRIVATE "${WCH_SOC_ROOT}/ch32v30x/internal_nor.c"
             "${EVT}/SRC/Peripheral/src/ch32v30x_flash.c")
     else()
         target_sources(single PRIVATE "${storage_board}/spi_bus.c"

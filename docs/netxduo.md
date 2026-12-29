@@ -13,7 +13,7 @@
 | 层级 | 文件 | 职责 |
 | --- | --- | --- |
 | NetX 驱动层 | [ports/netxduo/eth/netx_driver.c](../ports/netxduo/eth/netx_driver.c)、[netx_driver.h](../ports/netxduo/eth/netx_driver.h) | 处理 NetX 驱动命令、16 字节 DMA 描述符和 `NX_PACKET` 包所有权，V307、V317 与 H417 共用 |
-| 芯片公共层 | [soc/single/ch32v30x/ethernet.h](../soc/single/ch32v30x/ethernet.h)、[ethernet_common.c](../soc/single/ch32v30x/ethernet_common.c)；[soc/dual/ethernet.h](../soc/dual/ethernet.h)、[ethernet.c](../soc/dual/ethernet.c) | 读出厂 MAC、封装带超时判断的 MDIO 读事务、MAC 复位、帧过滤与收发选项，处理 V307 0x10 RBU 恢复与 H417 DMA 对齐/尾余量参数 |
+| 芯片公共层 | [soc/ch32v30x/ethernet.h](../soc/ch32v30x/ethernet.h)、[ethernet_common.c](../soc/ch32v30x/ethernet_common.c)；[soc/ch32h4/ethernet.h](../soc/ch32h4/ethernet.h)、[ethernet.c](../soc/ch32h4/ethernet.c) | 读出厂 MAC、封装带超时判断的 MDIO 读事务、MAC 复位、帧过滤与收发选项，处理 V307 0x10 RBU 恢复与 H417 DMA 对齐/尾余量参数 |
 | 板级 PHY 层 | [boards/single/ch32v307/ethernet.c](../boards/single/ch32v307/ethernet.c)、[ch32v317/ethernet.c](../boards/single/ch32v317/ethernet.c)；[boards/dual/ethernet.c](../boards/dual/ethernet.c)、[boot.c](../boards/dual/boot.c) | 引脚、时钟/ETH PLL 与 IRQ 核分配、PHY 复位和 10 ms 周期的链路协商与掉线重连 |
 
 这版 NetX Duo 没有单独的 RV32 端口。仓库通过 [cmake/netx.cmake](../cmake/netx.cmake) 核对 SHA-256 后复用了官方 `ports/cortex_m3/gnu/inc/nx_port.h`，里面全是标准 32 位小端 C 类型和 GCC 字节序内建函数，不涉及 Cortex-M 汇编，在青稞上可以直接编过。单双核的公共双驱动适配与直连吞吐回显见 [examples/NetX/common/](../examples/NetX/common/nx_example_common.h) 与 [NetX/Performance/ThroughputBench](../examples/NetX/Performance/ThroughputBench/example.c)。
@@ -25,7 +25,7 @@
 [NetX Duo 示例集](../examples/NetX/README.md) 将协议栈、链路轮询和各类应用协议拆分为 38 个独立示例：
 
 - [Addons](../cmake/README.md#选择-netx-duo-示例与-addons) 由 `cmake/examples.cmake` 按所选示例自动编入官方源码（DHCP、DNS、mDNS、MQTT、Web HTTP、SNTP、FTP、TFTP 等）。服务端示例自动链接 FileX 并挂载静态 RAM Disk，mDNS 与组播示例自动启用 `WCH_NETX_MULTICAST`。
-- [NetX Secure TLS 示例](../examples/NetX/TLS/SessionManagement/README.md) 在同一库中编译协议栈、X.509、TLS 和 Crypto，使用集成模式。V3F 初始化 [H417 硬件 RNG](../soc/dual/netx_random.c)，V5F 上的协议栈和密码库共用它。随机源异常时记录故障并停止。迁移时务必保留生成的 `nx_port.h` 对 `netx_random.h` 的引用。
+- [NetX Secure TLS 示例](../examples/NetX/TLS/SessionManagement/README.md) 在同一库中编译协议栈、X.509、TLS 和 Crypto，使用集成模式。V3F 初始化 [H417 硬件 RNG](../soc/ch32h4/netx_random.c)，V5F 上的协议栈和密码库共用它。随机源异常时记录故障并停止。迁移时务必保留生成的 `nx_port.h` 对 `netx_random.h` 的引用。
 - 示例内嵌 P-256 测试 CA 与服务端证书（见 [nx_example_certs.h](../examples/NetX/common/nx_example_certs.h)），仅限本地开发测试，严禁用于生产环境。
 
 ### 在 H417 上主动连接 TLS 服务
@@ -141,8 +141,8 @@ cmake --build --preset dual-netx
 
 - NetX Duo 官方源码（`v6.5.2.202603b_rel`）：头文件路径加 `common/inc` 和 `ports/cortex_m3/gnu/inc`（把里面的 `nx_port.h` 放到工程头文件路径即可），源文件编入 `common/src/*.c`，配合 `-ffunction-sections -fdata-sections -Wl,--gc-sections` 裁掉未用到的协议。
 - 本仓库网络驱动：共用 `ports/netxduo/eth/netx_driver.c` 和 `ports/netxduo/eth/netx_driver.h`。
-  - V307 / V317：编入 `soc/single/ch32v30x/ethernet.h`、`ethernet_common.c` 与对应板级 `boards/single/ch32v307/ethernet.c` 或 `ch32v317/ethernet.c`，外设库编入 `ch32v30x_eth.c`、`ch32v30x_rcc.c`（V307 另加 `ch32v30x_dbgmcu.c`，V317 另加 `ch32v30x_gpio.c`）。V317 里的 `wait_us()` 按 96 MHz 计算，主频不同记得改。
-  - H417：编入 `soc/dual/ethernet.h`、`soc/dual/ethernet.c`、`boards/dual/ethernet.c` 及外设库 `ch32h417_eth.c`、`ch32h417_gpio.c`、`ch32h417_rcc.c`；V3F 引导阶段（唤醒 V5F 前）须先启动 ETH PLL、使能 `ETH` 与 `GPIOF` 时钟并用 `NVIC_SetAllocateIRQ(ETH_IRQn, ...)` 固定中断归属核（见 [boards/dual/boot.c](../boards/dual/boot.c) 的 `route_eth()`）。
+  - V307 / V317 把 `soc/ch32v30x/` 加入头文件搜索路径，编入 `soc/ch32v30x/ethernet_common.c` 和对应板级的 `boards/single/ch32v307/ethernet.c` 或 `boards/single/ch32v317/ethernet.c`。外设库编入 `ch32v30x_eth.c`、`ch32v30x_rcc.c`（V307 另加 `ch32v30x_dbgmcu.c`，V317 另加 `ch32v30x_gpio.c`）。V317 里的 `wait_us()` 按 96 MHz 计算，主频不同记得改。
+  - H417 把 `soc/ch32h4/` 加入头文件搜索路径，编入 `soc/ch32h4/ethernet.c`、`boards/dual/ethernet.c` 及外设库 `ch32h417_eth.c`、`ch32h417_gpio.c`、`ch32h417_rcc.c`。V3F 引导阶段（唤醒 V5F 前）须先启动 ETH PLL、使能 `ETH` 与 `GPIOF` 时钟并用 `NVIC_SetAllocateIRQ(ETH_IRQn, ...)` 固定中断归属核（见 [boards/dual/boot.c](../boards/dual/boot.c) 的 `route_eth()`）。
 
 #### 第二步：统一配置编译宏
 

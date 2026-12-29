@@ -12,7 +12,7 @@
 | [context.S](context.S) | 首次调度、主动切换、中断抢占和异常返回。按目标线程的 `call_frame` 恢复现场，再执行 `mret` |
 | [wch_user.h](wch_user.h) | 用户线程配置、对象授权表和 `wch_u_*` 接口 |
 | [user_irq.h](user_irq.h) | 混合态的 `wch_push_frame` 宏。在第一次写栈前用 `mscratch` 找回可信内核栈 |
-| [user.c](user.c) | 系统调用的参数检查、授权、阻塞和用户故障处理。H417 的 PMP 硬件配置见 [user_memory.c](../../../../soc/dual/user_memory.c) |
+| [user.c](user.c) | 系统调用的参数检查、授权、阻塞和用户故障处理。H417 的 PMP 硬件配置见 [user_memory.c](../../../../soc/ch32h4/user_memory.c) |
 
 默认跑纯 M 态。启用 `WCH_USER_MODE` 才链接 `user.c`。`WCH_FAST_SWITCH` 控制主动切换，`WCH_FAST_ECALL` 控制同步系统调用。手写汇编必须遵守当前 ABI，保留 s0～s11 和硬浮点下的 fs0～fs11。异步中断和用户故障仍用完整帧。
 

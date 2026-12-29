@@ -25,13 +25,13 @@
 
 CH592F 从应用 Flash 启动，系统时钟为 60 MHz。全速批量端点每包最多 64 B。[USBFS 单缓冲驱动](../ports/usbx/usbfs/README.md)用 16 位寄存器指定 DMA 地址，提交前先检查缓冲区是否完整落在 26 KiB SRAM 内。[构建脚本](../tools/single/prepare.py)把中断入口、USBFS 处理函数和收发线程切换时常用的代码放在 `.highcode` 段，启动时复制到 SRAM 执行。
 
-CH592F 和 CH585M 共用 [TMR2 空闲检测](../soc/single/usb_gap_tmr.c)。CH592F 在首个整包后等待 120 µs，后续整包将计时器重装为 200 µs。收到短包或填满缓冲区就立即交付数据。
+CH592F 和 CH585M 共用 [TMR2 空闲检测](../soc/ch5xx/usb_gap_tmr2.c)。CH592F 在首个整包后等待 120 µs，后续整包将计时器重装为 200 µs。收到短包或填满缓冲区就立即交付数据。
 
 Windows 主机已验证全速枚举、单向收发、整包往返和连续回显。接线、构建和串口识别见 [CDC ACM 回显](../examples/USBX/Device/CdcAcmEcho/README.md#ch592f)。
 
 ## CH585M 全速和高速 CDC ACM
 
-CH585M 实板分别从 SRAM 运行全速和高速镜像。Windows 主机已验证 P1 和 P4 的枚举、整包往返和大块数据回显。P1 用 [USBFS 单缓冲 DMA](../ports/usbx/usbfs/README.md)，批量端点最大包长为 64 B。P4 用 [USBHS 突发 DMA](../ports/usbx/usbhs/README.md#ch585m-p4-突发传输)，高速枚举时为 512 B。两个端口分别构建，都用 [TMR2](../soc/single/ch585/README.md) 检测整包后的空闲间隔。接线、供电、构建及串口识别见 [CDC ACM 回显](../examples/USBX/Device/CdcAcmEcho/README.md#ch585m)。
+CH585M 实板分别从 SRAM 运行全速和高速镜像。Windows 主机已验证 P1 和 P4 的枚举、整包往返和大块数据回显。P1 用 [USBFS 单缓冲 DMA](../ports/usbx/usbfs/README.md)，批量端点最大包长为 64 B。P4 用 [USBHS 突发 DMA](../ports/usbx/usbhs/README.md#ch585m-p4-突发传输)，高速枚举时为 512 B。两个端口分别构建，都用 [TMR2](../soc/ch5xx/README.md) 检测整包后的空闲间隔。接线、供电、构建及串口识别见 [CDC ACM 回显](../examples/USBX/Device/CdcAcmEcho/README.md#ch585m)。
 
 ## X315 P1 高速 CDC ACM
 
@@ -45,8 +45,8 @@ CH32X315MCU6 从 SRAM 运行时，Windows 确认 P1 以 USB 2.0 High-Speed 枚�
 
 ### 接入与收发
 
-1. 按 [USBX 示例总表](../examples/USBX/README.md)构建。移植到自己的 V3F 工程时，沿用[设备栈源文件清单](../cmake/usbx.cmake)、[H417 构建选项](../cmake/dual/usbx.cmake)、[ux_user.h](../configs/dual/ux_user.h) 和[公共配置](../configs/ux_device_common.h)。设备栈、驱动与应用共用 `UX_INCLUDE_USER_DEFINE_FILE`、`WCH_USBX`、`WCH_USBX_FS`、`WCH_USBX_H417` 和 `WCH_USBFS_RX_GAP`。WinUSB 另加 `WCH_USBX_WINUSB`。
-2. 加入[板级下拉与时钟](../boards/dual/usbfs.c)、[全速驱动](../ports/usbx/usbfs/README.md)、[TIM6 计时](../soc/dual/usbfs.c)和[中断向量](../soc/dual/usbfs_irq.S)。保留 SysTick0 作为 ThreadX 时基，独占 TIM6。在线程里完成 USBX 和类初始化，再调用 `wch_usbfs_start()`。启动后禁止用 EVT 的 SysTick 延时函数。
+1. 按 [USBX 示例总表](../examples/USBX/README.md)构建。移植到自己的 V3F 工程时，沿用[设备栈源文件清单](../cmake/usbx.cmake)、[H417 构建选项](../cmake/dual/usbx.cmake)和 [ux_user.h](../configs/ux_user.h)。保留 ThreadX 工程的 `WCH_SOC_CH32H4`，设备栈、驱动与应用统一定义 `UX_INCLUDE_USER_DEFINE_FILE`、`WCH_USBX`、`WCH_USBX_FS`、`WCH_USBX_H417` 和 `WCH_USBFS_RX_GAP`。WinUSB 另加 `WCH_USBX_WINUSB`。
+2. 加入[板级下拉与时钟](../boards/dual/usbfs.c)、[全速驱动](../ports/usbx/usbfs/README.md)、[TIM6 计时](../soc/ch32h4/usbfs_gap.c)和[中断向量](../soc/ch32h4/usbfs_irq.S)。[usb_gap_tim6.h](../soc/ch32h4/usb_gap_tim6.h) 和计时驱动放在同一目录。保留 SysTick0 作为 ThreadX 时基，独占 TIM6。在线程里完成 USBX 和类初始化，再调用 `wch_usbfs_start()`。启动后禁止用 EVT 的 SysTick 延时函数。
 3. 收发线程共用四块字对齐的 1 KiB 缓冲。设备未配置时接收线程等待信号量，配置后读请求等待首包，空闲时不再每 2 ms 超时返回。短包或满块立即交付。收到 64 B 整包且仍有空间时，重启 TIM6 单次计时，包间空闲达到 155 µs 后交付已收字节。这个间隔不能用作业务消息边界。
 4. Release 默认开启 `WCH_USBFS_FAST_IRQ`。仅连续整包续传可在关中断期间更新 DMA 和 DATA 位并直接返回。硬浮点构建保护调用者的浮点寄存器和 FCSR。末包、控制请求、复位及 TIM6 到期都经过 ThreadX 统一入口。调试、无优化、TraceX 或显式关闭快入口时，全部走常规路径。
 
@@ -91,7 +91,9 @@ CH32X315MCU6 从 SRAM 运行时，Windows 确认 P1 以 USB 2.0 High-Speed 枚�
 
 主工程的 [CDC ACM](../examples/USBX/Device/CdcAcmEcho/example.c) 与 [WinUSB](../examples/USBX/Device/WinUsbBulk/example.c) 回显示例交替使用双缓冲块。高速协商成功后，批量 OUT 和 IN 最大包长均为 512 B。OUT 等待首包时不轮询，收到短包就交付。若首包是整包且仍有空间，驱动继续用突发 DMA 接收。收满、收到短包或检测到空闲时，线程按实际长度回送。
 
-[H417 构建配置](../cmake/dual/usbx.cmake)选择 `WCH_USBX_PORT=HS` 并定义 `WCH_USBX_H417`。[公共构建脚本](../cmake/usbx.cmake)为突发 DMA 定义 `WCH_USBX_HS`、`WCH_USBHS_BURST` 和 `WCH_USBHS_RX_GAP`。移植时为 USBHS 保留 TIM6，ThreadX 节拍可用 V3F 的 SysTick0 或 V5F 的 SysTick1。[USBX 公共初始化](../examples/USBX/common/ux_example_common.c)用 `wch_usbhs_set_rx_gap(40)` 设置收包间隔。首个整包到达且缓冲区仍有空间时，[驱动](../ports/usbx/usbhs/usbhs_burst_dma.c)启动 TIM6 单次计时。40 µs 后若接收长度有增长就重新计时。这个间隔只用于交付未满的缓冲区，应用协议需要自行约定消息长度或分隔符。
+[H417 构建配置](../cmake/dual/usbx.cmake)选择 `WCH_USBX_PORT=HS` 并定义 `WCH_USBX_H417`。[公共构建脚本](../cmake/usbx.cmake)为突发 DMA 定义 `WCH_USBX_HS`、`WCH_USBHS_BURST` 和 `WCH_USBHS_RX_GAP`。移植时保留 `WCH_SOC_CH32H4`，编入[板级 usbhs.c](../boards/dual/usbhs.c)、[TIM6 驱动](../soc/ch32h4/usbhs_gap.c)和[中断向量](../soc/ch32h4/usbhs_irq.S)。[usb_gap_tim6.h](../soc/ch32h4/usb_gap_tim6.h) 和计时驱动放在同一目录。
+
+USBHS 独占 TIM6，ThreadX 节拍可用 V3F 的 SysTick0 或 V5F 的 SysTick1。[USBX 公共初始化](../examples/USBX/common/ux_example_common.c)用 `wch_usbhs_set_rx_gap(40)` 设置收包间隔。首个整包到达且缓冲区仍有空间时，[驱动](../ports/usbx/usbhs/usbhs_burst_dma.c)启动 TIM6 单次计时。40 µs 后若接收长度有增长就重新计时。这个间隔只用于交付未满的缓冲区，应用协议需要自行约定消息长度或分隔符。
 
 P2 与 X315 共用突发接收逻辑。切换 EP1 OUT 时，驱动在 NAK 期间同步设置 `UEP_RX_BURST` 和 `UEP_RX_RES_MODE`。普通回显沿用 USBX 自动补 ZLP 的方式。主机能持续提交读请求时，可选 [`dual-usbx-hs-stream`](../examples/USBX/Device/CdcAcmEcho/README.md#连续回显) 让满块之间直接续发。下文的历史实测未覆盖这两项改动。
 
@@ -178,29 +180,32 @@ cmake --build --preset $preset
 #### 第一步：准备文件
 
 - USBX 官方源码（`v6.5.2.202603_rel`）：头文件加 `common/core/inc` 和 `ports/generic/inc`（用 CDC ACM 再加 `common/usbx_device_classes/inc`）；源文件只编设备栈需要的 `common/core/src/` 下 `ux_system_*.c`、`ux_utility_*.c`、`ux_trace_*.c`、`ux_device_stack_*.c`（用 CDC ACM 再加 `common/usbx_device_classes/src/ux_device_class_cdc_acm_*.c`）。
-- 保留 [configs/single/ux_user.h](../configs/single/ux_user.h) 与 [configs/ux_device_common.h](../configs/ux_device_common.h) 的相对目录。两个端口都要用 [usb_phy.h](../boards/single/ch32v317/usb_phy.h) 和 ThreadX 的 `wch_fault.h`。
+- 把 `configs/` 加入头文件搜索路径。P4 和 P6 共用 [ux_user.h](../configs/ux_user.h)、[usb_phy.h](../boards/single/ch32v317/usb_phy.h) 和 ThreadX 的 `wch_fault.h`。
 - P4 和 P6 共用 [ports/usbx/](../ports/usbx/README.md) 下的四个头文件 [dcd_state.h](../ports/usbx/dcd_state.h)、[dcd_requests.h](../ports/usbx/dcd_requests.h)、[dcd_transfer.h](../ports/usbx/dcd_transfer.h)、[dcd_control.h](../ports/usbx/dcd_control.h)。保留这四个文件与端口子目录的相对位置。
-- P4 高速口编译 [板级 usbhs.c](../boards/single/ch32v317/usbhs.c) 和 [USBHS 双缓冲驱动](../ports/usbx/usbhs/usbhs_pingpong_dma.c)。保留驱动同目录下的 [wch_usbhs.h](../ports/usbx/usbhs/wch_usbhs.h) 和 [usbhs_common.h](../ports/usbx/usbhs/usbhs_common.h)。启用整包空闲检测时，再加入 [TIM2 驱动](../soc/single/ch32v317/usbhs.c)和[共用计时代码](../soc/single/usb_gap.h)。
+- P4 高速口编译 [板级 usbhs.c](../boards/single/ch32v317/usbhs.c) 和 [USBHS 双缓冲驱动](../ports/usbx/usbhs/usbhs_pingpong_dma.c)。保留驱动同目录下的 [wch_usbhs.h](../ports/usbx/usbhs/wch_usbhs.h) 和 [usbhs_common.h](../ports/usbx/usbhs/usbhs_common.h)。启用整包空闲检测时，再编入 [TIM2 驱动](../soc/ch32v317/usbhs_gap.c)，保留它引用的 [../common/usb_gap_tim2.h](../soc/common/usb_gap_tim2.h) 的相对路径。
 - P6 全速口编译 [板级 usbfs.c](../boards/single/ch32v317/usbfs.c) 和 [USBFS 单缓冲驱动](../ports/usbx/usbfs/usbfs_packet_dma.c)。保留驱动同目录下的 [wch_usbfs.h](../ports/usbx/usbfs/wch_usbfs.h) 和 [usbfs_regs_ch32.h](../ports/usbx/usbfs/usbfs_regs_ch32.h)。
 
 #### 第二步：加编译宏与绑定中断
 
 全局定义 `UX_INCLUDE_USER_DEFINE_FILE` 和 `WCH_USBX`。P4 加 `WCH_USBX_HS` 与 `WCH_USBHS_PINGPONG`，启用 TIM2 时再加 `WCH_USBHS_RX_GAP`。P6 加 `WCH_USBX_FS`。复用示例 WinUSB 类时加 `WCH_USBX_WINUSB`。
 
-编译 [vectors.S](../soc/single/vectors.S) 时也要传入所选端口的宏。旧版 V317 单口工程仍可使用 `WCH_USBHS_DOUBLE_BUFFER`，[USBHS 头文件](../ports/usbx/usbhs/wch_usbhs.h)会将它映射到 `WCH_USBHS_PINGPONG`。重新导出 MRS3 工程前，先用当前 CMake 配置更新编译清单。旧双口宏 `WCH_USBX_DUAL` 已停用，P4 和 P6 需分别构建。
+编译 [vectors.S](../soc/common/vectors.S) 时，传入与 C 代码相同的端口宏。这个文件已绑定所选 USB 口和可选的 TIM2 中断，不要重复定义这些向量。旧版 V317 单口工程仍可使用 `WCH_USBHS_DOUBLE_BUFFER`，[USBHS 头文件](../ports/usbx/usbhs/wch_usbhs.h)会将它映射到 `WCH_USBHS_PINGPONG`。重新导出 MRS3 工程前，先用当前 CMake 配置更新编译清单。旧双口宏 `WCH_USBX_DUAL` 已停用，P4 和 P6 需分别构建。
 
-在大写 `.S` 汇编文件里绑定中断。初次移植先用统一入口：
+如果工程自行维护向量表，没有编入上述 `vectors.S`，可在扩展名为 `.S` 的汇编文件中按端口绑定中断。初次移植先用统一入口。
 
 ```asm
 #include "wch_irq.h"
-    WCH_THREADX_IRQ USBHS_IRQHandler, wch_usbhs_isr   /* 高速口 */
+#ifdef WCH_USBX_FS
+    WCH_THREADX_IRQ USBFS_IRQHandler, wch_usbfs_isr
+#elif defined(WCH_USBX_HS)
+    WCH_THREADX_IRQ USBHS_IRQHandler, wch_usbhs_isr
 #ifdef WCH_USBHS_RX_GAP
     WCH_THREADX_IRQ TIM2_IRQHandler, wch_hs_gap_isr
 #endif
-    /* WCH_THREADX_IRQ USBFS_IRQHandler, wch_usbfs_isr   全速口 */
+#endif
 ```
 
-枚举和收发稳定后，如果满足“纯整数 M 态且关闭 TraceX”，需要更高高速吞吐时再对照 [soc/single/vectors.S](../soc/single/vectors.S) 移入 `WCH_USBHS_FAST_IRQ` 快速续传汇编并定义该宏。
+P4 枚举和收发稳定后，纯整数 M 态的非复合设备可以启用快速续传。[单核构建脚本](../cmake/single/usbx.cmake)还要求开启 `WCH_FAST_SWITCH` 并关闭 TraceX。自行维护向量表时，按 [soc/common/vectors.S](../soc/common/vectors.S) 中的 `WCH_USBHS_FAST_IRQ` 分支替换上面的 USBHS 入口，再定义该宏。
 
 #### 第三步：在线程里按顺序启动
 

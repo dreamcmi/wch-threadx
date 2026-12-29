@@ -23,9 +23,9 @@
 
 每个分区第一个 4 KiB 块保留给卷标识。首次打开前由底层驱动检查空白状态。只有 FileX 完成格式化后才写入标识。未知内容、格式化中断或已有卷打开失败均交由调用者处理。分区至少 5 块，逻辑扇区数至少 8，最多为 `(物理块数 - 3) × 7`，给块回收留出至少两块。
 
-其余块交给 LevelX。一个块内有一个 512 B 的头部和七个数据扇区。LevelX 的基址仅用于换算偏移，两种介质都通过回调访问。禁止打开 `LX_DIRECT_READ`。移植时保持上游库和应用共用 [lx_user.h](../../configs/single/lx_user.h) 和 [fx_user.h](../../configs/single/fx_user.h)。
+其余块交给 LevelX。一个块内有一个 512 B 的头部和七个数据扇区。LevelX 的基址仅用于换算偏移，两种介质都通过回调访问。禁止打开 `LX_DIRECT_READ`。移植时保持上游库和应用共用 [lx_user.h](../../configs/lx_user.h) 和 [fx_user.h](../../configs/fx_user.h)。
 
-- [片内 Flash](../../soc/single/ch32v30x/README.md#ch32v307rc-内部-flash) 在芯片层转换擦除值和块头记录。物理编码依赖当前版本 LevelX 的布局，改扇区或块大小时须重新核对。
+- [片内 Flash](../../soc/ch32v30x/README.md#ch32v307rc-内部-flash) 在芯片层转换擦除值和块头记录。物理编码依赖当前版本 LevelX 的布局，改扇区或块大小时须重新核对。
 - [外部 SPI NOR](../storage/spi_nor.c) 直接保存 LevelX 格式。写操作按页拆分，先检查目标位能否从 1 变为 0，再读回比对。擦除后复读整个 4 KiB 块。长时间忙时通过板级回调让出处理器。
 
 见[启动计数示例](../../examples/FileX/Storage/NorFlash/README.md)、[文件重挂载示例](../../examples/LevelX/FileX/NorFileSystem/README.md)和[使用说明](../../docs/levelx.md)。

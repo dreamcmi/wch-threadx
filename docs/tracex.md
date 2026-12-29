@@ -10,7 +10,7 @@ TraceX 不需要接串口，也不用另加通信协议。ThreadX 自带的事�
 
 [TraceX 独立示例](../examples/TraceX/README.md)默认自行管理缓冲区与启停。在其他示例上追加 `-DWCH_TRACE=ON` 时，青稞端口通过 [tx_port.h](../ports/threadx/qingke/tx_port.h) 的 `TX_PORT_SPECIFIC_POST_INITIALIZATION` 钩子，在 `tx_application_define()` 之前自动调用 `wch_trace_init()`，开始记录到 `wch_trace_buffer`。
 
-时间戳支持两种模式。默认的 `timer` 模式直接读当前节拍计数器，不另占硬件定时器，靠 [trace_clock.h](../soc/trace_clock.h) 把已处理的整拍数、挂起拍和拍内计数拼成 32 位值（V103 单独读连续运行的 SysTick）。算时间间隔时取无符号 32 位差值再除以频率：H4 SysTick 为 `HCLKClock`，单核 SysTick 为 `wch_timer_hz`（V103 除以 8），TIM 为 `1,000,000`，CH5xx TMR 为 `wch_timer_hz`。改用 `sequence` 模式则不读计数器，每条事件序号加 1，只看先后顺序。
+时间戳支持两种模式。默认的 `timer` 模式直接读当前节拍计数器，不另占硬件定时器，靠 [trace_clock.h](../soc/common/trace_clock.h) 把已处理的整拍数、挂起拍和拍内计数拼成 32 位值（V103 单独读连续运行的 SysTick）。算时间间隔时取无符号 32 位差值再除以频率：H4 SysTick 为 `HCLKClock`，单核 SysTick 为 `wch_timer_hz`（V103 除以 8），TIM 为 `1,000,000`，CH5xx TMR 为 `wch_timer_hz`。改用 `sequence` 模式则不读计数器，每条事件序号加 1，只看先后顺序。
 
 单核芯片、H417 双核（各运行核缓冲区独立）、[FileX RAM 盘](filex.md)、NetX Duo 示例和 USBX 回显示例都能开启追踪。需要按目标 RAM 余量选择缓冲大小。
 
@@ -66,7 +66,7 @@ cmake --build --preset dual-trace
 如果工程已经接好本仓库的青稞 ThreadX 端口，接入 TraceX 分三步：
 
 1. 给 ThreadX 内核、青稞端口和应用统一加上宏：`TX_ENABLE_EVENT_TRACE`、`WCH_TRACE_BYTES=8192`（4 字节对齐，至少装下 `48 + 48 * 对象数 + 64` 字节）、`WCH_TRACE_OBJECTS=16`（按同时存在的线程、队列、信号量、互斥锁、定时器峰值留余量）。用硬件时间戳再加 `WCH_TRACE_TIMER`，不加就走 `sequence` 序号模式。
-2. 开启 `WCH_TRACE_TIMER` 时，把 `soc/trace_clock.h` 拷进工程，在节拍驱动 `tick.c` 里定义 `WCH_TRACE_HZ`、`WCH_TRACE_PENDING`、`WCH_TRACE_COUNT` 后 `#include "trace_clock.h"`（参考 `soc/single/tick.c` 或 `soc/dual/tick.c`），提供 `ULONG wch_trace_timestamp(void)`。自己实现也行，但函数里不能改写计数器，也不能清中断标志。
+2. 开启 `WCH_TRACE_TIMER` 时，把 [trace_clock.h](../soc/common/trace_clock.h) 拷进工程。在 `tick.c` 里先定义 `WCH_TRACE_HZ`、`WCH_TRACE_PENDING` 和 `WCH_TRACE_COUNT`，再引入这个头文件提供的 `ULONG wch_trace_timestamp(void)`。[单核的 tick.c](../soc/common/tick.c) 用 `#include "trace_clock.h"`，[H4 的 tick.c](../soc/ch32h4/tick.c) 用 `#include "../common/trace_clock.h"`。移动文件后记得调整相对路径。自己实现也行，但函数里不能改写计数器，也不能清中断标志。
 3. 不要在应用里重复调用 `tx_trace_enable()`。`ports/threadx/qingke/dispatch.c` 里的 `wch_trace_init()` 会在 `tx_application_define()` 之前自动调一次。如果想在应用层自己管缓冲区和启停，去掉 `WCH_TRACE_BYTES` 宏，改在 `tx_application_define()` 里手动分配数组并调用 `tx_trace_enable()`。
 
 ### 3. 导出 `.trx` 文件与排错

@@ -13,14 +13,14 @@
 
 ## 主要 API
 
-- `amp_poll()`（[soc/dual/platform.h](../../../../soc/dual/platform.h) / [soc/dual/amp.c](../../../../soc/dual/amp.c)）
+- `amp_poll()`（[soc/ch32h4/platform.h](../../../../soc/ch32h4/platform.h) / [soc/ch32h4/amp.c](../../../../soc/ch32h4/amp.c)）
 - `tx_thread_create()` / `tx_thread_sleep()`
 - M/U 模式下额外使用：`wch_user_thread_create()`、`wch_u_sleep()`、`wch_u_queue_send()`
 
 ## 依赖组件
 
 - ThreadX
-- CH32H417 双核 AMP 驱动（`soc/dual/amp.c`，由 `cmake/dual/images.cmake` 为 `amp_v3f` / `amp_v5f` 自动链接）
+- CH32H417 双核 AMP 驱动（`soc/ch32h4/amp.c`，由 `cmake/dual/images.cmake` 为 `amp_v3f` / `amp_v5f` 自动链接）
 
 ## 必要配置宏
 

@@ -8,8 +8,8 @@
 
 ## 中断与链路
 
-- [单核向量](../../../soc/single/vectors.S)与[双核向量](../../../soc/dual/vectors.S)通过统一的 ThreadX 入口调用 `wch_eth_isr()`。ISR 确认中断并调用 `_nx_ip_driver_deferred_processing()`，包处理在 IP 线程的 `NX_LINK_DEFERRED_PROCESSING` 命令内完成。
-- [CH32V30x 芯片层](../../../soc/single/ch32v30x/README.md)与[H4 双核芯片层](../../../soc/dual/README.md)通过 `ethernet.h` 提供 ETH 寄存器定义、收发选项、MAC 初始化和 PHY 接口。端口使用 16 字节描述符，按 OWN 位交接缓冲区。发送及 V307 / V317 接收用链式描述符，H417 接收采用连续环。
+- [单核向量](../../../soc/common/vectors.S)与[双核向量](../../../soc/ch32h4/vectors.S)通过统一的 ThreadX 入口调用 `wch_eth_isr()`。ISR 确认中断并调用 `_nx_ip_driver_deferred_processing()`，包处理在 IP 线程的 `NX_LINK_DEFERRED_PROCESSING` 命令内完成。
+- [CH32V30x 芯片层](../../../soc/ch32v30x/README.md)与[H4 双核芯片层](../../../soc/ch32h4/README.md)通过 `ethernet.h` 提供 ETH 寄存器定义、收发选项、MAC 初始化和 PHY 接口。端口使用 16 字节描述符，按 OWN 位交接缓冲区。发送及 V307 / V317 接收用链式描述符，H417 接收采用连续环。
 - 应用线程约每 10 ms 调用 `nx_ip_driver_direct_command()` 发送 `WCH_NETX_POLL`，与 IP 线程共用 NetX 的互斥保护。[V307](../../../boards/single/ch32v307/README.md)、[V317](../../../boards/single/ch32v317/README.md) 和 [H417](../../../boards/dual/README.md) 各自推进协商。断链、PHY 读取失败、DMA 总线错误或发送下溢时先停 MAC，再收回所有在途包，重建描述符后重新协商。
 
 ## IPv4 组播

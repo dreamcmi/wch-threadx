@@ -22,7 +22,9 @@
 
 默认查找 MounRiver Studio 3 自带的工具链。H417 使用 GCC 12，其他安装位置可设置 `WCH_GCC_BIN`，指向包含 `riscv-wch-elf-gcc.exe` 的目录。
 
-板型清单的 `series` 决定从 `single/` 还是 `dual/` 加载各层代码。`dual-release`、`dual-debug`、`dual-user`、`dual-netx` 默认选择 CH32H417QEU6，`h417-*` 兼容预设继承对应配置，构建目录沿用各自的预设名。
+板型清单中的 `series` 决定构建脚本用 [single/](single/README.md) 还是 [dual/](dual/README.md)。板级代码和工具也按核数分组。[芯片层](../soc/README.md)按芯片系列组织，共用代码放在 [soc/common/](../soc/common/README.md)。各组件的配置头集中在 [configs/](../configs/README.md)。
+
+`dual-release`、`dual-debug`、`dual-user`、`dual-netx` 默认选择 CH32H417QEU6，`h417-*` 兼容预设继承对应配置，构建目录沿用各自的预设名。
 
 单核与双核的示例预设见 [CMakePresets.json](../CMakePresets.json)。新板需要提供哪些文件见[新增目标](../docs/add-target.md)。
 

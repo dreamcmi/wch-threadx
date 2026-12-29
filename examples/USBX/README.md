@@ -67,9 +67,9 @@ CH32V317WCU6 的 P4/P6 有 [CDC 与 WinUSB 回显实测](../../docs/usbx.md)。�
 | 目标芯片 | USB 端口 | 引脚与时钟要点 | 现有 DCD 能力边界 |
 | --- | --- | --- | --- |
 | **CH592F** | USBFS（`single-usbx-ch592f-fs`） | [PB10 接 D−，PB11 接 D+](../../boards/single/ch592/README.md)。系统时钟 60 MHz，TMR2 检测空闲 | 仅 CDC ACM，纯 M 态，单缓冲 DMA |
-| **CH585M** | P1（USBFS）或 P4（USBHS） | P1 单缓冲 DMA，P4 突发 DMA。两个口都用 [TMR2 检测空闲](../../soc/single/ch585/README.md) | 仅 CDC ACM，纯 M 态，[连续回显](Device/CdcAcmEcho/README.md#连续回显)仅限 P4 |
+| **CH585M** | P1（USBFS）或 P4（USBHS） | P1 单缓冲 DMA，P4 突发 DMA。两个口都用 [TMR2 检测空闲](../../soc/ch5xx/README.md) | 仅 CDC ACM，纯 M 态，[连续回显](Device/CdcAcmEcho/README.md#连续回显)仅限 P4 |
 | **CH32X315MCU6** | P1（USBHS，`single-usbx-x315`） | EP1 OUT 和 EP2 IN 使用突发 DMA，TIM2 检测空闲。普通回显用两块 4 KiB 缓冲，[连续回显](Device/CdcAcmEcho/README.md#ch32x315mcu6)用两块 10.5 KiB 缓冲 | 仅 CDC ACM，纯 M 态，空闲时禁用 `WFI` |
-| **CH32V317WCU6**（32 KiB SRAM） | P4（USBHS，`-DWCH_USBX_PORT=HS`） | 双缓冲 DMA。CDC ACM 回显默认用 [TIM2 检测空闲](../../soc/single/ch32v317/README.md)。端点号上限 15，实际数量受 `UX_MAX_DEVICE_ENDPOINTS` 限制 | 支持控制、批量和中断传输。无等时或同号双向端点 |
+| **CH32V317WCU6**（32 KiB SRAM） | P4（USBHS，`-DWCH_USBX_PORT=HS`） | 双缓冲 DMA。CDC ACM 回显默认用 [TIM2 检测空闲](../../soc/ch32v317/README.md)。端点号上限 15，实际数量受 `UX_MAX_DEVICE_ENDPOINTS` 限制 | 支持控制、批量和中断传输。无等时或同号双向端点 |
 | **CH32V317WCU6**（32 KiB SRAM） | P6（USBFS，`-DWCH_USBX_PORT=FS`） | 48 MHz 时钟，单缓冲 DMA | 支持 EP1~EP3，OUT 端点最大包长固定 64 B；不支持 ISO |
 | **CH32H417QEU6** | P1（USBFS，preset `dual-usbx-fs`） | V3F 单核运行，独占 TIM6 做满包空闲交付 | 支持 EP1~EP3，OUT 固定 64 B。音视频示例开启等时 IN² |
 | **CH32H417QEU6** | P2（USBHS，`dual-usbx-hs` 或[连续回显](Device/CdcAcmEcho/README.md#连续回显)预设 `dual-usbx-hs-stream`） | 与调试口共用 **PB8/PB9**，启动延时 5 秒。V5F 的静态 DMA 缓冲须用 `WCH_USBHS_DMA` 放入 `.usb_dma` | EP1～EP7 各限一个方向，按配置的端点预算建立。EP1 OUT 和 EP2 IN 支持 60 KiB 突发 DMA，其他端点逐包收发。不支持 ISO |
@@ -85,7 +85,7 @@ CH32V317WCU6 的 P4/P6 有 [CDC 与 WinUSB 回显实测](../../docs/usbx.md)。�
 本仓库仅提供 Device 模式。若需扩展到主机、双角色或 SD 卡，可按以下步骤核对依赖。
 
 1. **USBX Host（主机模式）**
-   - [设备公共配置](../../configs/ux_device_common.h)定义了 `UX_DEVICE_SIDE_ONLY`。[构建脚本](../../cmake/usbx.cmake)编入设备栈 `ux_device_stack_*.c` 和设备类 `usbx_device_classes`。仓库尚未实现 WCH USBHS 和 USBFS 的主机控制器驱动（HCD）。
+   - [设备公共配置](../../configs/ux_user.h)定义了 `UX_DEVICE_SIDE_ONLY`。[构建脚本](../../cmake/usbx.cmake)编入设备栈 `ux_device_stack_*.c` 和设备类 `usbx_device_classes`。仓库尚未实现 WCH USBHS 和 USBFS 的主机控制器驱动（HCD）。
    - **后续接入步骤**：
      1. 取消 `UX_DEVICE_SIDE_ONLY`，在 `cmake/usbx.cmake` 中编入 `common/core/src/ux_host_stack_*.c` 及所需主机类（`common/usbx_host_classes/src/ux_host_class_{hub,hid,cdc_acm,storage}_*.c`）。
      2. 在 `ports/usbx/` 下参考 CH32V307EVT-3.22 或 CH32H417EVT-1.81 的 USB Host 例程实现 WCH HCD，处理传输、端口状态、复位、根集线器插拔检测与帧调度。

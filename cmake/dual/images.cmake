@@ -4,7 +4,7 @@
 
 set(kernel_V3F threadx)
 set(kernel_V5F threadx)
-target_compile_definitions(abi INTERFACE WCH_BOARD_ID=${WCH_TARGET})
+target_compile_definitions(abi INTERFACE WCH_BOARD_ID=${WCH_TARGET} WCH_SOC_CH32H4)
 if(NOT WCH_TARGET STREQUAL "ch32h417qeu6")
     target_compile_definitions(abi INTERFACE WCH_H4_NO_UART)
 endif()

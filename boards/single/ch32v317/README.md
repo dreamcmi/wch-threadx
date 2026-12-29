@@ -31,7 +31,7 @@
 
 - `wch_eth_init()` 使用 HCLK 96 MHz、MDC 分频 42。PREDIV2 取 1，PLL3 将 8 MHz 倍频至 100 MHz。锁定后至少等 300 µs 再复位 MAC，复位地址 1 的 PHY 后至少等 1 ms，再设置中继模式及 RMII 收发时钟。短等待不改写 SysTick。
 - `wch_eth_link()` 每 10 ms 维护极性、掉电唤醒和百兆信号有效性，每秒查询基本状态。协商成功后按 BCR 设置速率和双工。约 1.22 s 的掉电时间分多次轮询完成。链路断开时 `wch_eth_stop()` 复位 MAC，由[ETH 端口](../../../ports/netxduo/eth/README.md)重建描述符。请勿在其他线程或中断并发访问 PHY 页寄存器。
-- [`wch_eth_phy_read()`](../../../soc/single/ch32v30x/ethernet_common.c) 单独返回读事务结果。仅在读取成功时才按 `PHY_ANLPAR` 为零处理固定速率对端。MDIO 忙、读超时或全 1 无应答时停止本轮操作，重新初始化时先切回第 0 页。
+- [`wch_eth_phy_read()`](../../../soc/ch32v30x/ethernet_common.c) 单独返回读事务结果。仅在读取成功时才按 `PHY_ANLPAR` 为零处理固定速率对端。MDIO 忙、读超时或全 1 无应答时停止本轮操作，重新初始化时先切回第 0 页。
 - 接通后可在电脑查看协商速率。板端 `ETH->MACCR` 位 14 为 1 表示百兆，位 11 为 1 表示全双工。链路速率和应用层回显吞吐量分别计量。
 
 ## 调试时无法重新协商

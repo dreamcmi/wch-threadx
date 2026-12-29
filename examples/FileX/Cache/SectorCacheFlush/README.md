@@ -25,7 +25,7 @@
 
 ## 必要配置宏
 
-- `FX_MAX_SECTOR_CACHE`（默认由 `fx_user.h` 配置为 4 或 8）
+- `FX_MAX_SECTOR_CACHE`（[fx_user.h](../../../../configs/fx_user.h) 在 H4 上默认为 8，其他目标默认为 4）
 
 ## 硬件要求
 

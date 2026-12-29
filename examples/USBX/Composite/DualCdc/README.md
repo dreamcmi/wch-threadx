@@ -21,7 +21,8 @@
 
 ## 必要配置宏
 
-由 `cmake/usbx.cmake` 与 `configs/*/ux_user.h` 自动装配：
+[构建脚本](../../../../cmake/usbx.cmake)和 [ux_user.h](../../../../configs/ux_user.h) 共同设置以下宏。
+
 - `UX_MAX_SLAVE_CLASS_DRIVER=3`、`UX_MAX_SLAVE_INTERFACES=4`、`UX_MAX_DEVICE_INTERFACES=4`、`UX_MAX_DEVICE_ENDPOINTS=6`
 - `UX_DEVICE_ENDPOINT_BUFFER_OWNER=1`、`UX_DEVICE_CLASS_CDC_ACM_ZERO_COPY`、`UX_DEVICE_CLASS_CDC_ACM_TRANSMISSION_DISABLE`
 - `UX_DEVICE_CLASS_CDC_ACM_WRITE_AUTO_ZLP` 在两路整包回显后自动补发零长度包，结束主机的变长读请求。

@@ -11,4 +11,4 @@
 | P1 全速 | PB10 / PB11 | [usbfs.c](usbfs.c) 的 `wch_usbfs_clock_init()` | 使能 `RB_PIN_USB_EN`，不强制上拉 D+ |
 | P4 高速 | PB12 / PB13 | [usbhs.c](usbhs.c) 的 `wch_usbhs_clock_init()` | 先开启 USBHS PHY 的独立 PLL，再使能 `RB_PIN_USB2_EN` |
 
-接线和供电见 [CDC ACM 回显示例](../../../examples/USBX/Device/CdcAcmEcho/README.md#ch585m)。两种镜像都用 [TMR2](../../../soc/single/ch585/README.md) 检测整包后的空闲间隔。
+接线和供电见 [CDC ACM 回显示例](../../../examples/USBX/Device/CdcAcmEcho/README.md#ch585m)。两种镜像都用 [TMR2](../../../soc/ch5xx/README.md) 检测整包后的空闲间隔。

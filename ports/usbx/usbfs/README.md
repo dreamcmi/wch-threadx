@@ -10,10 +10,10 @@
 
 | 芯片 | 板级初始化 | 中断绑定 | 寄存器和时序依据 |
 | --- | --- | --- | --- |
-| CH585M | [P1 引脚和时钟检查](../../../boards/single/ch585/usbfs.c) | [USB 和 TMR2](../../../soc/single/vectors.S) | CH585EVT-1.9 的 `CH585SFR.h` 和 `MSC_U-Disk_FS` |
-| CH592F | [PB10、PB11 和时钟检查](../../../boards/single/ch592/usbfs.c) | [USB 和 TMR2](../../../soc/single/vectors.S) | CH592EVT-1.9 的 `CH592SFR.h`、`CH59x_usbdev.c` 和 `USB/Device/COM` |
-| CH32V317 | [P6 时钟](../../../boards/single/ch32v317/usbfs.c) | [单核向量](../../../soc/single/vectors.S) | 《CH32FV2x_V3x 参考手册》第 23 章、[CH32V307EVT-3.22](https://www.wch.cn/downloads/CH32V307EVT_ZIP.html) 的 `SimulateCDC` 和 `CH372Device_Double_Buffering` |
-| CH32H417 | [P1 受电端下拉与时钟](../../../boards/dual/usbfs.c) | [V3F USBFS 和 TIM6 向量](../../../soc/dual/usbfs_irq.S) | 《CH32H417 参考手册》第 26 章、CH32H417EVT-1.81 的 `USBFS/DEVICE/SimulateCDC` 和 `CH372Device` |
+| CH585M | [P1 引脚和时钟检查](../../../boards/single/ch585/usbfs.c) | [USB 和 TMR2](../../../soc/common/vectors.S) | CH585EVT-1.9 的 `CH585SFR.h` 和 `MSC_U-Disk_FS` |
+| CH592F | [PB10、PB11 和时钟检查](../../../boards/single/ch592/usbfs.c) | [USB 和 TMR2](../../../soc/common/vectors.S) | CH592EVT-1.9 的 `CH592SFR.h`、`CH59x_usbdev.c` 和 `USB/Device/COM` |
+| CH32V317 | [P6 时钟](../../../boards/single/ch32v317/usbfs.c) | [单核向量](../../../soc/common/vectors.S) | 《CH32FV2x_V3x 参考手册》第 23 章、[CH32V307EVT-3.22](https://www.wch.cn/downloads/CH32V307EVT_ZIP.html) 的 `SimulateCDC` 和 `CH372Device_Double_Buffering` |
+| CH32H417 | [P1 受电端下拉与时钟](../../../boards/dual/usbfs.c) | [V3F USBFS 和 TIM6 向量](../../../soc/ch32h4/usbfs_irq.S) | 《CH32H417 参考手册》第 26 章、CH32H417EVT-1.81 的 `USBFS/DEVICE/SimulateCDC` 和 `CH372Device` |
 
 ## 接入
 
@@ -29,7 +29,7 @@ USBFS 只使用全速设备框架。设备限定符和另一速度配置请求�
 
 | 示例地址 | 用途 | 最大包长 |
 | --- | --- | --- |
-| EP0 | 控制传输。[公共配置](../../../configs/ux_device_common.h)将数据阶段的容量设为 256 B，[构建脚本](../../../cmake/usbx.cmake)可按示例调整 | 64 B |
+| EP0 | 控制传输。[公共配置](../../../configs/ux_user.h)将数据阶段的容量设为 256 B，[构建脚本](../../../cmake/usbx.cmake)可按示例调整 | 64 B |
 | 0x01 | 批量 OUT，主机写入 | 64 B |
 | 0x82 | 批量 IN，主机读取 | 64 B |
 | 0x83 | CDC ACM 预留的中断 IN | 16 B |
@@ -49,7 +49,7 @@ USBFS 每个端点号只有一个 DMA 基址。双缓冲模式要求两块相邻
 
 每个端点的 IN 和 OUT 共用一个控制字节。写 EP0 某一方向的应答和 DATA 位时，驱动保留另一方向的状态。若 SETUP 与上一笔数据端点事务同时挂起，先结算数据端点，再处理新的控制请求。
 
-[CH585M](../../../examples/USBX/Device/CdcAcmEcho/README.md#ch585m) 和 [CH592F](../../../examples/USBX/Device/CdcAcmEcho/README.md#ch592f) 的 CDC ACM 回显都通过 ThreadX 统一入口处理 USB 和 [TMR2](../../../soc/single/usb_gap_tmr.c) 中断，不启用 H417 的快速入口和等时 IN。EP1 OUT 收到 64 B 整包且读请求尚未收满时，驱动重启 TMR2。CH585M 每次等待 155 µs。CH592F 首次启动计时器时等待 120 µs，连续收到整包时每次等待 200 µs。计时到期且没有新包时，按实际接收长度完成请求。
+[CH585M](../../../examples/USBX/Device/CdcAcmEcho/README.md#ch585m) 和 [CH592F](../../../examples/USBX/Device/CdcAcmEcho/README.md#ch592f) 的 CDC ACM 回显都通过 ThreadX 统一入口处理 USB 和 [TMR2](../../../soc/ch5xx/usb_gap_tmr2.c) 中断，不启用 H417 的快速入口和等时 IN。EP1 OUT 收到 64 B 整包且读请求尚未收满时，驱动重启 TMR2。CH585M 每次等待 155 µs。CH592F 首次启动计时器时等待 120 µs，连续收到整包时每次等待 200 µs。计时到期且没有新包时，按实际接收长度完成请求。
 
 ## 等时 IN
 
@@ -66,6 +66,6 @@ USBFS 每个端点号只有一个 DMA 基址。双缓冲模式要求两块相邻
 
 H417 使用 V3F 单核，控制线程栈为 4096 B。EP1、EP2 的发送长度寄存器按字节访问，EP3 按半字访问。EP1 OUT 的读请求可设置为 `UX_WAIT_FOREVER`，没有数据时线程阻塞，计时器停止。V317 保留原有的 USBX 请求超时处理，不占用 TIM6。
 
-- EP1 收到短包、零长度包或收满请求时立即完成。收到 64 B 整包但仍有剩余空间时，先把下一包交给 DMA，再重启 [TIM6 单次计时](../../../soc/dual/usbfs.c)。TIM6 由 USBFS 独占，ThreadX 节拍须使用其他时基。
+- EP1 收到短包、零长度包或收满请求时立即完成。收到 64 B 整包但仍有剩余空间时，先把下一包交给 DMA，再重启 [TIM6 单次计时](../../../soc/ch32h4/usbfs_gap.c)。TIM6 由 USBFS 独占，ThreadX 节拍须使用其他时基。
 - 包间空闲达到 155 µs 时，`wch_usbfs_gap_isr()` 通过统一中断入口暂停 EP1，结算已被硬件确认的在途包。若又收到一个满包且还有空间，就继续接收。否则按实际长度完成。应用应按字节流处理数据，不能把空闲间隔视为上层消息边界。
 - 可选的 `WCH_USBFS_FAST_IRQ` 只用于纯 M 态。汇编入口在关中断期间保存调用者现场后执行 `wch_usbfs_try_advance()`。仅当 EP1 OUT 或 EP2 IN 的当前整包已确认，且下一包仍有 64 B 空间时，才直接续传。该路径不调用内核。返回 0 时，汇编入口仍须保存完整现场并进入 `wch_usbfs_isr()`，由常规路径处理末包、控制请求、异常和线程唤醒。Debug、无优化或开启事件追踪的构建统一走常规入口。

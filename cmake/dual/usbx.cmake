@@ -29,7 +29,7 @@ SECTIONS { .usb_dma (NOLOAD) : { *(.usb_dma) } >USB_DMA }
 
     function(dual_attach_usbx target)
         wch_attach_usbx(${target})
-        target_sources(${target} PRIVATE "${WCH_BOARD_DIR}/usbhs.c" "${WCH_SOC_DIR}/usbhs.c"
+        target_sources(${target} PRIVATE "${WCH_BOARD_DIR}/usbhs.c" "${WCH_SOC_DIR}/usbhs_gap.c"
             "${WCH_SOC_DIR}/usbhs_irq.S" "${ux_dcd_source}")
     endfunction()
     message(STATUS "USBX ${UX_TAG}, CH32H417 V3F/V5F USBHS Device classes=${WCH_EXAMPLE_USBX_CLASSES}")
@@ -57,7 +57,7 @@ set(WCH_USBFS_FAST_IRQ_ACTIVE "${ux_fast}" CACHE INTERNAL "H417 USBFS 整包快�
 
 function(dual_attach_usbx target)
     wch_attach_usbx(${target})
-    target_sources(${target} PRIVATE "${WCH_BOARD_DIR}/usbfs.c" "${WCH_SOC_DIR}/usbfs.c"
+    target_sources(${target} PRIVATE "${WCH_BOARD_DIR}/usbfs.c" "${WCH_SOC_DIR}/usbfs_gap.c"
         "${WCH_SOC_DIR}/usbfs_irq.S" "${ux_dcd_source}")
 endfunction()
 message(STATUS "USBX ${UX_TAG}, CH32H417 V3F USBFS Device classes=${WCH_EXAMPLE_USBX_CLASSES}, fast IRQ=${ux_fast}")

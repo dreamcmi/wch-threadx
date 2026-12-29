@@ -27,7 +27,7 @@ if(WCH_EXAMPLE_NETX_MULTICAST)
 endif()
 
 if(WCH_NETX_DRIVER_ACTUAL STREQUAL "ETH")
-    set(netx_soc "${WCH_SOC_DIR}/ch32v30x")
+    set(netx_soc "${WCH_SOC_ROOT}/ch32v30x")
     target_include_directories(abi INTERFACE "${WCH_NETX_MAC}" "${netx_soc}")
     if(WCH_TARGET STREQUAL "ch32v317wcu6")
         list(APPEND nx_defs WCH_NETX_V317 NX_TCP_MAXIMUM_TX_QUEUE=4 NX_ENABLE_INTERFACE_CAPABILITY)

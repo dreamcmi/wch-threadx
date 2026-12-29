@@ -4,7 +4,7 @@
 
 # 依赖清单（`manifests/`）
 
-- [targets.json](targets.json) 按完整目标名登记，`default` 指定默认板。条目可以是配置对象或 `profiles` 中的键。`series` 按芯片核数选择 `single` 或 `dual` 目录，`soc` 是具体芯片系列，`sdk`、`port` 和 `gcc` 分别选择依赖、端口和编译器主版本。`flash`、`ram` 以 KiB 为单位，`core` 选内核，`define` 指定原厂型号宏。
+- [targets.json](targets.json) 按完整目标名登记，`default` 指定默认板。条目可以是配置对象或 `profiles` 中的键。`series` 按芯片核数取 `single` 或 `dual`，决定 `boards/`、`cmake/` 和 `tools/` 各自使用哪个子目录。`soc` 标识具体芯片系列，`sdk`、`port` 和 `gcc` 分别选择依赖、端口和编译器主版本。`flash`、`ram` 以 KiB 为单位，`core` 选内核，`define` 指定原厂型号宏。
 - [versions.cmake](versions.cmake) 锁定每个 EVT 的版本、官网文件地址、SHA-256、目录和解压范围。ThreadX 使用 `TX_*`，可选的 [FileX](https://github.com/eclipse-threadx/filex/tree/v6.5.2.202603_rel)、[LevelX](https://github.com/eclipse-threadx/levelx/releases/tag/v6.5.2.202603_rel)、[NetX Duo](https://github.com/eclipse-threadx/netxduo/releases/tag/v6.5.2.202603b_rel) 和 [USBX](https://github.com/eclipse-threadx/usbx/releases/tag/v6.5.2.202603_rel) 分别使用 `FX_*`、`LX_*`、`NX_*`、`UX_*`。各组件单独记录发布标签和完整提交号。
 
 青稞的 `port` 统一填 `qingke`。V2A、V2C 用 `ilp32e`，其他已登记内核用 `ilp32` 或 `ilp32f`。[端口构建](../cmake/ports/README.md)根据 ABI 决定用 `e/` 还是 `i/`。
@@ -13,7 +13,7 @@
 
 [CMake](../cmake/dependencies.cmake) 和 [Python](../tools/target.py) 读取相同清单。运行 `python tools/fetch.py --list-targets` 可以查看板型与实际版本，不会下载。
 
-[versions.cmake](versions.cmake) 中的 `WS_*` 和 `WC_*` 分别锁定可选的 wolfSSH 和 wolfSSL。复现历史工程时核对 [SSH 编译单元](../cmake/dual/netx-ssh.cmake)及[配置头](../configs/dual/ssh/README.md)。
+[versions.cmake](versions.cmake) 中的 `WS_*` 和 `WC_*` 分别锁定可选的 wolfSSH 和 wolfSSL。复现历史工程时核对 [SSH 编译单元](../cmake/dual/netx-ssh.cmake)及[配置头](../configs/ssh/user_settings.h)。
 
 ## 升级 EVT 或 Eclipse ThreadX 组件版本
 

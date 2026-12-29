@@ -12,10 +12,10 @@
 
 | 设备口 | 寄存器和数据传输 | 板级时钟 | 中断向量 |
 | --- | --- | --- | --- |
-| CH32H417 P2 | [端点 DONE 与突发 DMA](usbhs_burst_dma.c) | [PB8、PB9 与 USBHS PLL](../../../boards/dual/usbhs.c) | [USBHS、TIM6](../../../soc/dual/usbhs_irq.S) |
-| CH32V317 P4 | [乒乓 DMA](usbhs_pingpong_dma.c) | [PHY](../../../boards/single/ch32v317/usbhs.c) | [USBHS](../../../soc/single/vectors.S)、[CDC ACM 回显用的 TIM2](../../../soc/single/ch32v317/README.md) |
-| CH585M P4 | [端点 DONE 与突发 DMA](usbhs_burst_dma.c) | [PB12、PB13 与 USBHS PLL](../../../boards/single/ch585/usbhs.c) | [USB2_DEVICE、TMR2](../../../soc/single/ch585/README.md) |
-| CH32X315 P1 | [端点 DONE 与突发 DMA](usbhs_burst_dma.c) | [UTMI 和 USBHS](../../../boards/single/ch32x315/usbhs.c) | [USBHS、TIM2](../../../soc/single/vectors.S) |
+| CH32H417 P2 | [端点 DONE 与突发 DMA](usbhs_burst_dma.c) | [PB8、PB9 与 USBHS PLL](../../../boards/dual/usbhs.c) | [USBHS、TIM6](../../../soc/ch32h4/usbhs_irq.S) |
+| CH32V317 P4 | [乒乓 DMA](usbhs_pingpong_dma.c) | [PHY](../../../boards/single/ch32v317/usbhs.c) | [USBHS](../../../soc/common/vectors.S)、[CDC ACM 回显用的 TIM2](../../../soc/ch32v317/README.md) |
+| CH585M P4 | [端点 DONE 与突发 DMA](usbhs_burst_dma.c) | [PB12、PB13 与 USBHS PLL](../../../boards/single/ch585/usbhs.c) | [USB2_DEVICE、TMR2](../../../soc/ch5xx/README.md) |
+| CH32X315 P1 | [端点 DONE 与突发 DMA](usbhs_burst_dma.c) | [UTMI 和 USBHS](../../../boards/single/ch32x315/usbhs.c) | [USBHS、TIM2](../../../soc/common/vectors.S) |
 
 ## 启动和枚举
 
@@ -28,7 +28,7 @@
 
 ## CH585M P4 突发传输
 
-[CH585M 寄存器映射](usbhs_regs_ch585.h)按 CH585EVT-1.9 的 `CH585SFR.h` 检查 USB2 设备寄存器的偏移和宽度。P4 与 X315、H417 共用突发传输逻辑，EP1 OUT 同步切换突发接收和 `UEP_RX_RES_MODE`，EP2 IN 支持突发发送。中断走 ThreadX 统一入口。[TMR2](../../../soc/single/ch585/README.md) 检测整包后的空闲间隔。缓冲大小和连续传输时的 ZLP 处理见 [CDC ACM 回显](../../../examples/USBX/Device/CdcAcmEcho/README.md#ch585m)。
+[CH585M 寄存器映射](usbhs_regs_ch585.h)按 CH585EVT-1.9 的 `CH585SFR.h` 检查 USB2 设备寄存器的偏移和宽度。P4 与 X315、H417 共用突发传输逻辑，EP1 OUT 同步切换突发接收和 `UEP_RX_RES_MODE`，EP2 IN 支持突发发送。中断走 ThreadX 统一入口。[TMR2](../../../soc/ch5xx/README.md) 检测整包后的空闲间隔。缓冲大小和连续传输时的 ZLP 处理见 [CDC ACM 回显](../../../examples/USBX/Device/CdcAcmEcho/README.md#ch585m)。
 
 ## X315 P1 突发传输
 
@@ -38,15 +38,15 @@ X315 与 H417 共用 EP0、端点 DONE 处理和突发 DMA。[CDC ACM 示例](..
 
 如果主机和设备已约定每次传输的长度，接收线程可在两次读之间调用 `wch_usbhs_set_rx_gap(0)`。高速端口一次读多个整包时，从首包起就能用突发 DMA。此时空闲不会结束接收，主机少发数据且最后一包为整包时，需补 ZLP，否则设备会继续等待。
 
-短包或满块立即交付。收到整包但缓冲未满时，[TIM2](../../../soc/single/ch32x315/README.md) 开始单次计时。普通回显等 128 µs，连续回显等 80 µs。到期时若接收长度仍在增加，就重新计时。若没有进展，先暂停 DMA，再交付已确认的字节。这个间隔用于判断空闲，不能用来划分消息或推算往返延迟上限。
+短包或满块立即交付。收到整包但缓冲未满时，[TIM2](../../../soc/ch32x315/README.md) 开始单次计时。普通回显等 128 µs，连续回显等 80 µs。到期时若接收长度仍在增加，就重新计时。若没有进展，先暂停 DMA，再交付已确认的字节。这个间隔用于判断空闲，不能用来划分消息或推算往返延迟上限。
 
 ## H417 P2 突发传输
 
 参考 CH32H417EVT-1.81 的 `USBHS/DEVICE/SimulateCDC` 和 `UHSIF/UHSIF_SLAVE`。端点号 1～7 各限一个方向，最高编号受 `UX_MAX_DEVICE_ENDPOINTS` 限制。EP1 OUT 和 EP2 IN 可使用突发 DMA。其他 OUT 端点逐包接收，按端点独立设置 RX_SIZE、RX_LEN 和 DMA 地址，不改变 EP1 的突发状态。高速批量端点的最大包长为 512 B。中断使用 ThreadX 统一入口。
 
 - **定长接收**默认按 USBX 请求等到收满、收到短包、被取消或超时。高速 EP1 OUT 和 EP2 IN 每段最多 60 KiB，长度寄存器为 16 位。大请求在完成中断内接续 DMA，保留硬件翻转的 DATA 位。收到短包后不再排下一段。IN 末尾仅按 USBX 请求补零长度包。
-- **变长接收**由接收线程在下一次读之前调用 `wch_usbhs_set_rx_gap(40)`，单位为微秒。[TIM6](../../../soc/dual/usbhs.c) 只在收到整包且请求尚未收满时启动。长度仍在增长则重新计时，空闲时先暂停 DMA，再交付已确认的字节。调用 `wch_usbhs_set_rx_gap(0)` 可恢复定长行为，设置不影响在途请求。
-- **缓冲区**按 4 字节对齐，OUT 容量是最大包长的正整数倍。一次只向同一端点提交一个请求，返回前不得复用缓冲。V5F 运行时，用 [`WCH_USBHS_DMA`](../../../configs/dual/ux_user.h) 标注静态数据缓冲。该区域位于 V3F 引导核空闲的 SRAM，使用前须由应用或 DMA 写入。
+- **变长接收**由接收线程在下一次读之前调用 `wch_usbhs_set_rx_gap(40)`，单位为微秒。[TIM6](../../../soc/ch32h4/usbhs_gap.c) 只在收到整包且请求尚未收满时启动。长度仍在增长则重新计时，空闲时先暂停 DMA，再交付已确认的字节。调用 `wch_usbhs_set_rx_gap(0)` 可恢复定长行为，设置不影响在途请求。
+- **缓冲区**按 4 字节对齐，OUT 容量是最大包长的正整数倍。一次只向同一端点提交一个请求，返回前不得复用缓冲。V5F 运行时，用 [`WCH_USBHS_DMA`](../../../configs/ux_user.h) 标注静态数据缓冲。该区域位于 V3F 引导核空闲的 SRAM，使用前须由应用或 DMA 写入。
 - **停止和恢复**时先禁止新事务，结算已确认的 OUT 长度。若暂停中的 IN 突发无法取得准确进度，则中止该笔传输以免重发。协议引擎持续忙时关闭 DMA 并复位，控制线程重新连接。无法确认 DMA 已停时，驱动以 `WCH_FAULT_USBHS_DMA` 停机。
 
 接线、调试恢复和镜像选择见 [P2 示例](../../../docs/usbx.md#h417-p2-高速设备)，单向传输数据见 [WinUSB 实测](../../../docs/usbx.md#p2-winusb-单向实测)。
@@ -57,7 +57,7 @@ X315 与 H417 共用 EP0、端点 DONE 处理和突发 DMA。[CDC ACM 示例](..
 
 ### 整包空闲检测
 
-[P4 高速 CDC ACM 回显](../../../examples/USBX/Device/CdcAcmEcho/README.md#ch32v317wcu6-和-ch32h417qeu6)默认调用 `wch_usbhs_set_rx_gap(40)`。EP1 OUT 等待首包时不计时。首个整包到达且缓冲未满时，驱动先回填 DMA 地址，再启动 [TIM2](../../../soc/single/ch32v317/README.md)。之后每隔 40 µs 检查一次已收字节数。有新数据就重新计时，连续整包无需逐包重装 TIM2。短包、零长度包或满块直接结束接收。
+[P4 高速 CDC ACM 回显](../../../examples/USBX/Device/CdcAcmEcho/README.md#ch32v317wcu6-和-ch32h417qeu6)默认调用 `wch_usbhs_set_rx_gap(40)`。EP1 OUT 等待首包时不计时。首个整包到达且缓冲未满时，驱动先回填 DMA 地址，再启动 [TIM2](../../../soc/ch32v317/README.md)。之后每隔 40 µs 检查一次已收字节数。有新数据就重新计时，连续整包无需逐包重装 TIM2。短包、零长度包或满块直接结束接收。
 
 若字节数没有增加，驱动先让端点返回 NAK，等协议引擎空闲，再核对尚未处理的 ACK。若此时刚收到整包且仍有空间，就按新的偏移和 DATA 位重新装入两组 DMA 地址，继续接收。否则按实际长度交付。暂停、取消和复位时均停表。40 µs 是检查间隔，不能据此推算往返延迟上限。
 
@@ -88,13 +88,13 @@ X315 与 H417 共用 EP0、端点 DONE 处理和突发 DMA。[CDC ACM 示例](..
 - 如果写入 NAK 前后任一次等待 SIE 空闲超限，驱动会停止整个控制器的 DMA、禁用端点并读回确认，再归还缓冲。控制线程撤销旧连接，等待 600 ms 后重新枚举。应用应按断线处理，主机需重新打开设备。若无法确认 DMA 已停，驱动以 `WCH_FAULT_USBHS_DMA` 停机保护缓冲。
 - [串口回显示例](../../../examples/USBX/Device/CdcAcmEcho/example.c)中收发线程的抢占阈值均为 3，防止在查找端点和提交请求之间被控制线程拆除接口。中断保持可用，阻塞时允许控制线程运行。修改线程优先级时需一起核对阈值。
 
-未实现等时传输、远程唤醒、同号双向数据端点或 USB Host。若更换设备类，请先核对描述符、[USBX 对象上限](../../../configs/single/ux_user.h)、内存池和端点编号。
+未实现等时传输、远程唤醒、同号双向数据端点或 USB Host。若更换设备类，请先核对描述符、[USBX 对象上限](../../../configs/ux_user.h)、内存池和端点编号。
 
 ### 并行读取
 
 多路独立上行数据可以分别使用批量 IN 端点。主机在每条管道上预先排队读取，一路等待下一次请求时，其他路可以继续发送。各管道只保证自身的传输次序。拆分同一个字节流时，需要由应用标记顺序并在主机重组。
 
-1. 在 [ux_user.h](../../../configs/single/ux_user.h) 或所有相关目标共用的编译定义中设置 `UX_MAX_DEVICE_ENDPOINTS`。默认值为 3。USBHS 驱动按此值分配 EP1 至 EPn 的状态，EP0 单独保留。硬件端点号上限为 15，编号有空缺时按使用的最大编号预留空间。
+1. 在 [ux_user.h](../../../configs/ux_user.h) 或所有相关目标共用的编译定义中设置 `UX_MAX_DEVICE_ENDPOINTS`。默认值为 3。USBHS 驱动按此值分配 EP1 至 EPn 的状态，EP0 单独保留。硬件端点号上限为 15，编号有空缺时按使用的最大编号预留空间。
 2. 例如保留 `0x01` OUT，使用 `0x82`、`0x83`、`0x84` 三个 IN 时，将上限设为 4。同步更新高速和全速框架的配置总长度、接口端点数和端点描述符。确认类驱动能绑定全部端点，重新核算 USBX 内存池、线程栈及 DMA 缓冲。仅修改上限不会新增端点。
 3. 每个端点独占自己的传输请求。不同线程可同时提交同步请求，DMA 使用中的缓冲须保持有效且内容不变。撤销配置时逐一终止所有在途请求，再回收缓冲。
 4. 给 IN 设置有限超时时，按各管道分到的带宽和每次请求的长度预留调度余量。示例的 `READ_TIMEOUT` 用于 OUT 接收，直接套用到多路 IN 可能使请求在已发送部分数据后超时。重试前检查连接状态和实际完成长度，避免重发已确认的数据。

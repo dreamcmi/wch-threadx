@@ -68,7 +68,7 @@ V307RC 实测使用重定位镜像，由调试器复位后跳转启动。默认�
 
 本仓库坚持“**硬件驱动层—LevelX 适配层—应用/文件系统层**”严格分离：
 
-1. **真实 NOR 硬件**：CH32H417QEU6 的[片内 Flash](../../boards/dual/README.md#片内-flash-存储分区)由 `soc/dual/internal_nor.c` 提供同步读写。CH32V307RC 的片内 Flash 与板载 W25Q16 SPI Flash 分别由 `soc/single/ch32v30x/internal_nor.c` 和 `ports/storage/spi_nor.c` 实现底层 `WCH_NOR_DRIVER`。三者共用[LevelX 与 FileX 适配层](../../ports/levelx/README.md)。
+1. **真实 NOR 硬件**：CH32H417QEU6 的[片内 Flash](../../boards/dual/README.md#片内-flash-存储分区)由 `soc/ch32h4/internal_nor.c` 提供同步读写。CH32V307RC 的片内 Flash 与板载 W25Q16 SPI Flash 分别由 `soc/ch32v30x/internal_nor.c` 和 `ports/storage/spi_nor.c` 实现底层 `WCH_NOR_DRIVER`。三者共用[LevelX 与 FileX 适配层](../../ports/levelx/README.md)。
 2. **真实 NAND 硬件移植要求**　当前仅提供 RAM 模拟器。对接真实 SPI NAND 或并行 NAND 芯片时，可参照 [模拟器的 NAND 回调表](common/lx_example_common.c)。
    - 启用 `LX_NAND_ENABLE_CONTROL_BLOCK_FOR_DRIVER_INTERFACE` 以支持多实例与自定义上下文指针；
    - 必须实现 `pages_read` / `pages_write` / `pages_copy` 及单页/擦除/坏块/OOB 回调；

@@ -18,14 +18,14 @@
 | 位置 | 负责的内容 |
 | --- | --- |
 | [ports/threadx/](ports/threadx/README.md) | 按内核和 ABI 放栈帧、临界区、调度、上下文切换、通用中断入口和可选的用户态服务。具体引脚和外设地址留在板级或芯片层 |
-| [`soc/<分组>/`](soc/README.md) | 同一芯片各开发板共用的节拍驱动、向量绑定、芯片专用 CSR、PMP、核间通信 |
+| [soc/](soc/README.md) | 同一芯片各开发板共用的节拍驱动、向量绑定、芯片专用 CSR、PMP、核间通信 |
 | [`boards/<分组>/`](boards/README.md) | 具体板子的 `main`、引导顺序、晶振、时钟、引脚、串口、调试和故障现场 |
-| [`configs/<分组>/`](configs/README.md) | `tx_user.h`、内核裁剪、节拍频率和可覆盖的定时器默认值 |
-| [`examples/<分组>/`](examples/README.md) | 能直接编译运行的最小应用。用线程、定时器、信号量、队列展示实际协作，写明如何看到运行结果 |
+| [configs/](configs/README.md) | 按组件维护 `tx_user.h`、`fx_user.h`、`lx_user.h`、`ux_user.h`。H4 的时基默认值放在 `ch32h4_timers.h` |
+| [examples/](examples/README.md) | 能直接编译运行的最小应用。用线程、定时器、信号量、队列展示实际协作，写明如何看到运行结果 |
 | [cmake/](cmake/README.md)、[manifests/](manifests/README.md) | 按板型登记系列、芯片、端口、SDK 和工具链。端口选项在 `cmake/ports/`，启动、布局和镜像登记放 `cmake/<分组>/` |
 | [tools/](tools/README.md) | 拉取依赖、准备单核构建输入、导出 MRS3 工程。双核 BIN 由 CMake 自动合并。烧录使用[原厂工具](tools/README.md#用原厂工具烧录)。芯片专用辅助程序放 `tools/<分组>/` |
 
-上表里的 `<分组>` 由清单的 `series` 指定。按芯片实际核数用 `single/` 或 `dual/`，构建、配置、板级、芯片、示例和工具各层统一。H4 只跑 V3F 或 V5F 时也用 `dual/`。芯片和板型有专用实现时再放到对应分组下面，不在同一级混用料号和核数。青稞端口另按 ABI 分 `i/` 与 `e/`。
+`boards/`、`cmake/` 和 `tools/` 的 `<分组>` 由清单的 `series` 指定，按芯片实际核数用 `single/` 或 `dual/`。H4 只跑 V3F 或 V5F 时也用 `dual/`。`soc/common/` 放可复用的实现，芯片专用代码放在 `soc/<系列或型号>/`。`configs/` 和 `examples/` 按组件组织。青稞端口另按 ABI 分 `i/` 与 `e/`。
 
 预设以 `single-` 或 `dual-` 开头。已有 `h417-*` 命令保留为兼容入口，继承对应的 `dual-*` 配置。改目录时保留历史记录里的原料号、包名、镜像名和摘要。
 
