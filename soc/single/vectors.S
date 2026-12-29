@@ -10,7 +10,16 @@
 #ifdef WCH_NETX
     WCH_THREADX_IRQ ETH_IRQHandler, wch_eth_isr
 #endif
-#if defined(WCH_USBX) && !defined(WCH_USBX_FS)
+#if defined(WCH_USBX_CH585)
+    /* CH585M 的 FS 和 HS 设备中断号不同，每个镜像只启用一个口和一条 TMR2 向量。 */
+#ifdef WCH_USBX_FS
+    WCH_THREADX_IRQ USB_IRQHandler, wch_usbfs_isr
+    WCH_THREADX_IRQ TMR2_IRQHandler, wch_usbfs_gap_isr
+#else
+    WCH_THREADX_IRQ USB2_DEVICE_IRQHandler, wch_usbhs_isr
+    WCH_THREADX_IRQ TMR2_IRQHandler, wch_hs_gap_isr
+#endif
+#elif defined(WCH_USBX) && !defined(WCH_USBX_FS)
 #ifdef WCH_USBHS_RX_GAP
     /* EP1 空闲到期可唤醒读线程，必须经统一入口保存现场并在中断退出时调度。 */
     WCH_THREADX_IRQ TIM2_IRQHandler, wch_hs_gap_isr
@@ -65,7 +74,6 @@ USBHS_IRQHandler:
 #else
     WCH_THREADX_IRQ USBHS_IRQHandler, wch_usbhs_isr
 #endif
-#endif
-#if defined(WCH_USBX_FS) || defined(WCH_USBX_DUAL)
+#elif defined(WCH_USBX_FS) || defined(WCH_USBX_DUAL)
     WCH_THREADX_IRQ USBFS_IRQHandler, wch_usbfs_isr
 #endif

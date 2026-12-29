@@ -38,5 +38,6 @@ CH564、CH581M 目前使用 MRS3 自带的 NoneOS 模板，官网放出 EVT 后�
 - [USBX](docs/usbx.md) 的 14 个设备及复合设备示例中，13 个在 H417 通过主机短测。P1 全速已支持 [Audio 和 Video 的等时 IN](ports/usbx/usbfs/README.md#等时-in)。[PowerAndDescriptors](examples/USBX/Device/PowerAndDescriptors/README.md) 仅验证了描述符、CDC 查询和拔插事件，未观察到主机授权远程唤醒或空闲挂起。后续补设备主动远程唤醒、等时 OUT、USB Host HCD 与 OTG 驱动。V317 P4/P6 的历史回显结果见 [V317 实测](docs/usbx.md#v317-实测)。
 - [高速 CDC ACM 回显](examples/USBX/Device/CdcAcmEcho/README.md)已完成 H417 P2 突发接收响应模式、连续回显和 V317 P4 整包空闲检测的构建与离线验证。后续在两块板上核对 512 B 往返延迟、连续传输和断线重连。
 - [X315 P1 高速 CDC ACM](docs/usbx.md#x315-p1-高速-cdc-acm) 已在 SRAM 中通过实板回显。后续验证 Flash 冷启动，排查空闲时执行 `WFI` 后 EP0 收不到有效 SETUP 数据的原因。
+- [CH585M 全速和高速 CDC ACM](docs/usbx.md#ch585m-全速和高速-cdc-acm) 两种镜像已分别从 SRAM 启动，通过了枚举、整包往返和大块数据回显测试。后续验证 Flash 冷启动、断线重连和长时间稳定性。
 
 后续按板子的屏幕、RAM 和射频条件验证 GUIX 与无线协议栈共存，分别提供独立示例和回归。

@@ -1,7 +1,7 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
  * @file ux_dcd_wch_common.h
- * @brief CH32H417、CH32X315 和 CH32V317 共用的 USBHS 同步传输、USBX 命令和控制线程。
+ * @brief CH32H417、CH32X315、CH32V317 和 CH585M 共用的 USBHS 同步传输、USBX 命令和控制线程。
  * @details 由突发 DMA 或双缓冲 DMA 驱动在定义端点操作后引入。
  */
 #ifndef UX_DCD_WCH_COMMON_H

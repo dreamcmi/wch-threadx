@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0
      @file usbx.md
-     @brief USBX 设备栈在 CH32H417、CH32V317 和 CH32X315 上的接入、实测与移植方法。 -->
+     @brief USBX 设备栈在 CH32H417、CH32V317、CH32X315 和 CH585M 上的接入、实测与移植方法。 -->
 
 # USBX 设备协议栈
 
@@ -14,10 +14,15 @@
 | CH32H417QEU6-R0-1V1 | P2 USBHS，V3F 或 V5F 单核纯 M 态 | `dual-usbx-hs` / `dual-usbx-hs-stream` / `dual-usbx-hs-winusb` / `dual-usbx-composite`，见 [USBX 示例总表](../examples/USBX/README.md) |
 | CH32V317WCU6 | P4 USBHS 或 P6 USBFS，纯 M 态 | [V317 单口预设](../cmake/single/README.md#usbx-设备) |
 | CH32X315MCU6 | P1 USBHS，V3F 纯 M 态 | `single-usbx-x315` / `single-usbx-x315-stream`，仅 [CDC ACM 回显](#x315-p1-高速-cdc-acm) |
+| CH585M | P1 USBFS 或 P4 USBHS，V3C 纯 M 态 | [单口预设](../cmake/single/README.md#usbx-设备)，仅 [CDC ACM 回显](#ch585m-全速和高速-cdc-acm) |
 
 截至 2026-12-29，H417 上 13 个示例通过主机短测。P1 的 [Audio 和 Video 等时 IN](../ports/usbx/usbfs/README.md#等时-in) 已分别验证音频采样和视频帧。复合设备使用 P2 高速口。
 
 [PowerAndDescriptors](../examples/USBX/Device/PowerAndDescriptors/README.md) 仅部分验证。P1 的描述符、CDC 状态查询和拔插事件符合预期。关闭串口等待 55 秒，未观察到主机授权远程唤醒或空闲挂起。拔插触发的挂起与恢复事件不能证明主动唤醒，当前 DCD 尚未实现设备主动远程唤醒。
+
+## CH585M 全速和高速 CDC ACM
+
+CH585M 实板分别从 SRAM 运行全速和高速镜像。Windows 主机已验证 P1 和 P4 的枚举、整包往返和大块数据回显。P1 用 [USBFS 单缓冲 DMA](../ports/usbx/usbfs/README.md)，批量端点最大包长为 64 B。P4 用 [USBHS 突发 DMA](../ports/usbx/usbhs/README.md#ch585m-p4-突发传输)，高速枚举时为 512 B。两个端口分别构建，都用 [TMR2](../soc/single/ch585/README.md) 检测整包后的空闲间隔。接线、供电、构建及串口识别见 [CDC ACM 回显](../examples/USBX/Device/CdcAcmEcho/README.md#ch585m)。
 
 ## X315 P1 高速 CDC ACM
 

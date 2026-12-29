@@ -1,7 +1,7 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
  * @file ux_dcd_wch_requests.h
- * @brief CH32H417、CH32X315 和 CH32V317 共用的 USBX 设备标准请求处理。
+ * @brief CH32H417、CH32X315、CH32V317 和 CH585M 共用的 USBX 设备标准请求处理。
  * @details 由 USBFS 和 USBHS 驱动在定义端点表和 dispatch() 后引入，仅在控制线程中调用。
  */
 #ifndef WCH_UX_DCD_REQUESTS_H

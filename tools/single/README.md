@@ -10,6 +10,6 @@
 
 [单核 NetX Duo 示例](../../cmake/single/README.md)通过 `--netx` 选择 CH32V307EVT-3.22 的 8 MHz 外部晶振和 96 MHz 系统时钟配置，并校验 ETH 和 RCC 源码。CH32V307VCT6 使用 DBGMCU 读取芯片版本，CH32V317WCU6 使用 GPIO 配置 RMII。MRS3 导出时核对[ETH 端口](../../ports/netxduo/eth/README.md)与芯片层的头文件目录、板型宏、驱动及 PHY 源码，再复制本次生成的 `nx_port.h`，保留与 CMake 相同的节拍和协议栈配置。
 
-[USBX 设备示例](../../cmake/single/README.md#usbx-设备)通过 `--usbx` 选择时钟并校验 RCC 源码。CH32V317WCU6 用 144 MHz，可导出 USBHS 或 USBFS 单口工程。CH32X315MCU6 用 240 MHz，只导出 USBHS CDC ACM 工程。导出时核对 USBX 版本、Generic 端口、配置头和控制器驱动，并检查 `wch-target.json` 的 `usbx_port` 和 `usbx_classes` 与缓存、编译宏和源文件一致。复合设备只支持 HS，MSC 使用构建目录生成的接收线程副本。
+[USBX 设备示例](../../cmake/single/README.md#usbx-设备)通过 `--usbx` 选择时钟。CH585M 用 CH585EVT-1.9 的 `CH58x_sys.c` 生成时钟代码。USBFS 和 USBHS 分别导出 CDC ACM 工程。CH32 系列还会校验 RCC 源码。CH32V317WCU6 用 144 MHz，可导出 USBHS 或 USBFS 单口工程。CH32X315MCU6 用 240 MHz，只导出 USBHS CDC ACM 工程。导出时核对 USBX 版本、Generic 端口、配置头和控制器驱动，并检查 `wch-target.json` 的 `usbx_port` 和 `usbx_classes` 与缓存、编译宏和源文件一致。复合设备只支持 HS，MSC 使用构建目录生成的接收线程副本。
 
 [导出 MRS3 工程](../README.md#导出-mounriver-studio-3mrs3工程)时，单核模板固定用 `-Os`，便于兼顾小容量芯片。CMake 的 Release 在 RAM 大于 8 KiB 时默认用 `-O3`。两者的二进制和栈用量可能不同，比较时要用各自的 ELF 和 BIN。

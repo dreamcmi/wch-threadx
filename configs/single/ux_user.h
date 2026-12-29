@@ -1,14 +1,17 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
  * @file ux_user.h
- * @brief V317 和 X315 的 USBX 设备栈，批量传输使用应用缓冲区。
+ * @brief V317、X315 和 CH585M 的 USBX 设备栈，批量传输使用应用缓冲区。
  */
 #ifndef WCH_UX_USER_H
 #define WCH_UX_USER_H
 
 #include "../ux_device_common.h"
 
-#ifdef WCH_USBX_X315
+#ifdef WCH_USBX_CH585
+#define WCH_USBHS_DMA
+#define WCH_USBX_CONTROL_STACK_SIZE 3072u
+#elif defined(WCH_USBX_X315)
 /* X315 普通 SRAM 可直接用于 DMA。连续回显只注册 CDC ACM，给收发块多留 2 KiB。 */
 #define WCH_USBHS_DMA
 #ifdef WCH_USBX_CDC_STREAM

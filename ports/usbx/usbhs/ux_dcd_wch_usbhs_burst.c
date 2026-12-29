@@ -1,9 +1,9 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
  * @file ux_dcd_wch_usbhs_burst.c
- * @brief USBHS 突发 DMA 设备控制器，适用于 CH32H417QEU6 和 CH32X315MCU6。
+ * @brief USBHS 突发 DMA 设备控制器，适用于 CH32H417QEU6、CH32X315MCU6 和 CH585M。
  * @details 端点独立上报 DONE。EP1 OUT 和 EP2 IN 支持突发，其他数据端点逐包传输。
- *          两款芯片共用响应模式、DATA 翻转、空闲检测和取消流程。
+ *          三款芯片共用响应模式、DATA 翻转、空闲检测和取消流程。
  */
 #include "ux_dcd_wch.h"
 #include "ux_device_stack.h"
@@ -13,10 +13,12 @@
 #if !defined(WCH_USBHS_BURST) || !defined(WCH_USBHS_RX_GAP) || defined(WCH_USBHS_FAST_IRQ)
 #error "USBHS burst DMA requires the gap timer and the full ThreadX interrupt path"
 #endif
-#if defined(WCH_USBX_H417) == defined(WCH_USBX_X315)
+#if (defined(WCH_USBX_H417) + defined(WCH_USBX_X315) + defined(WCH_USBX_CH585)) != 1
 #error "Select one supported USBHS burst DMA register definition"
 #endif
-#ifdef WCH_USBX_X315
+#if defined(WCH_USBX_CH585)
+#include "ux_dcd_wch_usbhs_ch585.h"
+#elif defined(WCH_USBX_X315)
 #include "ch32x3x5.h"
 #include "ch32x3x5_usb.h"
 #else
@@ -571,7 +573,7 @@ void wch_usbhs_isr(void)
     }
 }
 
-/** @brief 依照 CH32H417EVT-1.81 和 CH32X315EVT-1.22 的 SimulateCDC 启动 PHY 和高速设备。 */
+/** @brief 按各芯片 EVT 中 SimulateCDC 的顺序复位链路、配置端点并启动高速设备。 */
 static void connect_device(void)
 {
     USBHSD->CONTROL = USBHS_UD_RST_LINK | USBHS_UD_PHY_SUSPENDM;

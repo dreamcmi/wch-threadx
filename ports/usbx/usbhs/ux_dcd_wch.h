@@ -1,7 +1,7 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
  * @file ux_dcd_wch.h
- * @brief USBHS 设备接口，适用于 CH32H417、CH32X315 的突发 DMA 和 CH32V317 的双缓冲 DMA。
+ * @brief CH32H417、CH32X315、CH585M 突发 DMA 与 CH32V317 双缓冲 DMA 的 USBHS 设备接口。
  */
 #ifndef WCH_UX_DCD_H
 #define WCH_UX_DCD_H
@@ -31,7 +31,7 @@ void wch_usbhs_isr(void);
  */
 UINT wch_usbhs_set_rx_gap(UINT us);
 
-/** @brief 初始化单次计时器，启动后默认停表。H417 用 TIM6，X315 和 V317 用 TIM2。 */
+/** @brief 初始化后停表。H417 用 TIM6，X315 和 V317 用 TIM2，CH585M 用 TMR2。 */
 void wch_hs_gap_init(void);
 /** @brief 关中断后重装一次间隔。@param us 计时长度，单位 µs。 */
 void wch_hs_gap_start(unsigned us);

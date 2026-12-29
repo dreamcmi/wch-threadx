@@ -3,7 +3,7 @@
  * @file ux_example_common.h
  * @brief USBX 设备示例公共层：描述符构造宏、协议栈/DCD 启动封装与设备状态跟踪。
  * @details 本文件将 Eclipse ThreadX USBX 设备栈初始化与具体芯片 DCD 解耦。
- *          CH32V317、CH32H417 和 CH32X315 按构建配置选择 USBFS 或 USBHS 控制器。
+ *          CH32V317、CH32H417 和 CH585M 可选 USBFS 或 USBHS，CH32X315 使用 USBHS。
  *          移植到 STM32 等 ARM Cortex-M 平台时，仅需替换 ux_example_dcd_start() 一处实现。
  */
 #ifndef UX_EXAMPLE_COMMON_H

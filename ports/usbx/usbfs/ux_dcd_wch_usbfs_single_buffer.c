@@ -1,9 +1,9 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
  * @file ux_dcd_wch_usbfs_single_buffer.c
- * @brief USBFS 单缓冲 DMA 设备控制器，适用于 CH32H417QEU6 和 CH32V317WCU6。
- * @details 两款芯片共用逐包 DMA、软件 DATA 翻转和 EP0 请求处理。发送长度寄存器
- *          按各自的位宽访问。当前只有 H417 接入了 TIM6、快速中断和等时 IN。
+ * @brief USBFS 单缓冲 DMA 设备控制器，适用于 CH32H417QEU6、CH32V317WCU6 和 CH585M。
+ * @details 共用逐包 DMA、软件 DATA 翻转和 EP0 请求处理。发送长度寄存器
+ *          按各自的位宽访问。CH585M 的收发握手共用控制字节，SETUP 有独立状态位。
  */
 #ifdef WCH_USBX_FS
 #include "ux_dcd_wch_usbfs.h"
@@ -11,7 +11,9 @@
 #include "ux_system.h"
 #include "ux_utility.h"
 #include "wch_fault.h"
-#ifdef WCH_USBX_H417
+#if defined(WCH_USBX_CH585)
+#include "ux_dcd_wch_usbfs_ch585.h"
+#elif defined(WCH_USBX_H417)
 #include "ch32h417.h"
 #include "ch32h417_usb.h"
 #else
@@ -45,12 +47,25 @@ enum
     STALL = USBFS_UEP_T_RES_STALL
 };
 
+#ifndef WCH_USBX_CH585
+#define FS_REG(name) USBFSD->name
 _Static_assert(TOGGLE == USBFS_UEP_R_TOG && NAK == USBFS_UEP_R_RES_NAK &&
                    STALL == USBFS_UEP_R_RES_STALL,
                "USBFS IN/OUT control bits must match");
 
-/* H417 的 EP1、EP2 发送长度寄存器为字节，EP3 仍按半字访问。 */
-#ifdef WCH_USBX_H417
+static inline void ep0_tx(uint8_t state)
+{
+    USBFSD->UEP0_TX_CTRL = state;
+}
+
+static inline void ep0_rx(uint8_t state)
+{
+    USBFSD->UEP0_RX_CTRL = state;
+}
+#endif
+
+/* CH585M 及 H417 的 EP1、EP2 按字节访问，H417 的 EP3 单独按半字访问。 */
+#if defined(WCH_USBX_H417) || defined(WCH_USBX_CH585)
 typedef uint8_t WCH_TX_LENGTH;
 #else
 typedef uint16_t WCH_TX_LENGTH;
@@ -73,6 +88,27 @@ typedef struct
 #endif
 } WCH_ENDPOINT;
 
+#ifdef WCH_USBX_CH585
+/** @brief 数据端点只启用一个方向。CH585M 将另一个方向始终保持在 NAK。 */
+static inline uint8_t response_bits(const WCH_ENDPOINT *slot, uint8_t state)
+{
+    return slot->in ? (state | UEP_R_RES_NAK) : (fs_rx_bits(state) | UEP_T_RES_NAK);
+}
+#else
+/* H417 和 V317 分别写收发寄存器，保留原有的直接写入和快速中断指令序列。 */
+#define response_bits(slot, state) (state)
+#endif
+
+/** @brief CH585M 的 token 0x30 表示空闲，只有 SETUP_ACT 置位才有新的控制请求。 */
+static inline UINT setup_pending(uint8_t status)
+{
+#ifdef WCH_USBX_CH585
+    return status & RB_UIS_SETUP_ACT;
+#else
+    return (status & USBFS_UIS_TOKEN_MASK) == USBFS_UIS_TOKEN_SETUP;
+#endif
+}
+
 static WCH_ENDPOINT endpoints[ENDPOINTS];
 static TX_THREAD controller;
 static TX_EVENT_FLAGS_GROUP events;
@@ -92,7 +128,7 @@ static volatile ULONG bus_resets, setup_count;
 static void connect_device(void);
 
 #ifdef WCH_USBFS_RX_GAP
-/* 两个中断均分配给 V3F，互不嵌套。线程也必须关中断后才能更改请求归属。 */
+/* 两个中断分配给同一个核，互不嵌套。线程也必须关中断后才能更改请求归属。 */
 static UX_SLAVE_TRANSFER *gap_owner;
 
 /** @brief 暂停、撤销或完成请求时停止计时，防止到期后再次归还同一块缓冲区。 */
@@ -122,7 +158,7 @@ USBFS_FAST_INLINE void dma_fence(void)
 /** @brief EP1 和 EP3 的使能位在高半字节，EP2 的使能位在低半字节。 */
 static volatile uint8_t *mode_register(UINT number)
 {
-    return number == 1 ? &USBFSD->UEP4_1_MOD : &USBFSD->UEP2_3_MOD;
+    return number == 1 ? &FS_REG(UEP4_1_MOD) : &FS_REG(UEP2_3_MOD);
 }
 
 #ifdef WCH_USBFS_ISO_IN
@@ -133,7 +169,7 @@ static void iso_arm(WCH_ENDPOINT *slot, UX_SLAVE_TRANSFER *request)
     slot->last = (uint16_t)length;
     *slot->dma = (uintptr_t)(length ? request->ux_slave_transfer_request_data_pointer : ep0);
     if (slot == &endpoints[3])
-        USBFSD->UEP3_TX_LEN = slot->last;
+        FS_REG(UEP3_TX_LEN) = slot->last;
     else
         *slot->length = (WCH_TX_LENGTH)slot->last;
     dma_fence();
@@ -178,11 +214,11 @@ static UINT create_endpoint(UX_SLAVE_ENDPOINT *ep)
     if (number)
     {
         uintptr_t offset = 4u * number;
-        slot->response = (volatile uint8_t *)((uintptr_t)(slot->in ? &USBFSD->UEP0_TX_CTRL
-                                                                   : &USBFSD->UEP0_RX_CTRL) +
+        slot->response = (volatile uint8_t *)((uintptr_t)(slot->in ? &FS_REG(UEP0_TX_CTRL)
+                                                                   : &FS_REG(UEP0_RX_CTRL)) +
                                               offset);
-        slot->length = (volatile WCH_TX_LENGTH *)((uintptr_t)&USBFSD->UEP0_TX_LEN + offset);
-        slot->dma = (volatile uint32_t *)((uintptr_t)&USBFSD->UEP0_DMA + offset);
+        slot->length = (volatile WCH_TX_LENGTH *)((uintptr_t)&FS_REG(UEP0_TX_LEN) + offset);
+        slot->dma = (volatile uint32_t *)((uintptr_t)&FS_REG(UEP0_DMA) + offset);
         slot->mode = (slot->in ? USBFS_UEP2_TX_EN : USBFS_UEP2_RX_EN) << ((number & 1u) * 4u);
         TX_INTERRUPT_SAVE_AREA
         TX_DISABLE
@@ -191,7 +227,7 @@ static UINT create_endpoint(UX_SLAVE_ENDPOINT *ep)
             iso_arm(slot, UX_NULL);
         else
 #endif
-            *slot->response = NAK;
+            *slot->response = response_bits(slot, NAK);
         if (!resetting)
             *mode_register(number) |= slot->mode;
         TX_RESTORE
@@ -211,20 +247,26 @@ static inline void arm_packet(WCH_ENDPOINT *slot, UX_SLAVE_TRANSFER *request)
         slot->last = remaining < slot->packet_size ? remaining : slot->packet_size;
 #ifdef WCH_USBX_H417
         if (slot == &endpoints[3])
-            USBFSD->UEP3_TX_LEN = slot->last;
+            FS_REG(UEP3_TX_LEN) = slot->last;
         else
 #endif
             *slot->length = slot->last;
     }
     dma_fence();
-    *slot->response = slot->toggle;
+    *slot->response = response_bits(slot, slot->toggle);
 }
 
 /** @brief 按 INT_ST 判断事务。OUT 只接受与期望 DATA 位匹配的包，重传不计数。 */
 USBFS_FAST_INLINE UINT packet_accepted(const WCH_ENDPOINT *slot, uint8_t status)
 {
+#ifdef WCH_USBX_CH585
+    /* CH585M 的 INT_ST 最高位指示 SETUP，NAK 状态位在 INT_FG。 */
+    if (R8_USB_INT_FG & RB_U_IS_NAK)
+        return 0;
+#else
     if (status & USBFS_UIS_IS_NAK)
         return 0;
+#endif
     UINT token = status & USBFS_UIS_TOKEN_MASK;
     return slot->in ? token == USBFS_UIS_TOKEN_IN
                     : token == USBFS_UIS_TOKEN_OUT && (status & USBFS_UIS_TOG_OK);
@@ -233,7 +275,7 @@ USBFS_FAST_INLINE UINT packet_accepted(const WCH_ENDPOINT *slot, uint8_t status)
 /** @brief 对已确认的包翻转 DATA 位。短包或最后的整包结束本次请求，按需追加 IN 零包。 */
 static inline UINT account_packet(WCH_ENDPOINT *slot, UX_SLAVE_TRANSFER *request)
 {
-    UINT size = slot->in ? slot->last : USBFSD->RX_LEN;
+    UINT size = slot->in ? slot->last : FS_REG(RX_LEN);
     slot->toggle ^= TOGGLE;
     request->ux_slave_transfer_request_actual_length += size;
     return size < slot->packet_size ||
@@ -269,8 +311,8 @@ static UINT wait_for_sie(void)
 #endif
     for (UINT i = 0; i < limit; ++i)
     {
-        if ((USBFSD->MIS_ST & USBFS_UMS_SIE_FREE) ||
-            (USBFSD->INT_FG & (USBFS_UIF_TRANSFER | USBFS_UIF_BUS_RST)))
+        if ((FS_REG(MIS_ST) & USBFS_UMS_SIE_FREE) ||
+            (FS_REG(INT_FG) & (USBFS_UIF_TRANSFER | USBFS_UIF_BUS_RST)))
             return 1;
     }
     /* 锁住所有端点，不能只把当前端点改成 NAK 就交还在途的 DMA 缓冲。
@@ -280,15 +322,15 @@ static UINT wait_for_sie(void)
     gap_stop();
 #endif
     NVIC_DisableIRQ(USBFS_IRQn);
-    USBFSD->INT_EN = 0;
-    USBFSD->UDEV_CTRL = 0;
-    USBFSD->BASE_CTRL = USBFS_UC_CLR_ALL | USBFS_UC_RESET_SIE;
-    USBFSD->UEP4_1_MOD = 0;
-    USBFSD->UEP2_3_MOD = 0;
+    FS_REG(INT_EN) = 0;
+    FS_REG(UDEV_CTRL) = 0;
+    FS_REG(BASE_CTRL) = USBFS_UC_CLR_ALL | USBFS_UC_RESET_SIE;
+    FS_REG(UEP4_1_MOD) = 0;
+    FS_REG(UEP2_3_MOD) = 0;
     dma_fence();
-    uint8_t state = USBFSD->BASE_CTRL;
+    uint8_t state = FS_REG(BASE_CTRL);
     if ((state & (USBFS_UC_DMA_EN | USBFS_UC_RESET_SIE)) != USBFS_UC_RESET_SIE ||
-        USBFSD->UEP4_1_MOD || USBFSD->UEP2_3_MOD)
+        FS_REG(UEP4_1_MOD) || FS_REG(UEP2_3_MOD))
         wch_panic_detail(WCH_FAULT_USBFS_DMA, state);
     tx_event_flags_set(&events, RESET_EVENT, TX_OR);
     return 0;
@@ -305,13 +347,13 @@ static UINT iso_pause(WCH_ENDPOINT *slot)
     dma_fence();
     if (!wait_for_sie())
         return 0;
-    if ((USBFSD->INT_FG & USBFS_UIF_TRANSFER) &&
-        (USBFSD->INT_ST & (USBFS_UIS_TOKEN_MASK | USBFS_UIS_ENDP_MASK)) ==
+    if ((FS_REG(INT_FG) & USBFS_UIF_TRANSFER) &&
+        (FS_REG(INT_ST) & (USBFS_UIS_TOKEN_MASK | USBFS_UIS_ENDP_MASK)) ==
             (USBFS_UIS_TOKEN_IN | number))
     {
         if (slot->active)
             slot->active->ux_slave_transfer_request_actual_length = slot->last;
-        USBFSD->INT_FG = USBFS_UIF_TRANSFER;
+        FS_REG(INT_FG) = USBFS_UIF_TRANSFER;
     }
     return 1;
 }
@@ -335,26 +377,27 @@ static UINT pause_endpoint(WCH_ENDPOINT *slot)
      * 改为 NAK 的同时也可能收到新令牌，写入后再确认一次才归还缓冲。 */
     if (!wait_for_sie())
         return 0;
-    *slot->response |= NAK;
+    *slot->response |= response_bits(slot, NAK);
     dma_fence();
     if (!wait_for_sie())
         return 0;
     /* 超时与最后一次 ACK 可能重叠。INT_BUSY 在清标志前冻结下一笔事务。
      * 只消费本端点的完成通知，其他端点仍交给 ISR。 */
-    if (USBFSD->INT_FG & USBFS_UIF_TRANSFER)
+    if (FS_REG(INT_FG) & USBFS_UIF_TRANSFER)
     {
-        uint8_t status = USBFSD->INT_ST;
-        /* SETUP 始终交给 EP0，不能按共享 ENDP 位误清其完成标志。 */
+        uint8_t status = FS_REG(INT_ST);
+        /* 只结算旧的 IN/OUT 令牌。CH585M 的 SETUP_ACT 可与旧令牌共存，留给 EP0。 */
         if ((status & USBFS_UIS_TOKEN_MASK) != USBFS_UIS_TOKEN_SETUP &&
             (status & USBFS_UIS_ENDP_MASK) == (UINT)(slot - endpoints))
         {
             if (packet_accepted(slot, status))
                 finished = account_packet(slot, request);
-            USBFSD->INT_FG = USBFS_UIF_TRANSFER;
+            FS_REG(INT_FG) = USBFS_UIF_TRANSFER;
         }
     }
-    *slot->response = slot->toggle |
-                      (slot->endpoint->ux_slave_endpoint_state == UX_ENDPOINT_HALTED ? STALL : NAK);
+    *slot->response = response_bits(
+        slot, slot->toggle |
+                  (slot->endpoint->ux_slave_endpoint_state == UX_ENDPOINT_HALTED ? STALL : NAK));
     dma_fence();
     return finished;
 }
@@ -372,7 +415,7 @@ void wch_usbfs_gap_isr(void)
     UX_SLAVE_TRANSFER *request = gap_owner;
     gap_owner = UX_NULL;
     if (!request || slot->active != request || !slot->endpoint || slot->in || resetting ||
-        (USBFSD->INT_FG & USBFS_UIF_BUS_RST) ||
+        (FS_REG(INT_FG) & USBFS_UIF_BUS_RST) ||
         slot->endpoint->ux_slave_endpoint_state == UX_ENDPOINT_HALTED ||
         request->ux_slave_transfer_request_status != UX_TRANSFER_STATUS_PENDING)
         return;
@@ -380,7 +423,7 @@ void wch_usbfs_gap_isr(void)
     if (!before || before >= request->ux_slave_transfer_request_requested_length)
         return;
     UINT finished = pause_endpoint(slot);
-    if (resetting || (USBFSD->INT_FG & USBFS_UIF_BUS_RST) || slot->active != request)
+    if (resetting || (FS_REG(INT_FG) & USBFS_UIF_BUS_RST) || slot->active != request)
         return;
     if (!finished && request->ux_slave_transfer_request_actual_length > before)
     {
@@ -459,7 +502,7 @@ static UINT transfer(UX_SLAVE_TRANSFER *request)
 #ifdef WCH_USBFS_ISO_IN
     if (slot->iso_in)
     {
-        if (!iso_pause(slot) || (USBFSD->INT_FG & USBFS_UIF_BUS_RST))
+        if (!iso_pause(slot) || (FS_REG(INT_FG) & USBFS_UIF_BUS_RST))
         {
             request->ux_slave_transfer_request_status = UX_TRANSFER_STATUS_ABORT;
             TX_RESTORE
@@ -558,7 +601,7 @@ static UINT dispatch(UX_SLAVE_DCD *dcd, UINT command, VOID *arg)
             if (command == UX_DCD_STALL_ENDPOINT)
             {
                 ep->ux_slave_endpoint_state = UX_ENDPOINT_HALTED;
-                *slot->response = STALL;
+                *slot->response = response_bits(slot, STALL);
             }
             else
             {
@@ -572,7 +615,7 @@ static UINT dispatch(UX_SLAVE_DCD *dcd, UINT command, VOID *arg)
 #endif
                 }
                 else
-                    *slot->response = NAK;
+                    *slot->response = response_bits(slot, NAK);
             }
         }
         if (command == UX_DCD_DESTROY_ENDPOINT)
@@ -629,9 +672,9 @@ static void control_in(UCHAR toggle)
         control.zlp = 0;
     control.offset += length;
     control.remaining -= length;
-    USBFSD->UEP0_TX_LEN = length;
+    FS_REG(UEP0_TX_LEN) = length;
     dma_fence();
-    USBFSD->UEP0_TX_CTRL = toggle;
+    ep0_tx(toggle);
 }
 
 #include "../ux_dcd_wch_requests.h"
@@ -665,15 +708,14 @@ static void process_setup(void)
     request->ux_slave_transfer_request_phase = UX_TRANSFER_PHASE_SETUP;
     UINT status = standard_request(request);
     TX_DISABLE
-    uint8_t flags = USBFSD->INT_FG;
+    uint8_t flags = FS_REG(INT_FG);
     if (!resetting && setup == setup_count && !(flags & USBFS_UIF_BUS_RST) &&
-        !((flags & USBFS_UIF_TRANSFER) &&
-          (USBFSD->INT_ST & USBFS_UIS_TOKEN_MASK) == USBFS_UIS_TOKEN_SETUP))
+        !((flags & USBFS_UIF_TRANSFER) && setup_pending(FS_REG(INT_ST))))
     {
         if (status != UX_SUCCESS || control.stalled)
         {
-            USBFSD->UEP0_TX_CTRL = STALL;
-            USBFSD->UEP0_RX_CTRL = STALL;
+            ep0_tx(STALL);
+            ep0_rx(STALL);
         }
         else
             control_in(TOGGLE);
@@ -716,7 +758,7 @@ static void worker(ULONG input)
         if ((pending & (POWER_EVENT | RESET_EVENT)) == POWER_EVENT && !resetting &&
             _ux_system_slave->ux_system_slave_device.ux_slave_device_state == UX_DEVICE_CONFIGURED)
         {
-            UINT now = !!(USBFSD->MIS_ST & USBFS_UMS_SUSPEND);
+            UINT now = !!(FS_REG(MIS_ST) & USBFS_UMS_SUSPEND);
             if (now != suspended && _ux_system_slave->ux_system_slave_change_function)
                 _ux_system_slave->ux_system_slave_change_function(now ? UX_DEVICE_SUSPENDED
                                                                       : UX_DEVICE_RESUMED);
@@ -733,20 +775,20 @@ static void worker(ULONG input)
  */
 __attribute__((noinline)) UINT wch_usbfs_try_advance(void)
 {
-    uint8_t flags = USBFSD->INT_FG;
+    uint8_t flags = FS_REG(INT_FG);
     /* 设备模式的 HST_SOF 不是中断源。其余设备异常事件留给常规入口。 */
     const uint8_t sources =
         USBFS_UIF_FIFO_OV | USBFS_UIF_SUSPEND | USBFS_UIF_TRANSFER | USBFS_UIF_BUS_RST;
     if ((flags & sources) != USBFS_UIF_TRANSFER || resetting)
         return 0;
-    uint8_t status = USBFSD->INT_ST;
+    uint8_t status = FS_REG(INT_ST);
     UINT number = status & USBFS_UIS_ENDP_MASK;
     if (number != 1 && number != 2)
         return 0;
     WCH_ENDPOINT *slot = &endpoints[number];
     UX_SLAVE_TRANSFER *request = slot->active;
     if (!request || slot->in != (number == 2 ? DIRECTION : 0) || slot->packet_size != 64 ||
-        !packet_accepted(slot, status) || (slot->in ? slot->last : USBFSD->RX_LEN) != 64 ||
+        !packet_accepted(slot, status) || (slot->in ? slot->last : FS_REG(RX_LEN)) != 64 ||
         request->ux_slave_transfer_request_status != UX_TRANSFER_STATUS_PENDING ||
         !slot->endpoint || slot->endpoint->ux_slave_endpoint_state == UX_ENDPOINT_HALTED)
         return 0;
@@ -759,8 +801,8 @@ __attribute__((noinline)) UINT wch_usbfs_try_advance(void)
     /* 连续两个 64 B 整包，IN 的 TX_LEN 和 last 均已是 64。 */
     *slot->dma = (uintptr_t)(request->ux_slave_transfer_request_data_pointer + actual + 64);
     dma_fence();
-    *slot->response = slot->toggle;
-    USBFSD->INT_FG = USBFS_UIF_TRANSFER;
+    *slot->response = response_bits(slot, slot->toggle);
+    FS_REG(INT_FG) = USBFS_UIF_TRANSFER;
     gap_restart(slot, request);
     return 1;
 }
@@ -779,11 +821,11 @@ static inline void data_done(UINT number, uint8_t status)
         {
             request->ux_slave_transfer_request_actual_length = slot->last;
             iso_arm(slot, UX_NULL);
-            USBFSD->INT_FG = USBFS_UIF_TRANSFER;
+            FS_REG(INT_FG) = USBFS_UIF_TRANSFER;
             complete(slot, request);
         }
         else
-            USBFSD->INT_FG = USBFS_UIF_TRANSFER;
+            FS_REG(INT_FG) = USBFS_UIF_TRANSFER;
         return;
     }
 #endif
@@ -793,49 +835,49 @@ static inline void data_done(UINT number, uint8_t status)
         {
             arm_packet(slot, request);
 #ifdef WCH_USBFS_RX_GAP
-            USBFSD->INT_FG = USBFS_UIF_TRANSFER;
+            FS_REG(INT_FG) = USBFS_UIF_TRANSFER;
             gap_restart(slot, request);
             return;
 #endif
         }
         else
         {
-            *slot->response = slot->toggle | NAK;
-            USBFSD->INT_FG = USBFS_UIF_TRANSFER;
+            *slot->response = response_bits(slot, slot->toggle | NAK);
+            FS_REG(INT_FG) = USBFS_UIF_TRANSFER;
             complete(slot, request);
             return;
         }
     }
     /* INT_BUSY 在此之前禁止再收到同一端点的下一包。 */
-    USBFSD->INT_FG = USBFS_UIF_TRANSFER;
+    FS_REG(INT_FG) = USBFS_UIF_TRANSFER;
 }
 
 /** @brief 接收控制写数据，校验完整长度后再把请求交给 USBX。 */
 static void control_out(void)
 {
-    UINT length = USBFSD->RX_LEN;
+    UINT length = FS_REG(RX_LEN);
     UINT total = control.setup[6] | (control.setup[7] << 8);
     if (control.setup[0] & DIRECTION)
     {
-        USBFSD->UEP0_RX_CTRL = length ? STALL : NAK;
+        ep0_rx(length ? STALL : NAK);
         return;
     }
     if (length > CONTROL_SIZE || total > sizeof(control.data) ||
         control.received + length > total ||
         (length < CONTROL_SIZE && control.received + length != total))
     {
-        USBFSD->UEP0_RX_CTRL = STALL;
-        USBFSD->UEP0_TX_CTRL = STALL;
+        ep0_rx(STALL);
+        ep0_tx(STALL);
         return;
     }
     dma_fence();
     memcpy(control.data + control.received, ep0, length);
     control.received += length;
     if (control.received < total)
-        USBFSD->UEP0_RX_CTRL ^= TOGGLE;
+        FS_REG(UEP0_RX_CTRL) ^= USBFS_UEP_R_TOG;
     else
     {
-        USBFSD->UEP0_RX_CTRL = NAK;
+        ep0_rx(NAK);
         control.ready = 1;
         tx_event_flags_set(&events, SETUP_EVENT, TX_OR);
     }
@@ -847,15 +889,19 @@ static void reset_device(void)
 #ifdef WCH_USBFS_RX_GAP
     gap_stop();
 #endif
-    USBFSD->DEV_ADDR = 0;
-    USBFSD->UEP4_1_MOD = 0;
-    USBFSD->UEP2_3_MOD = 0;
-    USBFSD->UEP5_6_MOD = 0;
-    USBFSD->UEP7_MOD = 0;
-    USBFSD->UEP0_DMA = (uintptr_t)ep0;
-    USBFSD->UEP0_TX_LEN = 0;
-    USBFSD->UEP0_TX_CTRL = NAK;
-    USBFSD->UEP0_RX_CTRL = USBFS_UEP_R_RES_ACK;
+    FS_REG(DEV_ADDR) = 0;
+    FS_REG(UEP4_1_MOD) = 0;
+    FS_REG(UEP2_3_MOD) = 0;
+#ifdef WCH_USBX_CH585
+    R8_UEP567_MOD = 0;
+#else
+    FS_REG(UEP5_6_MOD) = 0;
+    FS_REG(UEP7_MOD) = 0;
+#endif
+    FS_REG(UEP0_DMA) = (uintptr_t)ep0;
+    FS_REG(UEP0_TX_LEN) = 0;
+    ep0_tx(NAK);
+    ep0_rx(USBFS_UEP_R_RES_ACK);
     control.received = control.remaining = control.offset = control.zlp = control.address = 0;
     control.ready = 0;
 }
@@ -864,8 +910,8 @@ static void reset_device(void)
 static void setup_received(void)
 {
     ++setup_count;
-    USBFSD->UEP0_TX_CTRL = TOGGLE | NAK;
-    USBFSD->UEP0_RX_CTRL = TOGGLE | NAK;
+    ep0_tx(TOGGLE | NAK);
+    ep0_rx(TOGGLE | NAK);
     dma_fence();
     control.ready = control.received = 0;
     /* USBFS 的 SETUP 固定写入 EP0 的 8 字节。和 EVT 一样按令牌分派，
@@ -876,11 +922,11 @@ static void setup_received(void)
     {
         if (length > sizeof(control.data))
         {
-            USBFSD->UEP0_TX_CTRL = STALL;
-            USBFSD->UEP0_RX_CTRL = STALL;
+            ep0_tx(STALL);
+            ep0_rx(STALL);
         }
         else
-            USBFSD->UEP0_RX_CTRL = TOGGLE;
+            ep0_rx(TOGGLE);
     }
     else
     {
@@ -897,29 +943,42 @@ static __attribute__((noinline)) void control_irq(uint8_t flags, uint8_t status)
         resetting = BUS_RESET;
         ++bus_resets;
         reset_device();
-        USBFSD->INT_FG = flags;
+        FS_REG(INT_FG) = flags;
         tx_event_flags_set(&events, RESET_EVENT, TX_OR);
     }
     else if (flags & USBFS_UIF_TRANSFER)
     {
-        /* USBFS 的 SETUP 是 TRANSFER 中断的一个令牌，和 IN/OUT 共用清除位。 */
-        if ((status & USBFS_UIS_TOKEN_MASK) == USBFS_UIS_TOKEN_SETUP)
+        if (setup_pending(status))
+        {
+#ifdef WCH_USBX_CH585
+            /* CH585M 的 SETUP_ACT 可与上一笔 IN/OUT 同时挂起。按 EVT 的 MSC_U-Disk_FS
+             * 顺序分别清 TRANSFER。旧 EP0 已被新 SETUP 打断，不可再覆盖其 DMA 缓冲。 */
+            if ((status & USBFS_UIS_TOKEN_MASK) != USBFS_UIS_TOKEN_MASK)
+            {
+                UINT number = status & USBFS_UIS_ENDP_MASK;
+                if (number && number < ENDPOINTS)
+                    data_done(number, status);
+                else
+                    FS_REG(INT_FG) = USBFS_UIF_TRANSFER;
+            }
+#endif
             setup_received();
+        }
         else if (!(status & USBFS_UIS_ENDP_MASK))
         {
             switch (status & USBFS_UIS_TOKEN_MASK)
             {
             case USBFS_UIS_TOKEN_IN:
                 if (control.remaining || control.zlp)
-                    control_in((USBFSD->UEP0_TX_CTRL ^ TOGGLE) & TOGGLE);
+                    control_in((FS_REG(UEP0_TX_CTRL) ^ TOGGLE) & TOGGLE);
                 else
                 {
-                    USBFSD->UEP0_TX_CTRL = NAK;
+                    ep0_tx(NAK);
                     if (control.setup[0] & DIRECTION)
-                        USBFSD->UEP0_RX_CTRL = TOGGLE;
+                        ep0_rx(TOGGLE);
                     else if (control.address)
                     {
-                        USBFSD->DEV_ADDR = control.address & 0x7f;
+                        FS_REG(DEV_ADDR) = control.address & 0x7f;
                         control.address = 0;
                     }
                 }
@@ -930,11 +989,11 @@ static __attribute__((noinline)) void control_irq(uint8_t flags, uint8_t status)
                 break;
             }
         }
-        USBFSD->INT_FG = USBFS_UIF_TRANSFER;
+        FS_REG(INT_FG) = USBFS_UIF_TRANSFER;
     }
     else
     {
-        USBFSD->INT_FG = flags;
+        FS_REG(INT_FG) = flags;
         if (flags & USBFS_UIF_SUSPEND)
             tx_event_flags_set(&events, POWER_EVENT, TX_OR);
     }
@@ -942,11 +1001,11 @@ static __attribute__((noinline)) void control_irq(uint8_t flags, uint8_t status)
 
 void wch_usbfs_isr(void)
 {
-    uint8_t flags = USBFSD->INT_FG;
-    uint8_t status = USBFSD->INT_ST;
+    uint8_t flags = FS_REG(INT_FG);
+    uint8_t status = FS_REG(INT_ST);
     UINT number = status & USBFS_UIS_ENDP_MASK;
     if ((flags & (USBFS_UIF_BUS_RST | USBFS_UIF_TRANSFER)) == USBFS_UIF_TRANSFER && number &&
-        number < ENDPOINTS && (status & USBFS_UIS_TOKEN_MASK) != USBFS_UIS_TOKEN_SETUP)
+        number < ENDPOINTS && !setup_pending(status))
         data_done(number, status);
     else
         control_irq(flags, status);
@@ -955,17 +1014,17 @@ void wch_usbfs_isr(void)
 /** @brief 在控制器保持复位且 USBFS 中断已禁用时，重新准备 PHY 和 EP0。 */
 static void connect_device(void)
 {
-    USBFSD->BASE_CTRL = 0;
-    USBFSD->BASE_CTRL = USBFS_UC_DMA_EN | USBFS_UC_INT_BUSY;
+    FS_REG(BASE_CTRL) = 0;
+    FS_REG(BASE_CTRL) = USBFS_UC_DMA_EN | USBFS_UC_INT_BUSY;
     reset_device();
     dma_fence();
-    USBFSD->INT_FG = 0xff;
-    USBFSD->INT_EN = USBFS_UIE_TRANSFER | USBFS_UIE_BUS_RST | USBFS_UIE_SUSPEND;
+    FS_REG(INT_FG) = 0xff;
+    FS_REG(INT_EN) = USBFS_UIE_TRANSFER | USBFS_UIE_BUS_RST | USBFS_UIE_SUSPEND;
     resetting = 0;
     NVIC_ClearPendingIRQ(USBFS_IRQn);
     NVIC_EnableIRQ(USBFS_IRQn);
-    USBFSD->BASE_CTRL |= USBFS_UC_DEV_PU_EN;
-    USBFSD->UDEV_CTRL = USBFS_UD_PD_DIS | USBFS_UD_PORT_EN;
+    FS_REG(BASE_CTRL) |= USBFS_UC_DEV_PU_EN;
+    FS_REG(UDEV_CTRL) = USBFS_UD_PD_DIS | USBFS_UD_PORT_EN;
 }
 
 UINT wch_usbfs_start(void)
@@ -983,7 +1042,7 @@ UINT wch_usbfs_start(void)
 #ifdef WCH_USBFS_RX_GAP
     wch_usbfs_gap_init();
 #endif
-    USBFSD->BASE_CTRL = USBFS_UC_CLR_ALL | USBFS_UC_RESET_SIE;
+    FS_REG(BASE_CTRL) = USBFS_UC_CLR_ALL | USBFS_UC_RESET_SIE;
     /* 超过原厂要求的 10 us，不占用 ThreadX 的 SysTick。 */
     tx_thread_sleep(2);
     connect_device();

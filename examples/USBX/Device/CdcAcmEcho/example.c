@@ -1,7 +1,7 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
  * @file example.c
- * @brief CH32H417、CH32X315 和 CH32V317 的 USBX CDC ACM 双线程回显。
+ * @brief CH32H417、CH32X315、CH32V317 和 CH585M 的 USBX CDC ACM 双线程回显。
  * @details 保留原仓高速/全速实板回显语义：
  *          - 两个应用线程（接收/发送）按循环顺序交接 DMA 对齐缓冲块，实现收发并行；
  *          - 线程抢占阈值设为 UX_EX_CTRL_PRIORITY（3），防止查找端点与提交传输之间被控制线程拆除；
@@ -31,6 +31,14 @@ enum
     CDC_BLOCKS = 3u,
     CDC_BLOCK_SIZE = 1024u,
     CDC_POOL_SIZE = 2560u,
+#elif defined(WCH_USBX_CH585)
+    CDC_BLOCKS = 2u,
+#ifdef WCH_USBX_CDC_STREAM
+    CDC_BLOCK_SIZE = 24u * 1024u,
+#else
+    CDC_BLOCK_SIZE = 8192u,
+#endif
+    CDC_POOL_SIZE = 4096u,
 #elif defined(WCH_USBX_CDC_STREAM)
     CDC_BLOCKS = 2u,
     CDC_BLOCK_SIZE = 21u * 512u,
@@ -40,7 +48,9 @@ enum
     CDC_BLOCK_SIZE = 4096u,
     CDC_POOL_SIZE = 3072u,
 #endif
-#if defined(WCH_USBX_X315) && defined(WCH_USBX_CDC_STREAM)
+/* CH585M 普通回显在 40 µs 后检查整包。连续传输延长检查间隔，减少长块被提前交付。
+ * 全速口的空闲时间由各芯片的 USBFS 计时器单独设置。 */
+#if (defined(WCH_USBX_CH585) || defined(WCH_USBX_X315)) && defined(WCH_USBX_CDC_STREAM)
     CDC_RX_GAP_US = 80u
 #elif defined(WCH_USBX_X315)
     CDC_RX_GAP_US = 128u
@@ -85,7 +95,13 @@ static UCHAR g_hs_framework[] = {
 static UCHAR g_string_framework[] =
     "\x09\x04\x01\x03" "WCH"
     "\x09\x04\x02\x11" "WCH USBX CDC Echo"
+#if defined(WCH_USBX_CH585) && defined(WCH_USBX_FS)
+    "\x09\x04\x03\x0a" "WCH585FS01";
+#elif defined(WCH_USBX_CH585)
+    "\x09\x04\x03\x0a" "WCH585HS01";
+#else
     "\x09\x04\x03\x0a" "WCHCDC0100";
+#endif
 /* clang-format on */
 
 typedef struct

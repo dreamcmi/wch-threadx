@@ -177,7 +177,7 @@ def one_uncommented(text, pattern, replacement):
     return text[:hit.start()] + replacement(hit) + text[hit.end():]
 
 
-def reset_source(board, text, integer, user_mode=False):
+def reset_source(board, text, integer, user_mode=False, usbx=False):
     """@brief 保留原厂分段搬运、缓存和时钟顺序。MIE/MPIE 都留给首次调度打开。"""
     base, mode = vector(board)
     instructions = re.sub(r"/\*.*?\*/", " ", text, flags=re.S)
@@ -194,6 +194,10 @@ def reset_source(board, text, integer, user_mode=False):
         # 混合态复位时确立 M 态 mscratch == 0 约定。
         clear = "csrw 0x804, zero" + ("\n    csrw mscratch, zero" if user_mode else "")
         text = one(text, r"li\s+t0,\s*0x0?[37bB]\s+csrw\s+0x804,\s*t0", clear)
+        if usbx and board.name == "ch585m":
+            # 与 CH585EVT-1.9 的 RTOS 启动配置一致。仅清 0x804 时，USB 与 TMR2
+            # 同时到达可能使空闲帧保存的 mepc 为 0，返回时跳到 Flash 入口。
+            text = one(text, r"li\s+t0,\s*0x1\s+csrw\s+0xbc1,\s*t0", "csrw 0xbc1, zero")
     weak = set(re.findall(r"\.weak\s+(\w+)", instructions))
     required = {handler(stem) for _, stem in routes(board).values()}
     if user_mode:
@@ -413,9 +417,13 @@ def prepare_inputs(board, out, timer, integer, package, archive, heap, user_mode
         # 与 CH32V307EVT 的 MAC_RAW 示例一致，8 MHz 外部晶振同时供系统 PLL 和 PHY 的 PLL3 使用。
         hw = dict(hw, clock="SYSCLK_FREQ_96MHz_HSE", mhz=96)
     elif usbx:
-        require(board.name in ("ch32v317wcu6", "ch32x315mcu6") and not user_mode,
-                "USBX 示例仅支持 CH32V317WCU6 和 CH32X315MCU6 纯 M 态")
-        if board.name == "ch32x315mcu6":
+        require(board.name in ("ch32v317wcu6", "ch32x315mcu6", "ch585m") and not user_mode,
+                "USBX 示例仅支持 CH32V317WCU6、CH32X315MCU6 和 CH585M 纯 M 态")
+        if board.name == "ch585m":
+            require(parse_timer(board, timer) != 2, "CH585M USBX 独占 TMR2")
+            # 使用外部晶振和 312 MHz PLL，USBX 以外的示例仍使用原时钟。
+            hw = dict(hw, clock="CLK_SOURCE_HSE_PLL_78MHz", mhz=78)
+        elif board.name == "ch32x315mcu6":
             require(parse_timer(board, timer) != 2, "CH32X315 USBHS 独占 TIM2，请选 SysTick、TIM3 或 TIM4")
             # 同原厂 USBHS/Device/SimulateCDC，20 MHz HSE 驱动 USBHS PLL，二分频给内核与总线。
             hw = dict(hw, clock="SYSCLK_240M_CoreCLK_240M_HCLK_240M_HSE", mhz=240)
@@ -456,7 +464,7 @@ def prepare_inputs(board, out, timer, integer, package, archive, heap, user_mode
 
     write("wch_device.h", timer_header(board, hw, timer, caps=caps).encode("utf8"))
     write("startup.S", reset_source(board, checked(src / "Startup" / startup(board)), integer,
-                                    user_mode=user_mode).encode("latin1"))
+                                    user_mode=user_mode, usbx=usbx).encode("latin1"))
     # 原厂注释保留原字节，新增链接断言只使用 ASCII。
     script = link_source(board, checked(src / "Ld/Link.ld"), heap,
                          user_mode=user_mode, pmp=pmp, code_bytes=code_bytes, data_bytes=data_bytes, caps=caps)

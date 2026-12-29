@@ -12,6 +12,7 @@
 | --- | --- | --- | --- |
 | CH32H417 P2 | [端点 DONE 与突发 DMA](ux_dcd_wch_usbhs_burst.c) | [PB8、PB9 与 USBHS PLL](../../../boards/dual/usbhs.c) | [USBHS、TIM6](../../../soc/dual/usbhs_irq.S) |
 | CH32V317 P4 | [双缓冲 DMA](ux_dcd_wch_usbhs_double_buffer.c) | [PHY](../../../boards/single/ch32v317/usbhs.c) | [USBHS](../../../soc/single/vectors.S)、[CDC ACM 回显用的 TIM2](../../../soc/single/ch32v317/README.md) |
+| CH585M P4 | [端点 DONE 与突发 DMA](ux_dcd_wch_usbhs_burst.c) | [PB12、PB13 与 USBHS PLL](../../../boards/single/ch585/usbhs.c) | [USB2_DEVICE、TMR2](../../../soc/single/ch585/README.md) |
 | CH32X315 P1 | [端点 DONE 与突发 DMA](ux_dcd_wch_usbhs_burst.c) | [UTMI 和 USBHS](../../../boards/single/ch32x315/usbhs.c) | [USBHS、TIM2](../../../soc/single/vectors.S) |
 
 ## 启动和枚举
@@ -23,11 +24,15 @@
 
 控制线程补齐 USBX v6.5.2 的几项标准请求处理。重复选择当前配置会重建所有接口，重复选择当前备用设置只重置该接口的端点。受影响的在途请求会被取消，HALT 清除，数据切换位回到 DATA0。查询已配置接口的状态返回两个零字节，查询端点状态时校验完整地址和方向。类型 7 的描述符始终描述另一种速度。全速连接时，由控制线程在同步分派期间选用高速描述符，返回前恢复原框架。
 
+## CH585M P4 突发传输
+
+[CH585M 寄存器映射](ux_dcd_wch_usbhs_ch585.h)按 CH585EVT-1.9 的 `CH585SFR.h` 检查 USB2 设备寄存器的偏移和宽度。P4 与 X315、H417 共用突发传输逻辑，EP1 OUT 同步切换突发接收和 `UEP_RX_RES_MODE`，EP2 IN 支持突发发送。中断走 ThreadX 统一入口。[TMR2](../../../soc/single/ch585/README.md) 检测整包后的空闲间隔。缓冲大小和连续传输时的 ZLP 处理见 [CDC ACM 回显](../../../examples/USBX/Device/CdcAcmEcho/README.md#ch585m)。
+
 ## X315 P1 突发传输
 
 X315 与 H417 共用 EP0、端点 DONE 处理和突发 DMA。[CDC ACM 示例](../../../examples/USBX/Device/CdcAcmEcho/README.md#ch32x315mcu6)在普通 SRAM 中分配两块按 4 字节对齐的缓冲，交替收发。普通回显每块 4 KiB，连续回显每块 10.5 KiB，可装 21 个高速整包。EP1 OUT 先收一包，首包为 512 B 时再用突发 DMA 接收后续数据。EP2 IN 发送超过一包的数据时启用突发，零长度包单独发送。
 
-X315 和 H417 切换接收模式时，先让 EP1 返回 NAK，再同步设置 `UEP_RX_BURST` 和 `UEP_RX_RES_MODE` 的 EP1 位。突发接收时两位置 1。回到单包等待、销毁端点或总线复位时，两位都清零。
+突发 DMA 驱动切换接收模式时，先让 EP1 返回 NAK，再同步设置 `UEP_RX_BURST` 和 `UEP_RX_RES_MODE` 的 EP1 位。突发接收时两位置 1。回到单包等待、销毁端点或总线复位时，两位都清零。
 
 如果主机和设备已约定每次传输的长度，接收线程可在两次读之间调用 `wch_usbhs_set_rx_gap(0)`。高速端口一次读多个整包时，从首包起就能用突发 DMA。此时空闲不会结束接收，主机少发数据且最后一包为整包时，需补 ZLP，否则设备会继续等待。
 

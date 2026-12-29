@@ -121,10 +121,13 @@ class Build:
         fields = dict(series=board.series, soc=board.soc, port=board.port, evt=board.lock["WCH_LABEL"],
                       threadx=board.lock["TX_TAG"], commit=board.lock["TX_REV"])
         if component == "USBX":
-            if board.name == "ch32x315mcu6":
-                require(self.usbx_port == "HS" and example == "USBX/Device/CdcAcmEcho"
-                        and not cmake_enabled(self.options.get("WCH_USBHS_FAST_IRQ", "OFF")),
-                        "CH32X315MCU6 仅支持 USBHS CDC ACM 普通中断入口")
+            if board.name in ("ch32x315mcu6", "ch585m"):
+                ports = ("HS", "FS") if board.name == "ch585m" else ("HS",)
+                require(self.usbx_port in ports and example == "USBX/Device/CdcAcmEcho",
+                        f"{board.name} 仅支持 {'/'.join(ports)} CDC ACM 回显")
+                require(not any(cmake_enabled(self.options.get(key, "OFF"))
+                                for key in ("WCH_USBHS_FAST_IRQ", "WCH_USBFS_FAST_IRQ")),
+                        f"{board.name} 的 USBX 设备中断必须使用 ThreadX 统一入口")
             else:
                 require(board.name in ("ch32v317wcu6", "ch32h417qeu6") and self.usbx_port in ("HS", "FS")
                         and (not self.composite or self.usbx_port == "HS"), "USBX 控制器或目标不符")
@@ -566,7 +569,7 @@ def compile_options(commands, board):
 
 def usb_drivers(sources):
     """@brief 按完整路径区分同名的板级、芯片层 USB 驱动，另计中断入口和 DCD 源文件。"""
-    names = {"usbfs.c", "usbhs.c", "usbfs_irq.S", "usbhs_irq.S"}
+    names = {"usbfs.c", "usbhs.c", "usb_gap.c", "usbfs_irq.S", "usbhs_irq.S"}
     return {p for p in sources if p.name in names or p.is_relative_to(ROOT / "ports/usbx")}
 
 
@@ -591,6 +594,9 @@ def check_usbx(build, sources, symbols, paths, generated):
     expected_usb = set()
     if build.usbx_port:
         expected_usb.update(("WCH_USBX", "UX_INCLUDE_USER_DEFINE_FILE"))
+        if board.soc == "ch585":
+            expected_usb.add("WCH_USBX_CH585")
+            require("TX_NO_WFI" in symbols, "CH585M USBX 缺少 TX_NO_WFI，请重新配置")
         if "winusb" in build.usbx_classes:
             expected_usb.add("WCH_USBX_WINUSB")
         elif build.usbx_classes != ["cdc_acm"]:
@@ -599,7 +605,9 @@ def check_usbx(build, sources, symbols, paths, generated):
     if build.usbx_port == "FS":
         driver = "ux_dcd_wch_usbfs_single_buffer.c"
         expected_usb.add("WCH_USBX_FS")
-        if board.series == "dual":
+        if board.soc == "ch585":
+            expected_usb.add("WCH_USBFS_RX_GAP")
+        elif board.series == "dual":
             expected_usb.update(("WCH_USBX_H417", "WCH_USBFS_RX_GAP"))
             fast = build.options.get("WCH_USBFS_FAST_IRQ_ACTIVE")
             require(fast in ("ON", "OFF"), "缺少 H417 USBFS 中断配置，请重新配置")
@@ -610,13 +618,13 @@ def check_usbx(build, sources, symbols, paths, generated):
                 expected_usb.add("WCH_USBFS_FAST_IRQ")
             if set(build.usbx_classes).intersection(("audio", "video")):
                 expected_usb.add("WCH_USBFS_ISO_IN")
-    elif build.usbx_port == "HS" and board.soc in ("ch32h417", "ch32x315"):
+    elif build.usbx_port == "HS" and board.soc in ("ch32h417", "ch32x315", "ch585"):
         driver = "ux_dcd_wch_usbhs_burst.c"
         expected_usb.update(("WCH_USBX_HS", "WCH_USBHS_BURST", "WCH_USBHS_RX_GAP"))
         if board.sdk == "X315":
             expected_usb.add("WCH_USBX_X315")
             require("TX_NO_WFI" in symbols, "X315 USBHS 缺少 TX_NO_WFI，请重新配置")
-        else:
+        elif board.soc == "ch32h417":
             expected_usb.add("WCH_USBX_H417")
     elif build.usbx_port:
         require(board.soc == "ch32v317", "未登记的 USBHS 控制器")
@@ -630,7 +638,7 @@ def check_usbx(build, sources, symbols, paths, generated):
     hs_echo = build.usbx_port == "HS" and build.example == "USBX/Device/CdcAcmEcho"
     if cmake_enabled(build.options.get("WCH_USBX_CDC_STREAM", "OFF")):
         require(hs_echo and "WCH_USBHS_BURST" in expected_usb,
-                "连续回显仅用于 H417 或 X315 高速 CDC ACM，请重新配置")
+                "连续回显仅用于支持突发 DMA 的高速 CDC ACM，请重新配置")
         expected_usb.add("WCH_USBX_CDC_STREAM")
     gap = build.options.get("WCH_USBX_V317_GAP", "OFF").lower()
     v317_echo = hs_echo and board.soc == "ch32v317"
@@ -639,7 +647,7 @@ def check_usbx(build, sources, symbols, paths, generated):
         expected_usb.add("WCH_USBHS_RX_GAP")
     selectors = {"WCH_USBX", "UX_INCLUDE_USER_DEFINE_FILE", "WCH_USBX_WINUSB", "WCH_USBX_FS", "WCH_USBX_HS",
                  "WCH_USBX_CUSTOM_CLASSES", "UX_DEVICE_ENDPOINT_BUFFER_OWNER", "WCH_USBFS_ISO_IN",
-                 "WCH_USBX_DUAL", "WCH_USBX_H417", "WCH_USBX_X315", "WCH_USBX_CDC_STREAM",
+                 "WCH_USBX_DUAL", "WCH_USBX_H417", "WCH_USBX_X315", "WCH_USBX_CH585", "WCH_USBX_CDC_STREAM",
                  "WCH_USBHS_BURST", "WCH_USBHS_DOUBLE_BUFFER", "WCH_USBHS_RX_GAP", "WCH_USBFS_RX_GAP",
                  "WCH_USBX_V317_GAP", "WCH_USBHS_FAST_IRQ", "WCH_USBFS_FAST_IRQ"}
     require(sorted(s for s in symbols if s.partition("=")[0] in selectors) == sorted(expected_usb),
@@ -671,7 +679,9 @@ def check_usbx(build, sources, symbols, paths, generated):
             (dcd.parent / "ux_dcd_wch_requests.h").is_file(), "缺少 USBX 公共配置或标准请求处理头文件")
     if build.usbx_port == "HS":
         headers += (dcd / "ux_dcd_wch_common.h",)
-    if board.series == "single" and "WCH_USBHS_RX_GAP" in expected_usb:
+    if board.soc == "ch585":
+        headers += (dcd / f"ux_dcd_wch_{controller}_ch585.h",)
+    if board.soc in ("ch32v317", "ch32x315") and "WCH_USBHS_RX_GAP" in expected_usb:
         require((ROOT / "soc/single/usb_gap.h").is_file(), "USBHS 缺少 TIM2 计时头文件")
     require(all(p.parent in paths and p.is_file() for p in headers), "USBX 配置不完整，请重新配置")
     drivers = {board_dir / (controller + ".c"), dcd / driver}
@@ -684,19 +694,31 @@ def check_usbx(build, sources, symbols, paths, generated):
         require("WCH_V3F_TIM=6" not in symbols and
                 (build.usbx_port == "FS" or "WCH_V5F_TIM=6" not in symbols),
                 "H417 USBX 运行核需要独占 TIM6，请重新配置")
-        rcc = peripheral / "ch32h417_rcc.c"
+        clock_driver = peripheral / "ch32h417_rcc.c"
     else:
-        rcc = peripheral / ("ch32x3x5_rcc.c" if board.sdk == "X315" else "ch32v30x_rcc.c")
-    if board.series == "single" and "WCH_USBHS_RX_GAP" in expected_usb:
-        drivers.add(ROOT / "soc/single" / board.soc / "usbhs.c")
         device = build.directory / "device"
         header = (device / "wch_device.h").read_text(encoding="utf8").splitlines()
-        require(build.options.get("WCH_TIM") != "2" and
-                "#define WCH_TIM 2" not in header and "WCH_TIM=2" not in symbols,
-                f"{board.soc} USBHS 空闲检测独占 TIM2，请重新配置")
-        if board.sdk == "X315":
+        if board.soc == "ch585":
+            # CH585M 从 EVT 的 CH58x_sys.c 生成时钟代码，不使用 CH32 的 RCC 驱动。
+            clock_driver = device / "clock.c"
+            require(b"csrw 0xbc1, zero" in (device / "startup.S").read_bytes(),
+                    "CH585M USBX 启动文件缺少中断嵌套配置，请重新配置")
+            require({"FREQ_SYS=78000000", "SYSCLK_FREQ=CLK_SOURCE_HSE_PLL_78MHz"} <= set(symbols) and
+                    "#define WCH_TIMER_HZ 78000000u" in header and
+                    "#define WCH_CLOCK_SOURCE CLK_SOURCE_HSE_PLL_78MHz" in header,
+                    "CH585M USBX 需要 78 MHz 的系统时钟与节拍配置，请重新配置")
+        elif board.sdk == "X315":
+            clock_driver = peripheral / "ch32x3x5_rcc.c"
             require(device / "clock.c" in sources and "#define WCH_TIMER_HZ 240000000u" in header,
                     "X315 USBHS 需要 240 MHz 的系统时钟与节拍配置，请重新配置")
+        else:
+            clock_driver = peripheral / "ch32v30x_rcc.c"
+        if {"WCH_USBHS_RX_GAP", "WCH_USBFS_RX_GAP"} & expected_usb:
+            timer, gap_source = ("TMR2", "usb_gap.c") if board.soc == "ch585" else ("TIM2", "usbhs.c")
+            drivers.add(ROOT / "soc/single" / board.soc / gap_source)
+            require(build.options.get("WCH_TIM") != "2" and
+                    "#define WCH_TIM 2" not in header and "WCH_TIM=2" not in symbols,
+                    f"{board.soc} USB{build.usbx_port} 空闲检测独占 {timer}，请重新配置")
     required = {src for prefix in ("ux_system_", "ux_utility_", "ux_trace_", "ux_device_stack_")
                 for src in (core / "src").glob(prefix + "*.c")}
     require({"ux_system_initialize.c", "ux_device_stack_initialize.c", "ux_device_stack_transfer_request.c"}
@@ -719,7 +741,7 @@ def check_usbx(build, sources, symbols, paths, generated):
         required.add(copy)
         generated[copy] = MSC_NAME
     units = {Path(r["file"]) for r in build.units["usbx"]}
-    require(usb_drivers(sources) == drivers and rcc in sources and required == units,
+    require(usb_drivers(sources) == drivers and clock_driver in sources and required == units,
             "USBX 设备栈、设备类或控制器驱动与配置不符，请重新配置")
 
 

@@ -82,6 +82,21 @@
       "cacheVariables": { "WCH_TARGET": "ch32v317wcu6", "WCH_EXAMPLE": "NetX/Crypto/Standalone" }
     },
     {
+      "name": "single-usbx-ch585m",
+      "inherits": "single-release",
+      "cacheVariables": { "WCH_TARGET": "ch585m", "WCH_EXAMPLE": "USBX/Device/CdcAcmEcho", "WCH_USBX_PORT": "HS" }
+    },
+    {
+      "name": "single-usbx-ch585m-stream",
+      "inherits": "single-usbx-ch585m",
+      "cacheVariables": { "WCH_USBX_CDC_STREAM": "ON" }
+    },
+    {
+      "name": "single-usbx-ch585m-fs",
+      "inherits": "single-usbx-ch585m",
+      "cacheVariables": { "WCH_USBX_PORT": "FS" }
+    },
+    {
       "name": "single-usbx-x315",
       "inherits": "single-release",
       "cacheVariables": { "WCH_TARGET": "ch32x315mcu6", "WCH_EXAMPLE": "USBX/Device/CdcAcmEcho", "WCH_USBX_PORT": "HS" }
@@ -224,6 +239,9 @@
     { "name": "single-netx", "configurePreset": "single-netx" },
     { "name": "single-netx-v317", "configurePreset": "single-netx-v317" },
     { "name": "single-netx-crypto-v317", "configurePreset": "single-netx-crypto-v317" },
+    { "name": "single-usbx-ch585m", "configurePreset": "single-usbx-ch585m" },
+    { "name": "single-usbx-ch585m-stream", "configurePreset": "single-usbx-ch585m-stream" },
+    { "name": "single-usbx-ch585m-fs", "configurePreset": "single-usbx-ch585m-fs" },
     { "name": "single-usbx-x315", "configurePreset": "single-usbx-x315" },
     { "name": "single-usbx-x315-stream", "configurePreset": "single-usbx-x315-stream" },
     { "name": "single-usbx-v317", "configurePreset": "single-usbx-v317" },

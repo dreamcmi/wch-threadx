@@ -24,17 +24,42 @@
 ## 必要配置宏
 
 - `UX_DEVICE_SIDE_ONLY`
-- `UX_DEVICE_ENDPOINT_BUFFER_OWNER=1`、`UX_DEVICE_CLASS_CDC_ACM_ZERO_COPY`、`UX_DEVICE_CLASS_CDC_ACM_TRANSMISSION_DISABLE`。普通回显还启用 `UX_DEVICE_CLASS_CDC_ACM_WRITE_AUTO_ZLP`。X315 和 H417 的[连续回显](#连续回显)由发送线程决定何时补零长度包（ZLP）。
+- `UX_DEVICE_ENDPOINT_BUFFER_OWNER=1`、`UX_DEVICE_CLASS_CDC_ACM_ZERO_COPY`、`UX_DEVICE_CLASS_CDC_ACM_TRANSMISSION_DISABLE`。普通回显还启用 `UX_DEVICE_CLASS_CDC_ACM_WRITE_AUTO_ZLP`。CH585M、X315 和 H417 的[连续回显](#连续回显)由发送线程决定何时补零长度包（ZLP）。
 - `WCH_USBX_FS`（选择全速口时由 CMake 定义）
 - `WCH_USBHS_DMA`（CH32H417 V5F 高速构建自动将缓冲放置于 `.usb_dma` 共享 SRAM）
 
 ## 硬件要求
 
+- **CH585M** 使用 [P1 全速口或 P4 高速口](#ch585m)。
 - **CH32X315MCU6** 使用 [P1 高速 USBHS 口](#ch32x315mcu6)（`single-usbx-x315`）。
 - **CH32V317WCU6**：P4 高速 USBHS 口（`-DWCH_USBX_PORT=HS`）或 P6 全速 USBFS 口（`-DWCH_USBX_PORT=FS`）
 - **CH32H417QEU6**：P2 高速 USBHS 口（`-DWCH_USBX_PORT=HS`，与 PB8/PB9 调试口复用，上电预留 5 秒调试窗口）或 P1 全速 USBFS 口（`-DWCH_USBX_PORT=FS`）
 
 ## 初始化及运行方法
+
+### CH585M
+
+CH585M-R1 的 P1 全速口和 P4 高速口共用一条 5 V 电源线。**用 LinkE 供电时，先隔离 P1 和 P4 的 VBUS，保留 D−、D+ 和 GND，避免电源并联。**引脚和时钟见[板级说明](../../../../boards/single/ch585/README.md)。
+
+按下表选择 `$preset`，在仓库根目录运行以下命令。需要导出 MRS3 工程时再执行最后一条。
+
+```powershell
+python tools/fetch.py --target ch585m --usbx
+$preset = "single-usbx-ch585m"
+cmake --preset $preset
+cmake --build --preset $preset
+python tools/mrs.py "build/examples/$preset"
+```
+
+| `$preset` | 设备口 | 回显缓冲 | USB 序列号 |
+| --- | --- | --- | --- |
+| `single-usbx-ch585m` | P4 高速 | 2 × 8 KiB | `WCH585HS01` |
+| `single-usbx-ch585m-stream` | P4 高速，[连续回显](#连续回显) | 2 × 24 KiB | `WCH585HS01` |
+| `single-usbx-ch585m-fs` | P1 全速 | 3 × 1 KiB | `WCH585FS01` |
+
+每个镜像只启用一个端口，换口时需重新加载对应的固件。实板验证用的是重定位到 SRAM 的镜像，复位或断电后要重新加载。若要把构建目录下的 `single.bin` 写入 Flash，先核对[芯片型号和写入范围](../../../../tools/README.md#用原厂工具烧录)。
+
+在电脑上用 VID/PID `1A86:FE0C` 和表中序列号找到对应的虚拟串口，按[预期运行结果](#预期运行结果)核对回显。虚拟串口只回传收到的数据。要看板端日志，用调试器查看 `example_log_ring` 和 `example_log_head`。
 
 ### CH32X315MCU6
 
@@ -85,7 +110,7 @@ H417 P2 两个预设都用两块 8 KiB 缓冲、4 KiB 控制线程栈和 TIM6，
 
 ### 连续回显
 
-主机持续提交异步读写时，X315 P1 可选 `single-usbx-x315-stream`，H417 P2 可选 `dual-usbx-hs-stream`。两个预设都启用 `WCH_USBX_CDC_STREAM`。主机先提交读请求再写入，读完一笔就补一笔。若主机每写一块就停下来等回显，建议用普通预设。
+主机持续提交异步读写时，CH585M P4 可选 `single-usbx-ch585m-stream`，X315 P1 可选 `single-usbx-x315-stream`，H417 P2 可选 `dual-usbx-hs-stream`。这三个预设都启用 `WCH_USBX_CDC_STREAM`。主机先提交读请求再写入，读完一笔就补一笔。若主机每写一块就停下来等回显，建议用普通预设。
 
 发送线程写完整块后先归还缓冲，最多等 1 个节拍。下一块就绪就直接续发，超时才补 ZLP。写完未满的块时不再等待，最后一包为整包就补 ZLP，短包结尾无需补包。连接已断开或会话已切换时，旧会话不再补包。
 
