@@ -4,11 +4,11 @@
 
 # USBX 示例集合（`examples/USBX/`）
 
-本目录提供 15 个独立的 USBX 6.5.2 设备侧示例。各示例通过 `UINT example_init(void)` 创建工作线程，在线程中启动协议栈与设备控制器驱动（DCD）。测量 CDC ACM 和 WinUSB 的读写速度，见[吞吐测试与 Windows 上位机](Performance/ThroughputBench/README.md)。
+本目录提供 16 个独立的 USBX 6.5.2 设备侧示例。各示例通过 `UINT example_init(void)` 创建工作线程，在线程中启动协议栈与设备控制器驱动（DCD）。测量 CDC ACM 和 WinUSB 的读写速度，见[吞吐测试与 Windows 上位机](Performance/ThroughputBench/README.md)。
 
 ## 实板验证范围
 
-H417 P2 的 [ThroughputBench](Performance/ThroughputBench/README.md) 在 V5F 上分别运行 CDC ACM 和 WinUSB，单向速率和数据完整性分开判定。下方 V3F 统计只涵盖原有设备与复合设备示例。
+H417 P2 的 V5F 上单独验证了两个示例。[ThroughputBench](Performance/ThroughputBench/README.md) 分别测 CDC ACM 和 WinUSB 的单向速率及数据完整性。[MultiCdc](Composite/MultiCdc/README.md) 验证各串口的 DTR 开关和并发回显。下方 V3F 统计只涵盖原有设备与复合设备示例。
 
 CH592F 的[全速 CDC ACM 回显](Device/CdcAcmEcho/README.md#ch592f)从应用 Flash 启动。Windows 主机已验证枚举、64 B 整包往返、跨缓冲区收发和大块回显。
 
@@ -39,7 +39,7 @@ CH32V317WCU6 的 P4/P6 有 [CDC 与 WinUSB 回显实测](../../docs/usbx.md)。�
 
 移植至其他控制器时，除替换 DCD 启动函数外，还需重新核对端点方向、包长、DMA 可见区域、缓存一致性、类缓冲和等时传输支持。
 
-## 示例总表（共 15 个）
+## 示例总表（共 16 个）
 
 ### Performance 吞吐测试（1 个）
 
@@ -61,13 +61,14 @@ CH32V317WCU6 的 P4/P6 有 [CDC 与 WinUSB 回显实测](../../docs/usbx.md)。�
 | [Device/WinUsbBulk](Device/WinUsbBulk/README.md) | Custom WinUSB Bulk | Microsoft OS 1.0（WCID + GUID）免驱识别、零拷贝双线程回显 | V317 P4/P6、H417 P1/P2 |
 | [Device/PowerAndDescriptors](Device/PowerAndDescriptors/README.md) | 完整描述符 + 电源 | 自供电 + 远程唤醒属性（`0xE0`）、6 组字符串、Suspend/Resume 与 `host_wakeup` | V317 P4/P6、H417 P1/P2（RWU 需 DCD 扩展³） |
 
-### Composite 复合设备（3 个）
+### Composite 复合设备（4 个）
 
 | 示例路径 | 组合功能 | 接口 / 端点数 | WCH 端口兼容说明 |
 | --- | --- | --- | --- |
 | [Composite/CdcHid](Composite/CdcHid/README.md) | CDC ACM + Vendor HID | 3 接口 / 4 端点（1 OUT + 3 IN） | H417 P2、V317 P4（USBHS）⁴ |
 | [Composite/CdcMsc](Composite/CdcMsc/README.md) | CDC ACM + MSC RAM Disk | 3 接口 / 5 端点（2 OUT + 3 IN） | H417 P2、V317 P4（USBHS）⁴ |
 | [Composite/DualCdc](Composite/DualCdc/README.md) | 双路 CDC ACM 虚拟串口 | 4 接口 / 6 端点（2 OUT + 4 IN） | H417 P2、V317 P4（USBHS）⁴ |
+| [Composite/MultiCdc](Composite/MultiCdc/README.md) | 七路 CDC ACM，按各自的 DTR 开关回显 | 14 接口 / 21 个端点地址（7 OUT + 14 IN） | H417 P2，`dual-usbx-multi-cdc` |
 
 ## WCH 硬件端口、引脚与 DCD 边界说明
 
@@ -79,7 +80,7 @@ CH32V317WCU6 的 P4/P6 有 [CDC 与 WinUSB 回显实测](../../docs/usbx.md)。�
 | **CH32V317WCU6**（32 KiB SRAM） | P4（USBHS，`-DWCH_USBX_PORT=HS`） | 双缓冲 DMA。CDC ACM 回显默认用 [TIM2 检测空闲](../../soc/ch32v317/README.md)。端点号上限 15，实际数量受 `UX_MAX_DEVICE_ENDPOINTS` 限制 | 支持控制、批量和中断传输。无等时或同号双向端点 |
 | **CH32V317WCU6**（32 KiB SRAM） | P6（USBFS，`-DWCH_USBX_PORT=FS`） | 48 MHz 时钟，单缓冲 DMA | 支持 EP1~EP3，OUT 端点最大包长固定 64 B；不支持 ISO |
 | **CH32H417QEU6** | P1（USBFS，preset `dual-usbx-fs`） | V3F 单核运行，独占 TIM6 做满包空闲交付 | 支持 EP1~EP3，OUT 固定 64 B。音视频示例开启等时 IN² |
-| **CH32H417QEU6** | P2（USBHS，`dual-usbx-hs` 或[连续回显](Device/CdcAcmEcho/README.md#连续回显)预设 `dual-usbx-hs-stream`） | 与调试口共用 **PB8/PB9**，启动延时 5 秒。V5F 的静态 DMA 缓冲须用 `WCH_USBHS_DMA` 放入 `.usb_dma` | EP1～EP7 各限一个方向，按配置的端点预算建立。EP1 OUT 和 EP2 IN 支持 60 KiB 突发 DMA，其他端点逐包收发。不支持 ISO |
+| **CH32H417QEU6** | P2（USBHS，`dual-usbx-hs` 或[连续回显](Device/CdcAcmEcho/README.md#连续回显)预设 `dual-usbx-hs-stream`） | 与调试口共用 **PB8/PB9**，启动延时 5 秒。V5F 的静态 DMA 缓冲须用 `WCH_USBHS_DMA` 放入 `.usb_dma` | 默认每个端点号使用一个方向。MultiCdc 启用 EP1～EP7 双向收发，另用 EP9～EP15 作为通知地址。EP1 OUT 和 EP2 IN 支持 60 KiB 突发 DMA，其他端点逐包收发。不支持 ISO |
 
 **上表脚注说明：**
 1. **MSC 的命令块接收**　[构建脚本](../../cmake/usbx.cmake) 在构建目录生成 USBX 存储线程副本，以协商的 OUT 最大包长接收 CBW。全速预留 64 B，高速预留 512 B。仅接受长度为 31 B 的有效 CBW。
@@ -119,4 +120,8 @@ cmake --build build/examples/ux-hid-cust-h417 --target v3f
 # CH32H417 V3F 单核，P2 高速 CDC + HID
 cmake --preset dual-usbx-composite
 cmake --build --preset dual-usbx-composite --target v3f
+
+# CH32H417 P2 七路虚拟串口，各自用 DTR 控制回显
+cmake --preset dual-usbx-multi-cdc
+cmake --build --preset dual-usbx-multi-cdc
 ```

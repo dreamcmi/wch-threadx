@@ -63,6 +63,9 @@ static UINT transfer(UX_SLAVE_TRANSFER *request)
     TX_INTERRUPT_SAVE_AREA
     TX_DISABLE
     if (resetting || slot->endpoint != ep || slot->active ||
+#ifdef WCH_USBHS_TX_AF
+        !select_tx(slot) ||
+#endif
         request->ux_slave_transfer_request_status != UX_TRANSFER_STATUS_PENDING)
     {
         if (!slot->active)
@@ -141,10 +144,18 @@ static UINT dispatch(UX_SLAVE_DCD *dcd, UINT command, VOID *arg)
                    : UX_FUNCTION_NOT_SUPPORTED;
     case UX_DCD_ENDPOINT_STATUS:
     {
+#ifdef WCH_USBHS_TX_AF
+        UINT address = (uintptr_t)arg;
+        WCH_ENDPOINT *slot = endpoint_slot(address & 0x7f, address & DIRECTION);
+        if (!slot || !slot->endpoint)
+            return UX_ERROR;
+        return slot->endpoint->ux_slave_endpoint_state == UX_ENDPOINT_HALTED;
+#else
         UINT number = (uintptr_t)arg & 0x7f;
         if (number >= ENDPOINTS || !endpoints[number].endpoint)
             return UX_ERROR;
         return endpoints[number].endpoint->ux_slave_endpoint_state == UX_ENDPOINT_HALTED;
+#endif
     }
     case UX_DCD_DESTROY_ENDPOINT:
     case UX_DCD_STALL_ENDPOINT:
@@ -164,6 +175,16 @@ static UINT dispatch(UX_SLAVE_DCD *dcd, UINT command, VOID *arg)
             control.stalled = command == UX_DCD_STALL_ENDPOINT;
         else if (command != UX_DCD_DESTROY_ENDPOINT)
         {
+#ifdef WCH_USBHS_TX_AF
+            /* 清除未选中地址的 HALT 时，只清软件 PID，不能中断另一地址的 DMA。 */
+            if (!select_tx(slot))
+            {
+                if (command == UX_DCD_RESET_ENDPOINT)
+                    slot->toggle = 0;
+                TX_RESTORE
+                return command == UX_DCD_RESET_ENDPOINT ? UX_SUCCESS : UX_TRANSFER_NOT_READY;
+            }
+#endif
             /* HALT 和清 HALT 都可能碰到已发出 ACK 的事务。先停 DMA 再改
              * PID，防止迟到的中断重新开放 STALL 或使数据错位。 */
             if (pause_endpoint(slot))

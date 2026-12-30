@@ -6,12 +6,12 @@
 
 ## 适配情况
 
-当前适配 Eclipse ThreadX USBX `v6.5.2.202603_rel` 设备栈，复用官方 `ports/generic/inc` 通用端口，底层临界区和同步对象走 ThreadX。[15 个 USBX 示例](../examples/USBX/README.md)按板型选择。普通数据收发见 [CDC ACM 回显](../examples/USBX/Device/CdcAcmEcho/example.c) 与 [WinUSB 批量回显](../examples/USBX/Device/WinUsbBulk/example.c)，单向带宽见 [CDC ACM 和 WinUSB 吞吐测试](../examples/USBX/Performance/ThroughputBench/README.md)。
+当前适配 Eclipse ThreadX USBX `v6.5.2.202603_rel` 设备栈，复用官方 `ports/generic/inc` 通用端口，底层临界区和同步对象走 ThreadX。[16 个 USBX 示例](../examples/USBX/README.md)按板型选择。普通数据收发见 [CDC ACM 回显](../examples/USBX/Device/CdcAcmEcho/example.c) 与 [WinUSB 批量回显](../examples/USBX/Device/WinUsbBulk/example.c)，单向带宽见 [CDC ACM 和 WinUSB 吞吐测试](../examples/USBX/Performance/ThroughputBench/README.md)。
 
 | 实板 | 设备口与运行核 | 构建预设与说明 |
 | --- | --- | --- |
 | CH32H417QEU6-R0-1V1 | P1 USBFS，V3F 单核纯 M 态 | `dual-usbx-fs` / `dual-usbx-fs-winusb`，见 [USBX 示例总表](../examples/USBX/README.md) |
-| CH32H417QEU6-R0-1V1 | P2 USBHS，V3F 或 V5F 单核纯 M 态 | `dual-usbx-hs` / `dual-usbx-hs-stream` / `dual-usbx-hs-winusb` / `dual-usbx-composite` / `dual-usbx-speed-cdc` / `dual-usbx-speed-winusb`，见 [USBX 示例总表](../examples/USBX/README.md) |
+| CH32H417QEU6-R0-1V1 | P2 USBHS，V3F 或 V5F 单核纯 M 态 | `dual-usbx-hs` / `dual-usbx-hs-stream` / `dual-usbx-hs-winusb` / `dual-usbx-composite` / [`dual-usbx-multi-cdc`](../examples/USBX/Composite/MultiCdc/README.md) / `dual-usbx-speed-cdc` / `dual-usbx-speed-winusb`，见 [USBX 示例总表](../examples/USBX/README.md) |
 | CH32V317WCU6 | P4 USBHS 或 P6 USBFS，纯 M 态 | [V317 单口预设](../cmake/single/README.md#usbx-设备) |
 | CH32X315MCU6 | P1 USBHS，V3F 纯 M 态 | `single-usbx-x315` / `single-usbx-x315-stream`，仅 [CDC ACM 回显](#x315-p1-高速-cdc-acm) |
 | CH585M | P1 USBFS 或 P4 USBHS，V3C 纯 M 态 | [单口预设](../cmake/single/README.md#usbx-设备)，仅 [CDC ACM 回显](#ch585m-全速和高速-cdc-acm) |

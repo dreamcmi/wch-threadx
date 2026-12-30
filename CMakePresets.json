@@ -236,6 +236,11 @@
       "inherits": "dual-release",
       "cacheVariables": { "WCH_EXAMPLE": "USBX/Composite/CdcHid", "WCH_USBX_PORT": "HS" }
     },
+    {
+      "name": "dual-usbx-multi-cdc",
+      "inherits": "dual-usbx-composite",
+      "cacheVariables": { "WCH_EXAMPLE": "USBX/Composite/MultiCdc" }
+    },
     { "name": "h417-debug", "inherits": "dual-debug", "displayName": "兼容旧命令 h417-debug" },
     { "name": "h417-release", "inherits": "dual-release", "displayName": "兼容旧命令 h417-release" },
     { "name": "h417-user", "inherits": "dual-user", "displayName": "兼容旧命令 h417-user" }
@@ -285,6 +290,7 @@
     { "name": "dual-usbx-speed-cdc", "configurePreset": "dual-usbx-speed-cdc" },
     { "name": "dual-usbx-speed-winusb", "configurePreset": "dual-usbx-speed-winusb" },
     { "name": "dual-usbx-composite", "configurePreset": "dual-usbx-composite" },
+    { "name": "dual-usbx-multi-cdc", "configurePreset": "dual-usbx-multi-cdc" },
     { "name": "h417-debug", "configurePreset": "h417-debug" },
     { "name": "h417-release", "configurePreset": "h417-release" },
     { "name": "h417-user", "configurePreset": "h417-user" }

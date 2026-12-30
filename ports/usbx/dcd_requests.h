@@ -63,10 +63,16 @@ static UINT standard_request(UX_SLAVE_TRANSFER *request)
         return interface_request(request, index, value, length);
     if (type == (UX_REQUEST_IN | UX_REQUEST_TARGET_ENDPOINT) && command == UX_GET_STATUS)
     {
-        /* 上游按端点号查询前先核对完整地址。只有 EP0 可共用两个方向。 */
+        /* 先核对完整地址。EP0 两个方向都指向同一个控制端点。 */
         UINT number = index & ~DIRECTION;
+#ifdef WCH_USBHS_TX_AF
+        WCH_ENDPOINT *slot = endpoint_slot(number, index & DIRECTION);
+        if (value || length != 2 || !slot || !slot->endpoint ||
+            (number && slot->in != (index & DIRECTION)))
+#else
         if (value || length != 2 || number >= ENDPOINTS || !endpoints[number].endpoint ||
             (number && endpoints[number].in != (index & DIRECTION)))
+#endif
             return UX_INVALID_PARAMETER;
     }
     if (type == UX_REQUEST_TARGET_DEVICE && command == UX_SET_CONFIGURATION && value &&

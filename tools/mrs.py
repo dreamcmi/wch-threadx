@@ -138,6 +138,10 @@ class Build:
             classes = {"CdcAcmEcho": "cdc_acm", "PowerAndDescriptors": "cdc_acm", "WinUsbBulk": "winusb",
                        "Audio": "audio", "Video": "video", "Dfu": "dfu", "CdcHid": "cdc_acm;hid",
                        "CdcMsc": "cdc_acm;storage", "DualCdc": "cdc_acm"}.get(name)
+            if example == "USBX/Composite/MultiCdc":
+                require(board.name == "ch32h417qeu6" and self.usbx_port == "HS",
+                        "七路 CDC 需要 CH32H417QEU6 的高速口")
+                classes = "cdc_acm"
             if example == "USBX/Performance/ThroughputBench":
                 require(board.name == "ch32h417qeu6" and self.usbx_port == "HS",
                         "USBX 吞吐测试需要 CH32H417QEU6 的高速口")
@@ -663,6 +667,12 @@ def check_usbx(build, sources, symbols, paths, generated):
                 not cmake_enabled(build.options.get("WCH_TRACE", "OFF"))):
             expected_usb.add("WCH_USBHS_FAST_IRQ")
     hs_echo = build.usbx_port == "HS" and build.example == "USBX/Device/CdcAcmEcho"
+    if build.example == "USBX/Composite/MultiCdc":
+        expected_usb.update(("UX_DEVICE_BIDIRECTIONAL_ENDPOINT_SUPPORT", "WCH_USBHS_TX_AF"))
+        require({"UX_MAX_SLAVE_CLASS_DRIVER=7", "UX_MAX_SLAVE_INTERFACES=14",
+                 "UX_MAX_DEVICE_INTERFACES=14", "UX_MAX_DEVICE_ENDPOINTS=21",
+                 "UX_SLAVE_REQUEST_CONTROL_MAX_LENGTH=512"}.issubset(symbols),
+                "七路 CDC 需要 7 个类实例、14 个接口、21 个端点地址和 512 字节控制缓冲")
     if build.example == "USBX/Performance/ThroughputBench" and build.usbx_classes == ["cdc_acm"]:
         expected_usb.add("WCH_USBX_CDC_STREAM")
     if cmake_enabled(build.options.get("WCH_USBX_CDC_STREAM", "OFF")):
@@ -679,7 +689,8 @@ def check_usbx(build, sources, symbols, paths, generated):
                  "WCH_USBX_CUSTOM_CLASSES", "UX_DEVICE_ENDPOINT_BUFFER_OWNER", "WCH_USBFS_ISO_IN",
                  "WCH_USBX_DUAL", "WCH_USBX_H417", "WCH_USBX_X315", "WCH_USBX_CH585", "WCH_USBX_CH592",
                  "WCH_USBX_CDC_STREAM", "WCH_USBHS_BURST", "WCH_USBHS_PINGPONG", "WCH_USBHS_DOUBLE_BUFFER",
-                 "WCH_USBHS_RX_GAP", "WCH_USBFS_RX_GAP",
+                 "WCH_USBHS_RX_GAP", "WCH_USBFS_RX_GAP", "UX_DEVICE_BIDIRECTIONAL_ENDPOINT_SUPPORT",
+                 "WCH_USBHS_TX_AF",
                  "WCH_USBX_V317_GAP", "WCH_USBHS_FAST_IRQ", "WCH_USBFS_FAST_IRQ"}
     require(sorted(s for s in symbols if s.partition("=")[0] in selectors) == sorted(expected_usb),
             "USBX 控制器、设备类或中断入口与构建配置不符")

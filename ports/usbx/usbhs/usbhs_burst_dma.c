@@ -34,10 +34,25 @@
 #endif
 #include <string.h>
 
+#if defined(WCH_USBHS_TX_AF) &&                                                                    \
+    (!defined(WCH_USBX_H417) || !defined(UX_DEVICE_BIDIRECTIONAL_ENDPOINT_SUPPORT))
+#error "USBHS TX alternate mapping requires H417 and direction-aware USBX endpoints"
+#endif
+
 enum
 {
-    /* USBX 的端点预算不含 EP0，同一端点号只分配给一个方向。 */
+#ifdef WCH_USBHS_TX_AF
+    /* 按寄存器组数划分三段状态表，分别对应 OUT、IN 和复用的通知 IN。 */
+    ENDPOINTS = USBHS_UDIS_EP_ID_MASK + 1,
+    IN_OFFSET = ENDPOINTS,
+    AF_OFFSET = ENDPOINTS,
+    ENDPOINT_LIMIT = 3 * USBHS_UDIS_EP_ID_MASK,
+#else
     ENDPOINTS = UX_MAX_DEVICE_ENDPOINTS + 1,
+    IN_OFFSET = 0,
+    AF_OFFSET = 0,
+    ENDPOINT_LIMIT = USBHS_UDIS_EP_ID_MASK,
+#endif
     /* 硬件长度为 16 位，选用 512 B 的整数倍，避免在分段边界插入短包。 */
     BURST_SIZE = 60u * 1024u,
     FRAME_MASK = USBHS_UD_FRAME_NO,
@@ -47,8 +62,8 @@ enum
     STALL = USBHS_UEP_T_RES_STALL
 };
 
-_Static_assert(UX_MAX_DEVICE_ENDPOINTS >= 2 && UX_MAX_DEVICE_ENDPOINTS <= USBHS_UDIS_EP_ID_MASK,
-               "USBHS requires EP1/EP2 and supports endpoint numbers up to 7");
+_Static_assert(UX_MAX_DEVICE_ENDPOINTS >= 2 && UX_MAX_DEVICE_ENDPOINTS <= ENDPOINT_LIMIT,
+               "Invalid USBHS endpoint budget");
 _Static_assert(TOGGLE == USBHS_UEP_R_TOG_DATA1 && ACK == USBHS_UEP_R_RES_ACK &&
                    NAK == USBHS_UEP_R_RES_NAK && STALL == USBHS_UEP_R_RES_STALL &&
                    USBHS_UEP_T_DONE == USBHS_UEP_R_DONE,
@@ -71,21 +86,72 @@ typedef struct
     UINT gap_us;
 } WCH_ENDPOINT;
 
-static WCH_ENDPOINT endpoints[ENDPOINTS];
+static WCH_ENDPOINT endpoints[ENDPOINTS + IN_OFFSET + AF_OFFSET];
 #include "../dcd_state.h"
 
-/** @brief 只允许一个方向占用同一端点号。硬件每个端点的寄存器间隔为 4 字节。 */
+#ifdef WCH_USBHS_TX_AF
+/** @brief EP0 共用控制状态。EP1～7 区分收发，EP9～15 只用于复用发送。 */
+static inline WCH_ENDPOINT *endpoint_slot(UINT number, UINT in)
+{
+    if (in && number > AF_OFFSET && number < AF_OFFSET + ENDPOINTS)
+        return &endpoints[IN_OFFSET + number];
+    if (number >= ENDPOINTS)
+        return UX_NULL;
+    if (number && in)
+        return &endpoints[IN_OFFSET + number];
+    return &endpoints[number];
+}
+
+/** @brief 关中断时选择发送寄存器所属的地址。先停握手并还原各地址的 DATA 位。 */
+static UINT select_tx(WCH_ENDPOINT *slot)
+{
+    if (!slot->in)
+        return 1;
+    UINT address = slot - &endpoints[IN_OFFSET];
+    UINT bit = 1u << (address & USBHS_UDIS_EP_ID_MASK);
+    if (!!(USBHSD->UEP_AF_MODE & bit) == !!(address & AF_OFFSET))
+        return 1;
+    WCH_ENDPOINT *peer = &endpoints[IN_OFFSET + (address ^ AF_OFFSET)];
+    if (peer->active ||
+        (peer->endpoint && peer->endpoint->ux_slave_endpoint_state == UX_ENDPOINT_HALTED))
+        return 0;
+    USBHSD->UEP_TX_TOG_AUTO &= ~bit;
+    *slot->response = NAK | slot->toggle;
+    dma_fence();
+    USBHSD->UEP_AF_MODE ^= bit;
+    USBHSD->UEP_TX_TOG_AUTO |= bit;
+    return 1;
+}
+#endif
+
+/** @brief 同号收发共用 MAX_LEN，DMA 地址、响应位和 DATA 翻转分别管理。 */
 static UINT create_endpoint(UX_SLAVE_ENDPOINT *ep)
 {
     UINT address = ep->ux_slave_endpoint_descriptor.bEndpointAddress;
     UINT number = address & 0x7f;
     ULONG size = ep->ux_slave_endpoint_descriptor.wMaxPacketSize;
     UINT type = ep->ux_slave_endpoint_descriptor.bmAttributes & UX_MASK_ENDPOINT_TYPE;
+#ifdef WCH_USBHS_TX_AF
+    WCH_ENDPOINT *slot = endpoint_slot(number, address & DIRECTION);
+    UINT logical = number;
+    number &= USBHS_UDIS_EP_ID_MASK;
+    if (logical >= AF_OFFSET && (type != UX_INTERRUPT_ENDPOINT || size > 64))
+        return UX_FUNCTION_NOT_SUPPORTED;
+    if (!slot || !size || size > 512 || slot->endpoint ||
+        (number && type != UX_BULK_ENDPOINT && type != UX_INTERRUPT_ENDPOINT) ||
+        (number && (size & 3u)))
+        return UX_FUNCTION_NOT_SUPPORTED;
+    WCH_ENDPOINT *peer = endpoint_slot(number, !(address & DIRECTION));
+    /* 第三段的通知 IN 不参与同号批量收发的包长检查。 */
+    if (slot < &endpoints[IN_OFFSET + AF_OFFSET] && peer->endpoint && peer->packet_size != size)
+        return UX_FUNCTION_NOT_SUPPORTED;
+#else
     if (number >= ENDPOINTS || !size || size > 512 || endpoints[number].endpoint ||
         (number && type != UX_BULK_ENDPOINT && type != UX_INTERRUPT_ENDPOINT) ||
         (number && (size & 3u)))
         return UX_FUNCTION_NOT_SUPPORTED;
     WCH_ENDPOINT *slot = &endpoints[number];
+#endif
     slot->endpoint = ep;
     slot->packet_size = size;
     slot->in = address & DIRECTION;
@@ -105,7 +171,18 @@ static UINT create_endpoint(UX_SLAVE_ENDPOINT *ep)
                                           offset - 4);
         TX_INTERRUPT_SAVE_AREA
         TX_DISABLE
-        *(volatile uint32_t *)((uintptr_t)&USBHSD->UEP0_MAX_LEN + offset) = size;
+#ifdef WCH_USBHS_TX_AF
+        /* 通知端点不单独写共享 MAX_LEN、CTRL 和 DMA。数据端点负责初始化寄存器组。 */
+        if (logical >= AF_OFFSET)
+        {
+            if (!resetting)
+                USBHSD->UEP_TX_EN |= 1u << logical;
+            TX_RESTORE
+            return UX_SUCCESS;
+        }
+        if (!peer->endpoint)
+#endif
+            *(volatile uint32_t *)((uintptr_t)&USBHSD->UEP0_MAX_LEN + offset) = size;
         *slot->response = NAK;
         if (!resetting)
         {
@@ -147,7 +224,7 @@ static inline void arm_packet(WCH_ENDPOINT *slot, UX_SLAVE_TRANSFER *request)
     *slot->dma = (uintptr_t)data;
     if (slot->in)
     {
-        if (slot == &endpoints[2])
+        if (slot == &endpoints[IN_OFFSET + 2])
         {
             slot->burst = multi;
             USBHSD->UEP_TX_BURST = slot->burst ? USBHS_UEP2_T_EN : 0;
@@ -329,7 +406,17 @@ void wch_hs_gap_elapsed(void)
 /** @brief 公共层撤销在途请求后，清除本方向的使能、自动翻转和突发配置。 */
 static inline void disable_endpoint(WCH_ENDPOINT *slot)
 {
+#ifdef WCH_USBHS_TX_AF
+    UINT number = slot - endpoints;
+    if (number >= IN_OFFSET + AF_OFFSET)
+    {
+        USBHSD->UEP_TX_EN &= ~(1u << (number - IN_OFFSET));
+        return;
+    }
+    UINT bit = 1u << (number & USBHS_UDIS_EP_ID_MASK);
+#else
     UINT bit = 1u << (slot - endpoints);
+#endif
     if (slot->in)
     {
         USBHSD->UEP_TX_EN &= ~bit;
@@ -429,6 +516,9 @@ static void reset_device(void)
     USBHSD->DEV_AD = 0;
     USBHSD->UEP_TX_EN = USBHS_UEP0_T_EN;
     USBHSD->UEP_RX_EN = USBHS_UEP0_R_EN;
+#ifdef WCH_USBHS_TX_AF
+    USBHSD->UEP_AF_MODE = 0;
+#endif
     USBHSD->UEP_TX_TOG_AUTO = 0;
     USBHSD->UEP_RX_TOG_AUTO = 0;
     USBHSD->UEP_TX_BURST = 0;
@@ -506,13 +596,23 @@ void wch_usbhs_isr(void)
         uint8_t status = USBHSD->INT_ST;
         UINT number = status & USBHS_UDIS_EP_ID_MASK;
         UINT in = status & USBHS_UDIS_EP_DIR;
+#ifdef WCH_USBHS_TX_AF
+        if (in && (USBHSD->UEP_AF_MODE & (1u << number)))
+            number += AF_OFFSET;
+        WCH_ENDPOINT *slot = endpoint_slot(number, in);
+        if (!number)
+            ep0_transaction(in);
+        else if (slot && slot->endpoint && !!slot->in == !!in)
+            data_done(slot);
+#else
         if (!number)
             ep0_transaction(in);
         else if (number < ENDPOINTS && endpoints[number].endpoint && !!endpoints[number].in == !!in)
             data_done(&endpoints[number]);
+#endif
         else
             *(volatile uint8_t *)((uintptr_t)(in ? &USBHSD->UEP0_TX_CTRL : &USBHSD->UEP0_RX_CTRL) +
-                                  number * 4u) = NAK;
+                                  (number & USBHS_UDIS_EP_ID_MASK) * 4u) = NAK;
     }
     else
     {

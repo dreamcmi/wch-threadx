@@ -4,7 +4,7 @@
 
 # Eclipse ThreadX 全家桶示例集合（`examples/`）
 
-本目录收录六个组件的 **171 个独立 C11 示例**。用 `-DWCH_EXAMPLE=<组件>/<分类>/<示例>` 选择应用。各示例提供 `UINT example_init(void)` 入口，板级代码和[平台适配层](platform/README.md)负责启动、时钟、日志与 `tx_application_define()`。
+本目录收录六个组件的 **172 个独立 C11 示例**。用 `-DWCH_EXAMPLE=<组件>/<分类>/<示例>` 选择应用。各示例提供 `UINT example_init(void)` 入口，板级代码和[平台适配层](platform/README.md)负责启动、时钟、日志与 `tx_application_define()`。
 
 构建前请查看示例目录下的硬件要求。可用镜像取决于芯片、运行核、内存和外设。已在开发板上运行的配置见[实板验证范围](#实板验证范围)。
 
@@ -25,7 +25,7 @@ examples/
 ├── FileX/                  # 24 个示例（Media/File/Directory/Cache/FaultTolerance/Storage）
 ├── LevelX/                 # 12 个示例（NOR/NAND/FileX 联合文件系统，含 RAM 模拟与 WCH 真实 NOR）
 ├── NetX/                   # 38 个示例（IP/PacketPool/ARP/ICMP/TCP/UDP/DHCP/DNS/mDNS/MQTT/HTTP/HTTPS/TLS/SNTP/FTP/TFTP/IPv6/Crypto/Performance）
-├── USBX/                   # 15 个示例（Device/Composite/Performance，含 CDC ACM、WinUSB 与配套测速上位机）
+├── USBX/                   # 16 个示例（Device/Composite/Performance，含七路 CDC ACM 与配套测速上位机）
 └── README.md               # 本总索引与验证状态记录
 ```
 
@@ -40,8 +40,8 @@ examples/
 | **FileX** | 24 | [FileX/README.md](FileX/README.md) | 介质初始化/格式化/空间查询、文件读写/追加/定位/截断/属性/时间戳/LFN/多线程访问、连续日志/循环日志/分块传输、目录操作、扇区缓存刷新、故障容错（`FX_ENABLE_FAULT_TOLERANT`）、RAM Disk、WCH 真实 NOR 与模拟 NAND | [docs/filex.md](../docs/filex.md) |
 | **LevelX** | 12 | [LevelX/README.md](LevelX/README.md) | NOR 初始化/扇区读写释放/磨损均衡/掉电恢复/WCH 片内与 SPI 驱动分层、NAND 读写释放/坏块与 256B ECC 纠错/磨损均衡、RAM 模拟器、FileX+LevelX NOR/NAND 联合卷 | [docs/levelx.md](../docs/levelx.md) |
 | **NetX Duo** | 38 | [NetX/README.md](NetX/README.md) | 静态 IPv4、链路状态恢复、字节序、PacketPool 全生命周期、ARP、ICMP Ping、TCP（客户端/服务端/多连接/分段重组/重连）、UDP（客户端/服务端/广播/IGMP 组播）、DHCP、DNS、mDNS、MQTT（含 QoS/遗嘱/保留/重连/TLS）、HTTP/HTTPS 客户端与服务端、TLS 会话与证书校验、SNTP、FTP/TFTP、IPv6、独立 Crypto 与直连吞吐回显 | [docs/netxduo.md](../docs/netxduo.md) |
-| **USBX** | 15 | [USBX/README.md](USBX/README.md) | Device（CDC ACM、HID、MSC RAM 盘与模拟 NOR、音视频、DFU、WinUSB、描述符与电源状态）、Composite（CDC+HID、CDC+MSC、双 CDC）和 [Performance 吞吐测试](USBX/Performance/ThroughputBench/README.md) | [docs/usbx.md](../docs/usbx.md) |
-| **合计** | **171** | — | 六大组件全部常用功能、公共辅助层与跨平台适配接口 | [platform/README.md](platform/README.md) |
+| **USBX** | 16 | [USBX/README.md](USBX/README.md) | Device（CDC ACM、HID、MSC RAM 盘与模拟 NOR、音视频、DFU、WinUSB、描述符与电源状态）、Composite（CDC+HID、CDC+MSC、双 CDC、[七路 CDC](USBX/Composite/MultiCdc/README.md)）和 [Performance 吞吐测试](USBX/Performance/ThroughputBench/README.md) | [docs/usbx.md](../docs/usbx.md) |
+| **合计** | **172** | — | 六大组件全部常用功能、公共辅助层与跨平台适配接口 | [platform/README.md](platform/README.md) |
 
 ---
 
@@ -84,6 +84,7 @@ cmake --preset single-netx-ram         # NetX Duo 官方 RAM 虚拟驱动（无�
 cmake --preset dual-netx-https         # NetX Duo HTTPS Server（CH32H417 V5F + AMP）
 cmake --preset single-usbx-v317        # USBX 高速 CDC ACM 回显（CH32V317 P4）
 cmake --preset dual-usbx-composite     # USBX 复合设备 CDC+HID（CH32H417 P2）
+cmake --preset dual-usbx-multi-cdc     # 七路 CDC ACM，各自用 DTR 控制回显（CH32H417 P2）
 ```
 
 ### 兼容短名称别名（[cmake/examples.cmake](../cmake/examples.cmake)）
@@ -101,7 +102,7 @@ cmake --preset dual-usbx-composite     # USBX 复合设备 CDC+HID（CH32H417 P2
 
 ## 实板验证范围
 
-新增的第 171 个示例 [USBX 吞吐测试](USBX/Performance/ThroughputBench/README.md) 单独统计。H417 P2 在 V5F 上验证 CDC ACM 和 WinUSB，按方向分别判定数据完整性和速率。下表保留原 170 项的统计口径。
+下表保留原 170 项的统计口径。另有两项在 H417 P2 的 V5F 上单独验证。[USBX 吞吐测试](USBX/Performance/ThroughputBench/README.md)按方向检查 CDC ACM 和 WinUSB 的数据完整性与速率，[七路 CDC](USBX/Composite/MultiCdc/README.md)检查各口独立控制 DTR 和并发回显。
 
 截至 2026-12-29，CH32H417QEU6 上的 170 个示例均有编译链接和上板记录。按示例合并各轮结果，**169 项至少一次达到短时功能测试要求，1 项仅部分验证**。修复后集中复测了 49 项，其中 48 项达标。随后在 P1 追加测试键盘、鼠标和电源管理，确认了键盘输入与 LED 状态以及鼠标位移。公共代码变更后未全量重跑。下表仅统计实际运行的配置，不涵盖其他芯片、全部核组合或长时间稳定性。
 
