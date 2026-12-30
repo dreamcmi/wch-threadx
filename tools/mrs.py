@@ -138,6 +138,10 @@ class Build:
             classes = {"CdcAcmEcho": "cdc_acm", "PowerAndDescriptors": "cdc_acm", "WinUsbBulk": "winusb",
                        "Audio": "audio", "Video": "video", "Dfu": "dfu", "CdcHid": "cdc_acm;hid",
                        "CdcMsc": "cdc_acm;storage", "DualCdc": "cdc_acm"}.get(name)
+            if example == "USBX/Performance/ThroughputBench":
+                require(board.name == "ch32h417qeu6" and self.usbx_port == "HS",
+                        "USBX 吞吐测试需要 CH32H417QEU6 的高速口")
+                classes = "winusb" if cmake_enabled(self.options.get("WCH_USBX_WINUSB", "OFF")) else "cdc_acm"
             if name.startswith(("Hid", "Msc")):
                 classes = "hid" if name.startswith("Hid") else "storage"
             require(classes, f"未登记的 USBX 设备类 {name}")
@@ -659,6 +663,8 @@ def check_usbx(build, sources, symbols, paths, generated):
                 not cmake_enabled(build.options.get("WCH_TRACE", "OFF"))):
             expected_usb.add("WCH_USBHS_FAST_IRQ")
     hs_echo = build.usbx_port == "HS" and build.example == "USBX/Device/CdcAcmEcho"
+    if build.example == "USBX/Performance/ThroughputBench" and build.usbx_classes == ["cdc_acm"]:
+        expected_usb.add("WCH_USBX_CDC_STREAM")
     if cmake_enabled(build.options.get("WCH_USBX_CDC_STREAM", "OFF")):
         require(hs_echo and "WCH_USBHS_BURST" in expected_usb,
                 "连续回显仅用于支持突发 DMA 的高速 CDC ACM，请重新配置")

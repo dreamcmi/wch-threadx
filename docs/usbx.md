@@ -6,12 +6,12 @@
 
 ## 适配情况
 
-当前适配 Eclipse ThreadX USBX `v6.5.2.202603_rel` 设备栈，复用官方 `ports/generic/inc` 通用端口，底层临界区和同步对象走 ThreadX。单双核共用 [examples/USBX/](../examples/USBX/README.md) 下的 14 个独立设备与复合设备示例（含 [CDC ACM 回显](../examples/USBX/Device/CdcAcmEcho/example.c) 与 [WinUSB 批量回显](../examples/USBX/Device/WinUsbBulk/example.c)）。
+当前适配 Eclipse ThreadX USBX `v6.5.2.202603_rel` 设备栈，复用官方 `ports/generic/inc` 通用端口，底层临界区和同步对象走 ThreadX。[15 个 USBX 示例](../examples/USBX/README.md)按板型选择。普通数据收发见 [CDC ACM 回显](../examples/USBX/Device/CdcAcmEcho/example.c) 与 [WinUSB 批量回显](../examples/USBX/Device/WinUsbBulk/example.c)，单向带宽见 [CDC ACM 和 WinUSB 吞吐测试](../examples/USBX/Performance/ThroughputBench/README.md)。
 
 | 实板 | 设备口与运行核 | 构建预设与说明 |
 | --- | --- | --- |
 | CH32H417QEU6-R0-1V1 | P1 USBFS，V3F 单核纯 M 态 | `dual-usbx-fs` / `dual-usbx-fs-winusb`，见 [USBX 示例总表](../examples/USBX/README.md) |
-| CH32H417QEU6-R0-1V1 | P2 USBHS，V3F 或 V5F 单核纯 M 态 | `dual-usbx-hs` / `dual-usbx-hs-stream` / `dual-usbx-hs-winusb` / `dual-usbx-composite`，见 [USBX 示例总表](../examples/USBX/README.md) |
+| CH32H417QEU6-R0-1V1 | P2 USBHS，V3F 或 V5F 单核纯 M 态 | `dual-usbx-hs` / `dual-usbx-hs-stream` / `dual-usbx-hs-winusb` / `dual-usbx-composite` / `dual-usbx-speed-cdc` / `dual-usbx-speed-winusb`，见 [USBX 示例总表](../examples/USBX/README.md) |
 | CH32V317WCU6 | P4 USBHS 或 P6 USBFS，纯 M 态 | [V317 单口预设](../cmake/single/README.md#usbx-设备) |
 | CH32X315MCU6 | P1 USBHS，V3F 纯 M 态 | `single-usbx-x315` / `single-usbx-x315-stream`，仅 [CDC ACM 回显](#x315-p1-高速-cdc-acm) |
 | CH585M | P1 USBFS 或 P4 USBHS，V3C 纯 M 态 | [单口预设](../cmake/single/README.md#usbx-设备)，仅 [CDC ACM 回显](#ch585m-全速和高速-cdc-acm) |
@@ -106,9 +106,13 @@ P2 与 X315 共用突发接收逻辑。切换 EP1 OUT 时，驱动在 NAK 期间
 | WinUSB 写入整包后读取一直等待 | 按已知回显长度提交读取，特别是 512 B 的整数倍。WinUSB 回显不会为每次整包写入额外补发零长度包 |
 | 切换到 V5F 后没有启动 | 确认从偏移 `0` 烧录了带 V3F 引导的 `v5f_pair.bin`。单独的 `v5f.bin` 缺少引导 |
 
+### P2 统一测速
+
+[ThroughputBench](../examples/USBX/Performance/ThroughputBench/README.md) 将普通回显与定长测速分开。用 `dual-usbx-speed-cdc` 和 `dual-usbx-speed-winusb` 分别构建，切换时保持同一运行核。上位机独立测量 OUT、IN、回显。只有前两项与单向带宽目标比较。定长请求从首包起使用突发 DMA，按剩余长度收尾，无须等待空闲间隔。
+
 ### P2 WinUSB 单向实测
 
-下表和[两核测速图（PNG）](images/ch32h417-usbhs.png)记录 WinUSB 专项固件的单向吞吐。主工程预设运行回显，收发共用总线，回显速率需另测。
+下表和[两核测速图（PNG）](images/ch32h417-usbhs.png)记录历史 WinUSB 专项固件的单向吞吐。该次测试的主机请求大小和计时终点与上述统一测速有差异。
 
 2026-12-28 在 CH32H417QEU6-R0-1V1 上用 Windows WinUSB 直连 P2。两核分别运行，先测电脑写入，再测电脑读取。每个核的每个方向各测 32 轮，每轮 16 MiB，合计 512 MiB。每轮均校验数据，无短读或数据错误。
 

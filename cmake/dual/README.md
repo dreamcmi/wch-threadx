@@ -23,6 +23,8 @@ H4 的 `abi` 目标定义 `WCH_SOC_CH32H4`。[组件配置头](../../configs/REA
 
 `dual-usbx-hs-stream` 仅用于 [P2 高速 CDC ACM 连续回显](../../examples/USBX/Device/CdcAcmEcho/README.md#连续回显)。该预设启用 `WCH_USBX_CDC_STREAM`，由发送线程在数据流末尾补 ZLP。普通回显用 `dual-usbx-hs`，保留 USBX 自动补 ZLP 的行为。
 
+用 `dual-usbx-speed-cdc` 或 `dual-usbx-speed-winusb` 构建 [P2 定长吞吐测试](../../examples/USBX/Performance/ThroughputBench/README.md)。两者共用 EP1 OUT 和 EP2 IN，每次只启用一种设备类。测速上位机与普通回显固件的协议不同。
+
 含 Addons、TLS、IPv6 或 FileX/LevelX 的[示例](../../examples/README.md)统一使用 `-Os`，仅生成 V5F 单核及 AMP 组合包（V3F 负责引导或运行 `ThreadX/Platform/DualCoreAMP` 伴随心跳）。独立 [NetX/Crypto/Standalone](../../examples/NetX/Crypto/Standalone/README.md) 保留三种运行模式，无需以太网；CH32H417QEU6 的 TLS 和独立 Crypto 均由 V3F 在启动时初始化硬件 RNG。
 
 真实 NOR 是上述组合的例外。[H417 片内 Flash](../../boards/dual/README.md#片内-flash-存储分区) 仅接受 `ch32h417qeu6` 纯 M 态和显式选择的 `-DWCH_LEVELX_MEDIA=INTERNAL`，只生成 `single_v5f` 组合镜像。V3F 引导后保持休眠，V5F 独占控制器。启用该模式时，两个链接脚本都检查程序区不会覆盖最小容量下的第一个数据分区。

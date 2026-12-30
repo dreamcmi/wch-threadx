@@ -17,7 +17,9 @@ set(ux_defs WCH_USBX UX_INCLUDE_USER_DEFINE_FILE WCH_USBX_${WCH_USBX_PORT})
 if(WCH_USBX_PORT STREQUAL "HS" AND WCH_SOC MATCHES "^(ch32h417|ch32x315|ch585)$")
     set(ux_dcd usbhs_burst_dma)
     list(APPEND ux_defs WCH_USBHS_BURST WCH_USBHS_RX_GAP)
-    if(WCH_USBX_CDC_STREAM)
+    # 定长测速按总字节数结束，CDC 每个 DMA 块之间都不能自动插入 ZLP。
+    if(WCH_USBX_CDC_STREAM OR (WCH_EXAMPLE_PATH STREQUAL "USBX/Performance/ThroughputBench"
+                              AND WCH_EXAMPLE_USBX_CLASSES STREQUAL "cdc_acm"))
         list(APPEND ux_defs WCH_USBX_CDC_STREAM)
     endif()
 elseif(WCH_USBX_PORT STREQUAL "HS" AND WCH_SOC STREQUAL "ch32v317")

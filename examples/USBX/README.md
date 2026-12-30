@@ -4,9 +4,11 @@
 
 # USBX 示例集合（`examples/USBX/`）
 
-本目录提供 14 个独立的 USBX 6.5.2 设备侧示例。各示例通过 `UINT example_init(void)` 创建工作线程，在线程中启动协议栈与设备控制器驱动（DCD）。先按下表选择端口，再按各示例的 README 构建和核对主机数据。
+本目录提供 15 个独立的 USBX 6.5.2 设备侧示例。各示例通过 `UINT example_init(void)` 创建工作线程，在线程中启动协议栈与设备控制器驱动（DCD）。测量 CDC ACM 和 WinUSB 的读写速度，见[吞吐测试与 Windows 上位机](Performance/ThroughputBench/README.md)。
 
 ## 实板验证范围
+
+H417 P2 的 [ThroughputBench](Performance/ThroughputBench/README.md) 在 V5F 上分别运行 CDC ACM 和 WinUSB，单向速率和数据完整性分开判定。下方 V3F 统计只涵盖原有设备与复合设备示例。
 
 CH592F 的[全速 CDC ACM 回显](Device/CdcAcmEcho/README.md#ch592f)从应用 Flash 启动。Windows 主机已验证枚举、64 B 整包往返、跨缓冲区收发和大块回显。
 
@@ -33,10 +35,15 @@ CH32V317WCU6 的 P4/P6 有 [CDC 与 WinUSB 回显实测](../../docs/usbx.md)。�
 | --- | --- |
 | [common/ux_example_common.h](common/ux_example_common.h) | USB 2.0 描述符构造宏（`UX_EX_LE16`/`UX_EX_DEVICE_DESC`/`UX_EX_IAD_DESC` 等）、`WCH_USBHS_DMA` 与对齐修饰、平台自适应栈/超时常量及状态快照接口 |
 | [common/ux_example_common.c](common/ux_example_common.c) | `ux_example_stack_start()`（按 `WCH_USBX_FS` 自动切换全速/双速框架）、`ux_example_dcd_start()`（封装 WCH USBFS/USBHS 启动及 H417 P2 5 秒调试窗口）与 `ux_example_device_change_callback()` |
+| [common/ux_winusb_ms.h](common/ux_winusb_ms.h) | 单接口 WinUSB 回显和吞吐测试共用的 Microsoft OS 1.0 描述符及回调 |
 
 移植至其他控制器时，除替换 DCD 启动函数外，还需重新核对端点方向、包长、DMA 可见区域、缓存一致性、类缓冲和等时传输支持。
 
-## 示例总表（共 14 个）
+## 示例总表（共 15 个）
+
+### Performance 吞吐测试（1 个）
+
+[Performance/ThroughputBench](Performance/ThroughputBench/README.md) 提供 CDC ACM 和 WinUSB 两份固件。用同一个 Windows 上位机分别测写入、读取和回显。调整每笔请求大小、排队深度或设备端 DMA 缓冲区，见[传输大小和缓冲区配置](Performance/ThroughputBench/README.md#调整传输大小和缓冲区)。
 
 ### Device 单类设备（11 个）
 
