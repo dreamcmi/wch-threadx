@@ -1,0 +1,4 @@
+interface:
+  display_name: "USB 吞吐测试"
+  short_description: "按统一条件实测 USBX CDC 和 WinUSB，核对读写速度与数据完整性"
+  default_prompt: "使用 $usb-speed-test 复测当前开发板的 USB 读写速度，按方向给出中位数和校验结果，需要换线时通知我。"
