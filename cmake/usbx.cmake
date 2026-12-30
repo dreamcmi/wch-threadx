@@ -45,7 +45,12 @@ elseif(NOT WCH_EXAMPLE_USBX_CLASSES STREQUAL "cdc_acm")
     list(APPEND ux_defs WCH_USBX_CUSTOM_CLASSES UX_DEVICE_ENDPOINT_BUFFER_OWNER=0)
 endif()
 
-if(WCH_EXAMPLE_PATH STREQUAL "USBX/Composite/MultiCdc")
+if(WCH_EXAMPLE_PATH STREQUAL "USBX/Device/WinUsbMultiBulk" OR
+   WCH_EXAMPLE_PATH STREQUAL "USBX/Device/WinUsbSerial")
+    # 使用 H417 的分方向端点表。只声明 EP1～7，不切换高编号地址。
+    list(APPEND ux_defs UX_DEVICE_BIDIRECTIONAL_ENDPOINT_SUPPORT WCH_USBHS_TX_AF
+                        UX_MAX_DEVICE_ENDPOINTS=14)
+elseif(WCH_EXAMPLE_PATH STREQUAL "USBX/Composite/MultiCdc")
     # 每路使用两个接口、三个端点地址，配置描述符长 471 字节。
     list(APPEND ux_defs
         UX_DEVICE_BIDIRECTIONAL_ENDPOINT_SUPPORT

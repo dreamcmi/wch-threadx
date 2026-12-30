@@ -153,8 +153,10 @@ class Overlapped(c.Structure):
 class Request:
     """@brief 每笔请求保持独立事件和缓冲引用，取消后等驱动归还所有权。"""
 
-    def __init__(self, dev, sending):
+    def __init__(self, dev, sending, *, pipe=None):
         self.dev, self.sending = dev, sending
+        # 单管道测速默认用 EP1 OUT、EP2 IN。多通道示例逐笔指定管道地址。
+        self.pipe = pipe if pipe is not None else (0x01 if sending else 0x82)
         self.handle = dev.usb if dev.usb else dev.file
         self.result = usb_done if dev.usb else complete
         self.evt = event(None, True, False, None)
@@ -171,7 +173,7 @@ class Request:
         args = self.mem, count, ref(self.actual), ref(self.ov)
         if self.dev.usb:
             fn = usb_write if self.sending else usb_read
-            ok = fn(self.handle, 0x01 if self.sending else 0x82, *args)
+            ok = fn(self.handle, self.pipe, *args)
         else:
             ok = (serial_write if self.sending else serial_read)(self.handle, *args)
         if not ok and c.get_last_error() != 997:  # ERROR_IO_PENDING

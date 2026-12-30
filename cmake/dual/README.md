@@ -19,7 +19,7 @@ H4 的 `abi` 目标定义 `WCH_SOC_CH32H4`。[组件配置头](../../configs/REA
 
 两个预设默认允许在中断入口直接续传整包。设置 `-DWCH_USBFS_FAST_IRQ=OFF` 可强制使用 ThreadX 通用中断入口。Debug、无优化或启用 `WCH_TRACE` 时会自动回退，配置输出的 `fast IRQ` 和缓存的 `WCH_USBFS_FAST_IRQ_ACTIVE` 显示实际状态。H417 用信号量等待设备配置完成，启用 TraceX 时 CDC ACM 和 WinUSB 分别至少需要 17 和 12 项对象表。
 
-[`dual-usbx-hs`、`dual-usbx-hs-stream`、`dual-usbx-hs-winusb`、`dual-usbx-composite` 和 `dual-usbx-multi-cdc`](../../examples/USBX/README.md) 选择 `WCH_USBX_PORT=HS`，构建 `v3f`、`v5f_boot`、`v5f` 和组合镜像 `v5f_pair.bin`。P2 独占 TIM6，两个核的节拍都要避开它。高速中断始终走 ThreadX 通用入口。V5F 运行时，`.usb_dma` 使用 V3F 引导堆和启动栈之间的 SRAM。链接脚本同时约束引导镜像的堆栈边界和应用镜像的 DMA 容量。P2 不提供 AMP 配置。
+[`dual-usbx-hs`、`dual-usbx-hs-stream`、`dual-usbx-hs-winusb`、`dual-usbx-multi-winusb`、`dual-usbx-winusb-serial`、`dual-usbx-composite` 和 `dual-usbx-multi-cdc`](../../examples/USBX/README.md) 选择 `WCH_USBX_PORT=HS`，构建 `v3f`、`v5f_boot`、`v5f` 和组合镜像 `v5f_pair.bin`。P2 独占 TIM6，两个核的节拍都要避开它。高速中断始终走 ThreadX 通用入口。V5F 运行时，`.usb_dma` 使用 V3F 引导堆和启动栈之间的 SRAM。链接脚本同时约束引导镜像的堆栈边界和应用镜像的 DMA 容量。P2 不提供 AMP 配置。
 
 `dual-usbx-hs-stream` 仅用于 [P2 高速 CDC ACM 连续回显](../../examples/USBX/Device/CdcAcmEcho/README.md#连续回显)。该预设启用 `WCH_USBX_CDC_STREAM`，由发送线程在数据流末尾补 ZLP。普通回显用 `dual-usbx-hs`，保留 USBX 自动补 ZLP 的行为。
 

@@ -44,7 +44,7 @@ X315 与 H417 共用 EP0、端点 DONE 处理和突发 DMA。[CDC ACM 示例](..
 
 参考 CH32H417EVT-1.81 的 `USBHS/DEVICE/SimulateCDC` 和 `UHSIF/UHSIF_SLAVE`。默认每个端点号只用一个方向，最高编号受 `UX_MAX_DEVICE_ENDPOINTS` 限制。EP1 OUT 和 EP2 IN 可使用突发 DMA。其他 OUT 端点逐包接收，按端点独立设置 RX_SIZE、RX_LEN 和 DMA 地址，不改变 EP1 的突发状态。高速批量端点的最大包长为 512 B。中断使用 ThreadX 统一入口。
 
-[七路 CDC ACM](../../../examples/USBX/Composite/MultiCdc/README.md) 开启 `UX_DEVICE_BIDIRECTIONAL_ENDPOINT_SUPPORT` 和 `WCH_USBHS_TX_AF`。EP1～EP7 的 IN、OUT 各有自己的请求、DMA 地址和 DATA 位，同号收发共用 `MAX_LEN`，两边的最大包长须一致。EP0 仍使用一份控制状态。
+[七路 CDC ACM](../../../examples/USBX/Composite/MultiCdc/README.md) 和[七路 WinUSB](../../../examples/USBX/Device/WinUsbMultiBulk/README.md) 开启 `UX_DEVICE_BIDIRECTIONAL_ENDPOINT_SUPPORT` 和 `WCH_USBHS_TX_AF`。EP1～EP7 的 IN、OUT 各有自己的请求、DMA 地址和 DATA 位，同号收发共用 `MAX_LEN`，两边的最大包长须一致。EP0 仍使用一份控制状态。七路 WinUSB 只用 EP1～EP7，下面的通知地址仅用于七路 CDC ACM。
 
 EP9～EP15 的通知 IN 与 EP1～EP7 的批量 IN 成对共用发送寄存器。`UEP_TX_EN` 按逻辑地址使能，`UEP_AF_MODE` 选择当前使用寄存器的地址。中断按物理编号、方向和复用位找到对应请求。若同组另一个地址正在发送或已挂起，驱动拒绝切换。示例不主动上报串口状态，正常回显时发送寄存器留给批量 IN。
 

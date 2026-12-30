@@ -222,6 +222,16 @@
       "cacheVariables": { "WCH_EXAMPLE": "USBX/Device/WinUsbBulk", "WCH_USBX_PORT": "HS" }
     },
     {
+      "name": "dual-usbx-multi-winusb",
+      "inherits": "dual-usbx-hs-winusb",
+      "cacheVariables": { "WCH_EXAMPLE": "USBX/Device/WinUsbMultiBulk" }
+    },
+    {
+      "name": "dual-usbx-winusb-serial",
+      "inherits": "dual-usbx-hs-winusb",
+      "cacheVariables": { "WCH_EXAMPLE": "USBX/Device/WinUsbSerial" }
+    },
+    {
       "name": "dual-usbx-speed-cdc",
       "inherits": "dual-release",
       "cacheVariables": { "WCH_EXAMPLE": "USBX/Performance/ThroughputBench", "WCH_USBX_PORT": "HS", "WCH_USBX_WINUSB": "OFF" }
@@ -287,6 +297,8 @@
     { "name": "dual-usbx-hs", "configurePreset": "dual-usbx-hs" },
     { "name": "dual-usbx-hs-stream", "configurePreset": "dual-usbx-hs-stream" },
     { "name": "dual-usbx-hs-winusb", "configurePreset": "dual-usbx-hs-winusb" },
+    { "name": "dual-usbx-multi-winusb", "configurePreset": "dual-usbx-multi-winusb" },
+    { "name": "dual-usbx-winusb-serial", "configurePreset": "dual-usbx-winusb-serial" },
     { "name": "dual-usbx-speed-cdc", "configurePreset": "dual-usbx-speed-cdc" },
     { "name": "dual-usbx-speed-winusb", "configurePreset": "dual-usbx-speed-winusb" },
     { "name": "dual-usbx-composite", "configurePreset": "dual-usbx-composite" },

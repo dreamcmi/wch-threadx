@@ -138,6 +138,10 @@ class Build:
             classes = {"CdcAcmEcho": "cdc_acm", "PowerAndDescriptors": "cdc_acm", "WinUsbBulk": "winusb",
                        "Audio": "audio", "Video": "video", "Dfu": "dfu", "CdcHid": "cdc_acm;hid",
                        "CdcMsc": "cdc_acm;storage", "DualCdc": "cdc_acm"}.get(name)
+            if example in ("USBX/Device/WinUsbMultiBulk", "USBX/Device/WinUsbSerial"):
+                require(board.name == "ch32h417qeu6" and self.usbx_port == "HS",
+                        "七路 WinUSB 需要 CH32H417QEU6 的高速口")
+                classes = "winusb"
             if example == "USBX/Composite/MultiCdc":
                 require(board.name == "ch32h417qeu6" and self.usbx_port == "HS",
                         "七路 CDC 需要 CH32H417QEU6 的高速口")
@@ -667,6 +671,9 @@ def check_usbx(build, sources, symbols, paths, generated):
                 not cmake_enabled(build.options.get("WCH_TRACE", "OFF"))):
             expected_usb.add("WCH_USBHS_FAST_IRQ")
     hs_echo = build.usbx_port == "HS" and build.example == "USBX/Device/CdcAcmEcho"
+    if build.example in ("USBX/Device/WinUsbMultiBulk", "USBX/Device/WinUsbSerial"):
+        expected_usb.update(("UX_DEVICE_BIDIRECTIONAL_ENDPOINT_SUPPORT", "WCH_USBHS_TX_AF"))
+        require("UX_MAX_DEVICE_ENDPOINTS=14" in symbols, "七路 WinUSB 需要 14 个端点地址")
     if build.example == "USBX/Composite/MultiCdc":
         expected_usb.update(("UX_DEVICE_BIDIRECTIONAL_ENDPOINT_SUPPORT", "WCH_USBHS_TX_AF"))
         require({"UX_MAX_SLAVE_CLASS_DRIVER=7", "UX_MAX_SLAVE_INTERFACES=14",
