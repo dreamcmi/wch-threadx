@@ -4,7 +4,7 @@
 
 # USBHS 设备控制器
 
-[wch_usbhs.h](wch_usbhs.h) 声明驱动入口、板级时钟和中断回调。[构建脚本](../../../cmake/usbx.cmake)为高速口定义 `WCH_USBX_HS`，并按控制器选择 DMA 模式。H417、X315 和 CH585M 用 `WCH_USBHS_BURST`，V317 用 `WCH_USBHS_PINGPONG`，两者互斥。启用整包空闲检测时另定义 `WCH_USBHS_RX_GAP`。
+[wch_usbhs.h](wch_usbhs.h) 声明驱动入口、板级时钟和中断回调。[构建脚本](../../../cmake/usbx.cmake)为高速口定义 `WCH_USBX_HS`，并按控制器选择 DMA 模式。各端点独立上报 DONE 的控制器用 `WCH_USBHS_BURST`，乒乓缓冲控制器用 `WCH_USBHS_PINGPONG`，两者互斥。启用整包空闲检测时另定义 `WCH_USBHS_RX_GAP`。
 
 [usbhs_common.h](usbhs_common.h) 负责启动控制器、配置整包空闲检测和收发 EP0 数据，突发 DMA 和双缓冲 DMA 驱动共用这段代码。USBX 命令分派、控制线程和标准请求处理见[共用 DCD 代码](../README.md#共用-dcd-代码)。
 
@@ -16,6 +16,11 @@
 | CH32V317 P4 | [乒乓 DMA](usbhs_pingpong_dma.c) | [PHY](../../../boards/single/ch32v317/usbhs.c) | [USBHS](../../../soc/common/vectors.S)、[CDC ACM 回显用的 TIM2](../../../soc/ch32v317/README.md) |
 | CH585M P4 | [端点 DONE 与突发 DMA](usbhs_burst_dma.c) | [PB12、PB13 与 USBHS PLL](../../../boards/single/ch585/usbhs.c) | [USB2_DEVICE、TMR2](../../../soc/ch5xx/README.md) |
 | CH32X315 P1 | [端点 DONE 与突发 DMA](usbhs_burst_dma.c) | [UTMI 和 USBHS](../../../boards/single/ch32x315/usbhs.c) | [USBHS、TIM2](../../../soc/common/vectors.S) |
+| CH32V205 | [端点 DONE 与突发 DMA](usbhs_burst_dma.c) | [PB7、PB6](../../../boards/single/ch32v205/README.md) | [USBHS](../../../soc/common/vectors.S) |
+| CH32V407、CH32V467 | [端点 DONE 与突发 DMA](usbhs_burst_dma.c) | [按封装和接线选择高速口](../../../boards/single/ch32v407/README.md) | [USBHS1 或 USBHS2](../../../soc/common/vectors.S) |
+| CH587 | [USB2 寄存器](usbhs_regs_ch585.h) | [PB12、PB13](../../../boards/single/ch585/README.md#ch587-高速口) | [USB2_DEVICE](../../../soc/common/vectors.S) |
+| CH564 | [设备寄存器](usbhs_regs_ch564.h) | [USBHS 时钟](../../../boards/single/ch564/usbhs.c) | [高速设备中断](../../../soc/common/vectors.S) |
+| CH565W、CH569W | [单缓冲 DMA](usbhs_ch569.c) | [30 MHz 晶振与 RAMX](../../../boards/single/ch569/README.md) | [USBHS](../../../soc/common/vectors.S) |
 
 ## 启动和枚举
 
@@ -24,7 +29,30 @@
 3. 各芯片的中断入口调用 `wch_usbhs_isr()` 处理控制事务和传输完成。EP0 的 SETUP 和控制写数据先保存在独立缓冲中，优先级 3 的控制线程按实际协商速度选择框架并分派给 USBX。控制读可分多个 64 B 包，SET_ADDRESS 在状态阶段成功后才生效。
 4. 总线复位先停数据端点，再由控制线程调用 `ux_device_stack_disconnect()`，撤销类实例和在途传输。新 SETUP 和复位会使旧响应失效。挂起不等于拔线。若应用要主动断开再连接，需按 EVT 重新复位 SIE、恢复 PHY 和 EP0，再打开上拉。V317 高速连接下只切换 `USBHS_UC_DEV_PU_EN` 可能无法重新枚举。
 
-控制线程补齐 USBX v6.5.2 的几项标准请求处理。重复选择当前配置会重建所有接口，重复选择当前备用设置只重置该接口的端点。受影响的在途请求会被取消，HALT 清除，数据切换位回到 DATA0。查询已配置接口的状态返回两个零字节，查询端点状态时校验完整地址和方向。类型 7 的描述符始终描述另一种速度。全速连接时，由控制线程在同步分派期间选用高速描述符，返回前恢复原框架。
+控制线程补齐 USBX v6.5.2 的几项标准请求处理。重复选择当前配置会重建所有接口。重复选择相同的备用设置时，等时流保持运行，该接口的非等时端点会取消在途请求、清除 HALT 并把数据切换位复位到 DATA0。查询已配置接口的状态返回两个零字节，查询端点状态时校验完整地址和方向。类型 7 的描述符始终描述另一种速度。全速连接时，由控制线程在同步分派期间选用高速描述符，返回前恢复原框架。
+
+## 等时端点
+
+同一控制器的等时和批量端点使用不同的收发流程。等时请求每个服务间隔只处理一个 DATA0 包，高速上限 1024 B，回落全速后上限 1023 B。端点的 `bInterval` 取 1～16，间隔为 `2^(bInterval - 1)` 个微帧（高速）或帧（全速）。[IsoLoopback](../../../examples/USBX/Device/IsoLoopback/README.md) 两种速率都按 1 ms 收发，高速取 4，全速取 1。
+
+| 控制器 | 端点与寄存器 | 一包完成的判据 |
+| --- | --- | --- |
+| [H4](https://file.wch.cn/download/file?id=532)、[X305/X315](https://file.wch.cn/download/file?id=566)、[CH585](https://file.wch.cn/download/file?id=494) | EP1～7 按方向设置 `UEP_TX_ISO` 或 `UEP_RX_ISO`，关闭自动翻转和突发模式 | 本方向的 DONE 位置位。等时 IN 与同组的 AF 通知地址互斥 |
+| [V205](https://file.wch.cn/download/file?id=537)、[V407/V467](https://file.wch.cn/download/file?id=561)、[CH587](https://file.wch.cn/download/file?id=581)、[CH564](https://file.wch.cn/download/file?id=488) | 同样使用 EP1～7。V407 和 V467 两路 USBHS 各有一套等时寄存器 | 本方向的 DONE 位置位 |
+| [V305/V307/V317](https://file.wch.cn/download/file?id=371) | EP1～15 按方向设置 `ENDP_TYPE`，关闭乒乓缓冲和 SOF 重装 | `UIF_TRANSFER` 和令牌方向匹配。单独的 `UIF_ISO_ACT` 不能完成请求 |
+| [CH565W、CH569W](https://file.wch.cn/download/file?id=329) | EP1～7 使用单缓冲，IN 设 `RB_UEP_TRES_NO`，OUT 设 `RB_UEP_RRES_NO` | `RB_USB_IF_TRANSFER` 且端点号和方向匹配。`RB_USB_IF_ISOACT` 只表示收到令牌 |
+
+驱动只在接收缓冲就绪时使能 OUT。IN 空闲时返回零长包，应用重新提交前先撤下旧 DMA 地址，处理迟到的完成标志。等时事务不使用 ACK 重试、批量 ZLP 或包间隔计时。包长和取消约定见[等时传输](../README.md#等时传输)。
+
+## CH565W、CH569W 的单缓冲 DMA
+
+[usbhs_ch569.c](usbhs_ch569.c) 使用 `WCH_USBX_CH569`，只开放控制和等时端点。每个非零端点号只能选一个方向。控制器直接忽略等时端点的握手设置，暂停时必须清掉对应方向的使能位。收包时先读共享的 `R16_USB_RX_LEN`，复制有效载荷后才清完成标志。
+
+USBHS 只能访问 [RAMX](../../../boards/single/ch569/README.md#时钟和缓冲区)。驱动按 `UX_MAX_DEVICE_ENDPOINTS` 预留等时中转缓冲，每一块的大小取 `UX_SLAVE_REQUEST_DATA_MAX_LENGTH` 和 1024 B 中较小的值，再向上取整到 16 B。另给 EP0 留出 64 B。应用收发缓冲仍按 4 字节对齐。
+
+## 突发 DMA 寄存器映射
+
+CH564、CH585、CH587 共用[寄存器布局](usbhs_regs_burst.h)。[CH564 映射](usbhs_regs_ch564.h)和 [CH585、CH587 映射](usbhs_regs_ch585.h)分别对照原厂 SDK 校验地址和访问宽度。V205、V407、V467、H4 和 X3x5 直接使用各自 SDK 的寄存器结构。V205、V407、V467、CH564 和 CH587 不开整包空闲计时器，批量 OUT 由收满、短包、取消或超时结束。
 
 ## CH585M P4 突发传输
 
@@ -92,7 +120,7 @@ EP9～EP15 的通知 IN 与 EP1～EP7 的批量 IN 成对共用发送寄存器�
 - 如果写入 NAK 前后任一次等待 SIE 空闲超限，驱动会停止整个控制器的 DMA、禁用端点并读回确认，再归还缓冲。控制线程撤销旧连接，等待 600 ms 后重新枚举。应用应按断线处理，主机需重新打开设备。若无法确认 DMA 已停，驱动以 `WCH_FAULT_USBHS_DMA` 停机保护缓冲。
 - [串口回显示例](../../../examples/USBX/Device/CdcAcmEcho/example.c)中收发线程的抢占阈值均为 3，防止在查找端点和提交请求之间被控制线程拆除接口。中断保持可用，阻塞时允许控制线程运行。修改线程优先级时需一起核对阈值。
 
-未实现等时传输、远程唤醒、同号双向数据端点或 USB Host。若更换设备类，请先核对描述符、[USBX 对象上限](../../../configs/ux_user.h)、内存池和端点编号。
+V317 未实现远程唤醒、同号双向数据端点或 USB Host。若更换设备类，请先核对描述符、[USBX 对象上限](../../../configs/ux_user.h)、内存池和端点编号。
 
 ### 并行读取
 

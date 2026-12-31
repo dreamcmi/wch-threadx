@@ -14,29 +14,49 @@ endif()
 
 set(ux_defs WCH_USBX UX_INCLUDE_USER_DEFINE_FILE WCH_USBX_${WCH_USBX_PORT})
 # 同一 IP 只登记一个驱动。板级时钟、IRQ 入口和 DMA 内存布局由单核、双核工程选择。
-if(WCH_USBX_PORT STREQUAL "HS" AND WCH_SOC MATCHES "^(ch32h417|ch32x315|ch585)$")
+if(WCH_USBX_PORT STREQUAL "HS" AND WCH_SDK MATCHES "^(H417|X315|CH585|V205|V407|CH587|CH564)$")
     set(ux_dcd usbhs_burst_dma)
-    list(APPEND ux_defs WCH_USBHS_BURST WCH_USBHS_RX_GAP)
+    list(APPEND ux_defs WCH_USBHS_BURST)
+    if(WCH_SDK MATCHES "^(H417|X315|CH585)$")
+        list(APPEND ux_defs WCH_USBHS_RX_GAP)
+    endif()
     # 定长测速按总字节数结束，CDC 每个 DMA 块之间都不能自动插入 ZLP。
     if(WCH_USBX_CDC_STREAM OR (WCH_EXAMPLE_PATH STREQUAL "USBX/Performance/ThroughputBench"
                               AND WCH_EXAMPLE_USBX_CLASSES STREQUAL "cdc_acm"))
         list(APPEND ux_defs WCH_USBX_CDC_STREAM)
     endif()
-elseif(WCH_USBX_PORT STREQUAL "HS" AND WCH_SOC STREQUAL "ch32v317")
+elseif(WCH_USBX_PORT STREQUAL "HS" AND WCH_SDK STREQUAL "CH569")
+    set(ux_dcd usbhs_ch569)
+elseif(WCH_USBX_PORT STREQUAL "HS" AND WCH_SDK STREQUAL "V307")
     set(ux_dcd usbhs_pingpong_dma)
     list(APPEND ux_defs WCH_USBHS_PINGPONG)
     if(WCH_USBX_V317_GAP)
         list(APPEND ux_defs WCH_USBHS_RX_GAP)
     endif()
-elseif(WCH_USBX_PORT STREQUAL "FS" AND WCH_SOC MATCHES "^(ch32h417|ch32v317|ch585|ch592)$")
+elseif(WCH_USBX_PORT STREQUAL "FS" AND WCH_USBX_USBD)
+    set(ux_dcd usbd_pma)
+    list(APPEND ux_defs WCH_USBX_USBD)
+elseif(WCH_USBX_PORT STREQUAL "FS")
     set(ux_dcd usbfs_packet_dma)
 else()
     message(FATAL_ERROR "${WCH_SOC} 未登记 USB${WCH_USBX_PORT} 设备控制器 IP")
 endif()
 string(TOLOWER "${WCH_USBX_PORT}" ux_port_name)
-set(ux_dcd_dir "${PROJECT_SOURCE_DIR}/ports/usbx/usb${ux_port_name}")
+if(WCH_USBX_USBD)
+    set(ux_dcd_dir "${PROJECT_SOURCE_DIR}/ports/usbx/usbd")
+else()
+    set(ux_dcd_dir "${PROJECT_SOURCE_DIR}/ports/usbx/usb${ux_port_name}")
+endif()
 set(ux_dcd_source "${ux_dcd_dir}/${ux_dcd}.c")
 message(STATUS "USBX DCD: ${ux_dcd} (${WCH_SOC})")
+
+if(WCH_EXAMPLE_USBX_ISO)
+    # 各 DMA 引擎共用单事务的等时请求。CH5xx 的全速端点每帧最多 64 字节。
+    list(APPEND ux_defs WCH_USBX_ISO)
+    if(WCH_USBX_USBD OR (WCH_USBX_PORT STREQUAL "FS" AND WCH_SDK MATCHES "^(CH5[0-9]+|CH643|X035)$"))
+        list(APPEND ux_defs WCH_USBFS_ISO_SMALL)
+    endif()
+endif()
 
 if("winusb" IN_LIST WCH_EXAMPLE_USBX_CLASSES)
     list(APPEND ux_defs WCH_USBX_WINUSB)
@@ -71,12 +91,19 @@ elseif(WCH_EXAMPLE_USBX_COMPOSITE)
         UX_MAX_DEVICE_INTERFACES=4
         UX_MAX_DEVICE_ENDPOINTS=6)
 elseif("audio" IN_LIST WCH_EXAMPLE_USBX_CLASSES OR "video" IN_LIST WCH_EXAMPLE_USBX_CLASSES)
+    # IAD 下的控制接口和流接口共享类实例。12 KiB 芯片均为全速，
+    # 最长配置描述符 168 B，EP3 视频端点每次最多申请 256 B。
+    set(ux_buffer_size 512)
+    if(WCH_SERIES STREQUAL "single" AND WCH_RAM_KB LESS_EQUAL 12)
+        set(ux_buffer_size 256)
+    endif()
     list(APPEND ux_defs
-        UX_MAX_SLAVE_CLASS_DRIVER=2
+        UX_MAX_SLAVE_CLASS_DRIVER=1
+        UX_SLAVE_REQUEST_DATA_MAX_LENGTH=${ux_buffer_size}
         UX_MAX_SLAVE_INTERFACES=3
         UX_MAX_DEVICE_INTERFACES=3
         UX_MAX_DEVICE_ENDPOINTS=4
-        UX_SLAVE_REQUEST_CONTROL_MAX_LENGTH=512)
+        UX_SLAVE_REQUEST_CONTROL_MAX_LENGTH=${ux_buffer_size})
 endif()
 
 if("hid" IN_LIST WCH_EXAMPLE_USBX_CLASSES)

@@ -151,7 +151,15 @@ UINT ux_example_stack_start(const ux_example_stack_cfg_t *cfg)
 
     memset(&g_ux_state, 0, sizeof(g_ux_state));
 
+#ifdef UX_EX_SEPARATE_DMA_POOL
+    /* Audio 和 Video 各有一个等时 IN 端点。两块请求缓冲之外为 USBX 分配头和对齐留空间。 */
+    static UX_EX_DMA_ALIGN UCHAR endpoint_pool[UX_SLAVE_REQUEST_CONTROL_MAX_LENGTH +
+                                               UX_SLAVE_REQUEST_DATA_MAX_LENGTH + 512u];
+    UINT status =
+        ux_system_initialize(cfg->pool, cfg->pool_size, endpoint_pool, sizeof(endpoint_pool));
+#else
     UINT status = ux_system_initialize(cfg->pool, cfg->pool_size, UX_NULL, 0u);
+#endif
     if (status != UX_SUCCESS)
     {
         EXAMPLE_LOG_ERR(UX_COMMON_TAG, "ux_system_initialize failed: %s (0x%02x)",

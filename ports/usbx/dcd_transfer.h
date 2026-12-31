@@ -7,18 +7,28 @@
 #ifndef WCH_DCD_TRANSFER_H
 #define WCH_DCD_TRANSFER_H
 
+/* 独立 USBD 和 CH56x RAMX 驱动目前仅实现控制端点及等时端点。 */
+#if defined(WCH_USBX_CH569) || defined(WCH_USBX_USBD)
+#define WCH_USBX_ISO_ONLY
+#endif
+
 /** @brief USBX 自己通知被取消的线程，DCD 不得再释放一次信号量。 */
 static void cancel(WCH_ENDPOINT *slot)
 {
-#ifdef WCH_USBFS_ISO_IN
-    if (slot->iso_in)
+#ifdef WCH_USBX_ISO
+    if (slot->iso)
     {
-        if (!resetting)
-            (void)iso_pause(slot);
+        /* 等时 IN 空闲时回零长包，OUT 等新请求到达再开放 DMA。 */
+        if (!resetting && iso_pause(slot) && !bus_reset_pending())
+            iso_begin(slot, UX_NULL);
     }
+#endif
+#ifndef WCH_USBX_ISO_ONLY
+#ifdef WCH_USBX_ISO
     else
 #endif
         (void)pause_endpoint(slot);
+#endif
     slot->active = UX_NULL;
 }
 
@@ -50,8 +60,11 @@ static UINT transfer(UX_SLAVE_TRANSFER *request)
 #ifdef WCH_USBFS_DMA_WINDOW
         (length && !fs_dma_valid(request->ux_slave_transfer_request_data_pointer, length)) ||
 #endif
-#ifdef WCH_USBFS_ISO_IN
-        (slot->iso_in && length > slot->packet_size) ||
+#ifdef WCH_USBX_ISO
+        /* 一次请求对应一个服务周期。IN 允许空包，OUT 必须容纳一个完整包。
+         * 禁止 USBX 在整包之后追加一个占用下个周期的结束包。 */
+        (slot->iso &&
+         (length > slot->packet_size || request->ux_slave_transfer_request_force_zlp)) ||
 #endif
         ((uintptr_t)request->ux_slave_transfer_request_data_pointer & 3u) ||
         (!slot->in && (!length || length % slot->packet_size)))
@@ -77,8 +90,8 @@ static UINT transfer(UX_SLAVE_TRANSFER *request)
      * 唤醒本次传输并提前把 DMA 缓冲交还调用者。 */
     if (request->ux_slave_transfer_request_semaphore.tx_semaphore_count)
         (void)tx_semaphore_get(&request->ux_slave_transfer_request_semaphore, TX_NO_WAIT);
-#ifdef WCH_USBFS_ISO_IN
-    if (slot->iso_in)
+#ifdef WCH_USBX_ISO
+    if (slot->iso)
     {
         if (!iso_pause(slot) || bus_reset_pending())
         {
@@ -88,9 +101,13 @@ static UINT transfer(UX_SLAVE_TRANSFER *request)
         }
         iso_begin(slot, request);
     }
+#endif
+#ifndef WCH_USBX_ISO_ONLY
+#ifdef WCH_USBX_ISO
     else
 #endif
         begin_transfer(slot, request);
+#endif
     TX_RESTORE
     if (tx_semaphore_get(&request->ux_slave_transfer_request_semaphore,
                          request->ux_slave_transfer_request_timeout) != TX_SUCCESS)
@@ -144,7 +161,7 @@ static UINT dispatch(UX_SLAVE_DCD *dcd, UINT command, VOID *arg)
                    : UX_FUNCTION_NOT_SUPPORTED;
     case UX_DCD_ENDPOINT_STATUS:
     {
-#ifdef WCH_USBHS_TX_AF
+#ifdef UX_DEVICE_BIDIRECTIONAL_ENDPOINT_SUPPORT
         UINT address = (uintptr_t)arg;
         WCH_ENDPOINT *slot = endpoint_slot(address & 0x7f, address & DIRECTION);
         if (!slot || !slot->endpoint)
@@ -164,15 +181,16 @@ static UINT dispatch(UX_SLAVE_DCD *dcd, UINT command, VOID *arg)
         WCH_ENDPOINT *slot = ep->ux_slave_endpoint_ed;
         if (!slot)
             return UX_ENDPOINT_HANDLE_UNKNOWN;
-#ifdef WCH_USBFS_ISO_IN
+#ifdef WCH_USBX_ISO
         /* 等时端点没有 HALT 状态，也不使用数据翻转位。 */
-        if (slot->iso_in && command != UX_DCD_DESTROY_ENDPOINT)
+        if (slot->iso && command != UX_DCD_DESTROY_ENDPOINT)
             return command == UX_DCD_RESET_ENDPOINT ? UX_SUCCESS : UX_FUNCTION_NOT_SUPPORTED;
 #endif
         TX_INTERRUPT_SAVE_AREA
         TX_DISABLE
         if (slot == endpoints)
             control.stalled = command == UX_DCD_STALL_ENDPOINT;
+#ifndef WCH_USBX_ISO_ONLY
         else if (command != UX_DCD_DESTROY_ENDPOINT)
         {
 #ifdef WCH_USBHS_TX_AF
@@ -221,6 +239,7 @@ static UINT dispatch(UX_SLAVE_DCD *dcd, UINT command, VOID *arg)
                     *slot->response = response_bits(slot, NAK);
             }
         }
+#endif
         if (command == UX_DCD_DESTROY_ENDPOINT)
         {
             if (slot != endpoints)

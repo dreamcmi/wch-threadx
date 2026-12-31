@@ -28,7 +28,12 @@ static const struct
     .header = {142u, 0u, 0u, 0u, 0u, 1u, 5u, 0u, 1u, 0u, 132u, 0u, 0u, 0u, 1u, 0u, 0u, 0u, 40u, 0u},
     .property = u"DeviceInterfaceGUID",
     .length = {78u, 0u, 0u, 0u},
+#ifdef WCH_USBX_ISO
+    /* 等时接口和批量接口使用不同的 GUID，避免测速程序误选。 */
+    .guid = u"{EB7A6411-FD42-420B-A2F2-48D630F82CAC}",
+#else
     .guid = u"{F7ADB823-FFAC-4625-A5EA-28D0368F363A}",
+#endif
 };
 _Static_assert(sizeof(g_ms_ext_props) == 142u &&
                    sizeof(g_ms_ext_props) <= UX_SLAVE_REQUEST_CONTROL_MAX_LENGTH,

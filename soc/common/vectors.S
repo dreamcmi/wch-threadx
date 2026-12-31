@@ -10,14 +10,30 @@
 #ifdef WCH_NETX
     WCH_THREADX_IRQ ETH_IRQHandler, wch_eth_isr
 #endif
-#if defined(WCH_USBX_CH585) || defined(WCH_USBX_CH592)
-    /* CH585M 和 CH592F 的全速口共用 USB 向量。每个镜像只启用一个口和一条 TMR2 向量。 */
+#if defined(WCH_USBX_CH585) || defined(WCH_USBX_CH592) || defined(WCH_USBX_CH5XX) || defined(WCH_USBX_CH587)
+    /* CH5xx 每个镜像只启用一个设备口。没有空闲计时器时不绑定 TMR2。 */
 #ifdef WCH_USBX_FS
+#ifdef WCH_USBX_FS2
+    WCH_THREADX_IRQ USB2_IRQHandler, wch_usbfs_isr
+#else
     WCH_THREADX_IRQ USB_IRQHandler, wch_usbfs_isr
+#endif
+#ifdef WCH_USBFS_RX_GAP
     WCH_THREADX_IRQ TMR2_IRQHandler, wch_usbfs_gap_isr
+#endif
 #else
     WCH_THREADX_IRQ USB2_DEVICE_IRQHandler, wch_usbhs_isr
+#ifdef WCH_USBHS_RX_GAP
     WCH_THREADX_IRQ TMR2_IRQHandler, wch_hs_gap_isr
+#endif
+#endif
+#elif defined(WCH_USBX_CH564)
+    WCH_THREADX_IRQ USBHS_DEV_IRQHandler, wch_usbhs_isr
+#elif defined(WCH_USBX_V407)
+#ifdef WCH_USBX_HS2
+    WCH_THREADX_IRQ USBHS2_IRQHandler, wch_usbhs_isr
+#else
+    WCH_THREADX_IRQ USBHS1_IRQHandler, wch_usbhs_isr
 #endif
 #elif defined(WCH_USBX) && !defined(WCH_USBX_FS)
 #ifdef WCH_USBHS_RX_GAP
@@ -74,6 +90,10 @@ USBHS_IRQHandler:
 #else
     WCH_THREADX_IRQ USBHS_IRQHandler, wch_usbhs_isr
 #endif
+#elif defined(WCH_USBX_USBD)
+    /* 等时事务与控制事务经两路 IRQ 上报，均由统一入口保存现场。 */
+    WCH_THREADX_IRQ USB_HP_CAN1_TX_IRQHandler, wch_usbfs_isr
+    WCH_THREADX_IRQ USB_LP_CAN1_RX0_IRQHandler, wch_usbfs_isr
 #elif defined(WCH_USBX_FS)
     WCH_THREADX_IRQ USBFS_IRQHandler, wch_usbfs_isr
 #endif

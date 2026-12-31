@@ -61,6 +61,9 @@
 /* H4 的 V5F 运行高速设备时，DMA 缓冲区必须放在 USBHS 可访问的共享 SRAM 中。 */
 #if defined(WCH_SOC_CH32H4) && defined(WCH_USBX_HS) && defined(Core_V5F)
 #define WCH_USBHS_DMA __attribute__((section(".usb_dma"), aligned(32)))
+#elif defined(WCH_USBX_CH569)
+/* CH565W 和 CH569W 的 USBHS 只访问 RAMX，DMA 地址低四位必须为零。 */
+#define WCH_USBHS_DMA __attribute__((section(".usb_dma"), aligned(16)))
 #else
 #define WCH_USBHS_DMA
 #endif

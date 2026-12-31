@@ -8,7 +8,7 @@
  *          - 激活视频流后通过 ux_device_class_video_write_payload_get/commit() 提交带 UVC 头部的
  *            160x120 YUY2 合成灰度条视频负载。
  *
- *          CH32H417 P1 使用 EP3 的 16 位发送长度寄存器，支持超过 64 字节的等时 IN。
+ *          按 USBFS 端点容量和实际总线速率选择帧率，USBHS 回落到全速时使用全速参数。
  */
 #include "ux_example_common.h"
 #include "ux_device_class_video.h"
@@ -17,14 +17,23 @@
 
 enum
 {
-#ifdef WCH_USBFS_ISO_IN
+#ifdef WCH_USBX_FS
+    /* USBFS 统一用 EP3，支持大包的控制器可在此端点写 16 位发送长度。 */
     UVC_EP_ISO_IN = 0x83u,
 #else
     UVC_EP_ISO_IN = 0x81u,
 #endif
     UVC_WIDTH = 160u,
     UVC_HEIGHT = 120u,
+#ifdef WCH_USBFS_ISO_SMALL
+    /* 64 字节端点保留原分辨率，每帧分 1000 包，每包连头部共 38 或 42 字节。 */
+    UVC_ISO_MPS_FS = 64u,
+    UVC_FPS_FS = 1u,
+#else
+    UVC_ISO_MPS_FS = 256u,
     UVC_FPS_FS = 5u,
+#endif
+    UVC_ISO_MPS_HS = 512u,
     UVC_FPS_HS = 15u,
     UVC_FRAME_BYTES = UVC_WIDTH * UVC_HEIGHT * 2u, /* YUY2: 16 bpp = 38400 B */
     UVC_GROUP_BYTES = 4u,                          /* 每组包含两个像素 Y0 U Y1 V */
@@ -33,8 +42,11 @@ enum
     UVC_INTERVAL_HS = 3u,                          /* 每 4 个 125 us 微帧一包 */
     UVC_PACKETS_PER_SEC_FS = 1000u >> (UVC_INTERVAL_FS - 1u),
     UVC_PACKETS_PER_SEC_HS = 8000u >> (UVC_INTERVAL_HS - 1u),
-    UVC_ISO_MPS_FS = 256u,
-    UVC_ISO_MPS_HS = 512u,
+#ifdef WCH_USBX_FS
+    UVC_PAYLOAD_SIZE = UVC_ISO_MPS_FS,
+#else
+    UVC_PAYLOAD_SIZE = UVC_ISO_MPS_HS,
+#endif
     UVC_VC_CS_TOTAL_LEN = 40u,
     UVC_VS_CS_TOTAL_LEN = 77u,
     UVC_CONFIG_TOTAL_LEN = 168u,
@@ -44,11 +56,25 @@ enum
 #ifdef WCH_USBX_H417
     UVC_POOL_SIZE = 16384u,
     UVC_STREAM_STACK = 2048u,
+#elif WCH_RAM_KB <= 12
+    UVC_POOL_SIZE = 3456u,
+    UVC_STREAM_STACK = 1024u,
 #else
-    UVC_POOL_SIZE = 7168u,
+    UVC_POOL_SIZE = WCH_RAM_KB <= 20 ? 6144u : 7168u,
     UVC_STREAM_STACK = 1024u,
 #endif
 };
+
+/* 每包扣除 UVC 头后只能放整数个 YUY2 像素组。按一帧能获得的最少包数校验。 */
+#define UVC_PIXEL_BYTES(mps) (((mps) - UVC_PAYLOAD_HEADER_LEN) / UVC_GROUP_BYTES * UVC_GROUP_BYTES)
+_Static_assert(UVC_FRAME_BYTES <=
+                   UVC_PIXEL_BYTES(UVC_ISO_MPS_FS) * (UVC_PACKETS_PER_SEC_FS / UVC_FPS_FS),
+               "Insufficient FS video bandwidth");
+_Static_assert(UVC_FRAME_BYTES <=
+                   UVC_PIXEL_BYTES(UVC_ISO_MPS_HS) * (UVC_PACKETS_PER_SEC_HS / UVC_FPS_HS),
+               "Insufficient HS video bandwidth");
+_Static_assert(UVC_PAYLOAD_SIZE <= UX_SLAVE_REQUEST_DATA_MAX_LENGTH,
+               "Video packet exceeds USBX buffer");
 
 /* clang-format off */
 /* YUY2 格式 GUID: 32595559-0000-0010-8000-00AA00389B71 */
@@ -309,7 +335,7 @@ static UINT video_queue_payload(UX_DEVICE_CLASS_VIDEO_STREAM *stream, uvc_frame_
     ULONG remainder = frame->remainder;
     if (packets == 0u)
     {
-        /* 余数转入下一帧。高速每三帧分配 133、133、134 包，全速每帧 200 包。 */
+        /* 余数转入下一帧。高速每三帧分配 133、133、134 包，全速每帧 200 或 1000 包。 */
         ULONG fps = hs ? UVC_FPS_HS : UVC_FPS_FS;
         remainder += hs ? UVC_PACKETS_PER_SEC_HS : UVC_PACKETS_PER_SEC_FS;
         packets = remainder / fps;
@@ -374,7 +400,8 @@ static void worker_thread_entry(ULONG thread_input)
     stream_param[0]
         .ux_device_class_video_stream_parameter_callbacks
         .ux_device_class_video_stream_payload_done = video_payload_done;
-    stream_param[0].ux_device_class_video_stream_parameter_max_payload_buffer_size = UVC_ISO_MPS_HS;
+    stream_param[0].ux_device_class_video_stream_parameter_max_payload_buffer_size =
+        UVC_PAYLOAD_SIZE;
     stream_param[0].ux_device_class_video_stream_parameter_max_payload_buffer_nb =
         UVC_PAYLOAD_COUNT;
 

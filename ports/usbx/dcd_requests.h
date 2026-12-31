@@ -33,7 +33,7 @@ static UINT interface_request(UX_SLAVE_TRANSFER *request, UINT index, UINT value
     for (UX_SLAVE_ENDPOINT *ep = itf->ux_slave_interface_first_endpoint; ep;
          ep = ep->ux_slave_endpoint_next_endpoint)
     {
-#ifdef WCH_USBFS_ISO_IN
+#ifdef WCH_USBX_ISO
         /* 重复选择同一个 Alt 不会重新触发类的 change 回调，保留正在运行的流。 */
         if ((ep->ux_slave_endpoint_descriptor.bmAttributes & UX_MASK_ENDPOINT_TYPE) ==
             UX_ISOCHRONOUS_ENDPOINT)
@@ -61,11 +61,26 @@ static UINT standard_request(UX_SLAVE_TRANSFER *request)
     if ((type == UX_REQUEST_TARGET_INTERFACE && command == UX_SET_INTERFACE) ||
         (type == (UX_REQUEST_IN | UX_REQUEST_TARGET_INTERFACE) && command == UX_GET_STATUS))
         return interface_request(request, index, value, length);
+#ifdef WCH_USBX_ISO
+    /* 本端口按每次主机轮询交付数据，没有约定跨帧的同步事件。
+     * USBX 默认只应答状态阶段，不能把当前帧号当成同步事件的帧号。 */
+    if (type == (UX_REQUEST_IN | UX_REQUEST_TARGET_ENDPOINT) && command == UX_SYNCH_FRAME)
+        return UX_FUNCTION_NOT_SUPPORTED;
+    /* USBX 的 SET/CLEAR_FEATURE 会忽略 DCD 返回值。这里直接让 EP0 拒绝
+     * 对等时端点的 HALT 操作，避免清除正在收发的端点状态。 */
+    if (type == UX_REQUEST_TARGET_ENDPOINT &&
+        (command == UX_SET_FEATURE || command == UX_CLEAR_FEATURE))
+    {
+        WCH_ENDPOINT *slot = endpoint_slot(index & ~DIRECTION, index & DIRECTION);
+        if (slot && slot->endpoint && slot->iso)
+            return UX_FUNCTION_NOT_SUPPORTED;
+    }
+#endif
     if (type == (UX_REQUEST_IN | UX_REQUEST_TARGET_ENDPOINT) && command == UX_GET_STATUS)
     {
         /* 先核对完整地址。EP0 两个方向都指向同一个控制端点。 */
         UINT number = index & ~DIRECTION;
-#ifdef WCH_USBHS_TX_AF
+#ifdef UX_DEVICE_BIDIRECTIONAL_ENDPOINT_SUPPORT
         WCH_ENDPOINT *slot = endpoint_slot(number, index & DIRECTION);
         if (value || length != 2 || !slot || !slot->endpoint ||
             (number && slot->in != (index & DIRECTION)))

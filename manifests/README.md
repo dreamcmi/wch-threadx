@@ -7,6 +7,12 @@
 - [targets.json](targets.json) 按完整目标名登记，`default` 指定默认板。条目可以是配置对象或 `profiles` 中的键。`series` 按芯片核数取 `single` 或 `dual`，决定 `boards/`、`cmake/` 和 `tools/` 各自使用哪个子目录。`soc` 标识具体芯片系列，`sdk`、`port` 和 `gcc` 分别选择依赖、端口和编译器主版本。`flash`、`ram` 以 KiB 为单位，`core` 选内核，`define` 指定原厂型号宏。
 - [versions.cmake](versions.cmake) 锁定每个 EVT 的版本、官网文件地址、SHA-256、目录和解压范围。ThreadX 使用 `TX_*`，可选的 [FileX](https://github.com/eclipse-threadx/filex/tree/v6.5.2.202603_rel)、[LevelX](https://github.com/eclipse-threadx/levelx/releases/tag/v6.5.2.202603_rel)、[NetX Duo](https://github.com/eclipse-threadx/netxduo/releases/tag/v6.5.2.202603b_rel) 和 [USBX](https://github.com/eclipse-threadx/usbx/releases/tag/v6.5.2.202603_rel) 分别使用 `FX_*`、`LX_*`、`NX_*`、`UX_*`。各组件单独记录发布标签和完整提交号。
 
+`usbx_iso` 单独列出可构建 [USBX 等时示例](../ports/usbx/README.md#等时传输)的完整料号。数组首项是未指定 `WCH_USBX_PORT` 时的默认值，已有预设指定的端口优先。登记前先核对该封装引出的 USB 引脚、参考时钟、IRQ 和可用计时器。其他设备类仍按各自的板型限制选择。
+
+`usbx_single` 按 SDK 指定全速和高速的板级目录、系统时钟宏与节拍频率。封装没有引出外部晶振脚时，[usb_profile](../tools/target.py) 选择对应的内部时钟。`usbx_shared_sdi` 标出 USBFS 与调试口复用的封装。`usbx_fs2` 和 `usbx_hs2` 分别允许用 `WCH_USBX_FS2` 和 `WCH_USBX_HS2` 选择第二个控制器，每个镜像只用其中一路。
+
+`usbx_usbd` 记录 V203、V208 的[独立 USBD](../boards/single/usbd/README.md)。`only` 中的封装只引出这一口，`optional` 中的封装默认走 USBHD，加 `-DWCH_USBX_USBD=ON` 才改用 USBD。`shared_sdi` 只对 USBD 生效。三种切换都保留 `WCH_USBX_PORT` 的速度分类，构建目录的 `wch-target.json` 另用 `usbx_controller` 标出 USBFS2、USBHS2 或 USBD。
+
 青稞的 `port` 统一填 `qingke`。V2A、V2C 用 `ilp32e`，其他已登记内核用 `ilp32` 或 `ilp32f`。[端口构建](../cmake/ports/README.md)根据 ABI 决定用 `e/` 还是 `i/`。
 
 例如 `ch32h417qeu6` 的 `sdk` 是 `H417`，对应 `WCH_H417_*`。当前使用 `CH32H417EVT-1.81` 和 `v6.5.2.202603b_rel`。多个板可共用一个包。每个键只写一条 `set(KEY "值")`，不在这里拼路径或展开 CMake 变量。以分号分隔的 `INCLUDE` 是包内文件名前缀，`ROOT` 是解压后相对版本目录的例程路径。

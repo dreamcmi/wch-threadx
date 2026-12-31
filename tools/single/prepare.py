@@ -194,7 +194,7 @@ def reset_source(board, text, integer, user_mode=False, usbx=False):
         # 混合态复位时确立 M 态 mscratch == 0 约定。
         clear = "csrw 0x804, zero" + ("\n    csrw mscratch, zero" if user_mode else "")
         text = one(text, r"li\s+t0,\s*0x0?[37bB]\s+csrw\s+0x804,\s*t0", clear)
-        if usbx and board.name == "ch585m":
+        if usbx and board.sdk == "CH585":
             # 与 CH585EVT-1.9 的 RTOS 启动配置一致。仅清 0x804 时，USB 与 TMR2
             # 同时到达可能使空闲帧保存的 mepc 为 0，返回时跳到 Flash 入口。
             text = one(text, r"li\s+t0,\s*0x1\s+csrw\s+0xbc1,\s*t0", "csrw 0xbc1, zero")
@@ -332,6 +332,18 @@ def system_source(text, hw):
     return one(text, r"^[ \t]*#define[ \t]+SYSCLK_\w+[ \t]+[^\n]+", value)
 
 
+def ch564c_usb_clock(text):
+    """@brief CH564C 没有以太网 PHY，USB PLL 直接使用 20 MHz 外部晶振。"""
+    # CH564MRS-1.0.0 默认 25 MHz。只修改已校验的构建副本，保留原厂 PLL 启动次序和延时。
+    text = one(text, r'^#include "ch564.h"$',
+               '#include "ch564.h"\n#undef HSE_VALUE\n#define HSE_VALUE 20000000u')
+    text = one(text, r"^\s*/\* Close ETH PHY \*/[\s\S]+?RCC_SlpWakeCtrl\( RB_SLP_ETH_PWR_DN , ENABLE \);",
+               "\n\tDelay_Us( HSI_STARTUP_TIME );")
+    return one(text, r"RCC_SlpWakeCtrl\(RB_SLP_ETH_PWR_DN, DISABLE\);\s+"
+               r"RCC_SET_PLL_SYS_OUT_DIV\(0x3\);\s+USB_PLL_SOURCE_SELECT\(USB_PLL_SOURCE_ETH_PLL_OUT\);",
+               "RCC_SET_PLL_SYS_OUT_DIV(0x3);\n\tUSB_PLL_SOURCE_SELECT(USB_PLL_SOURCE_HSE);")
+
+
 def timer_header(board, hw, number, *, caps=None):
     """@brief C 和汇编共用定时器、IRQ、核级权限能力与实例名。编译器直接覆盖宏时也检查合法性。"""
     modes = routes(board)
@@ -417,20 +429,12 @@ def prepare_inputs(board, out, timer, integer, package, archive, heap, user_mode
         # 与 CH32V307EVT 的 MAC_RAW 示例一致，8 MHz 外部晶振同时供系统 PLL 和 PHY 的 PLL3 使用。
         hw = dict(hw, clock="SYSCLK_FREQ_96MHz_HSE", mhz=96)
     elif usbx:
-        require(board.name in ("ch32v317wcu6", "ch32x315mcu6", "ch585m", "ch592f") and not user_mode,
-                "USBX 示例仅支持 CH32V317WCU6、CH32X315MCU6、CH585M 和 CH592F 纯 M 态")
-        if board.name in ("ch585m", "ch592f"):
+        require(board.iso_ports and not user_mode, f"{board.name} 未登记 USBX 设备口或未选纯 M 态")
+        if board.sdk in ("CH585", "CH592"):
             require(parse_timer(board, timer) != 2, f"{board.name} USBX 独占 TMR2")
-            # CH592F 沿用原厂 USB COM 示例的 60 MHz 配置。CH585M 另选外部晶振和 312 MHz PLL。
-            if board.name == "ch585m":
-                hw = dict(hw, clock="CLK_SOURCE_HSE_PLL_78MHz", mhz=78)
-        elif board.name == "ch32x315mcu6":
+        elif board.sdk == "X315":
             require(parse_timer(board, timer) != 2, "CH32X315 USBHS 独占 TIM2，请选 SysTick、TIM3 或 TIM4")
-            # 同原厂 USBHS/Device/SimulateCDC，20 MHz HSE 驱动 USBHS PLL，二分频给内核与总线。
-            hw = dict(hw, clock="SYSCLK_240M_CoreCLK_240M_HCLK_240M_HSE", mhz=240)
-        else:
-            # V317 使用独立的 PHY PLL，系统时钟从 8 MHz HSE 倍频至 144 MHz。
-            hw = dict(hw, clock="SYSCLK_FREQ_144MHz_HSE", mhz=144)
+        hw = dict(hw, clock=board.usb_profile["clock"], mhz=board.usb_profile["mhz"])
     elif levelx:
         require(board.name == "ch32v307rct6" and not user_mode, "LevelX 示例仅支持 CH32V307RCT6 纯 M 态")
         mhz = 96 if storage_mhz is None else storage_mhz
@@ -469,7 +473,15 @@ def prepare_inputs(board, out, timer, integer, package, archive, heap, user_mode
     # 原厂注释保留原字节，新增链接断言只使用 ASCII。
     script = link_source(board, checked(src / "Ld/Link.ld"), heap,
                          user_mode=user_mode, pmp=pmp, code_bytes=code_bytes, data_bytes=data_bytes, caps=caps)
-    if usbx and board.name == "ch592f":
+    if usbx and board.sdk == "CH569":
+        # EVT 的 RAMX 已预留 32 KiB。独立 NOLOAD 段不占镜像，也不改变原厂 .DMADATA 的装载地址。
+        require("RAMX (xrw) : ORIGIN = 0x20020000, LENGTH = 32K" in script,
+                "CH569 的 RAMX 分区已变化")
+        script += """
+SECTIONS { .usb_dma (NOLOAD) : ALIGN(16) { *(.usb_dma .usb_dma.*) } >RAMX }
+ASSERT(SIZEOF(.usb_dma) > 0, "missing USBHS DMA buffers")
+"""
+    if usbx and board.sdk == "CH592":
         # CH592F 每 64 B 都要重装 USBFS DMA。把中断和收发线程交接时常用的代码放入
         # EVT 启动时搬到 SRAM 的 .highcode 段。各向量用 j 跳到 wch_irq_entry，需同段放置。
         hot = """
@@ -482,7 +494,10 @@ def prepare_inputs(board, out, timer, integer, package, archive, heap, user_mode
         *(.text._ux_device_stack_transfer_request .text.dispatch)
         *(.text._ux_device_class_cdc_acm_read .text._ux_device_class_cdc_acm_write)"""
         script = one_uncommented(script, r"\*\(\.highcode\.\*\);", lambda m: m[0] + hot)
-        for symbol in ("wch_irq_entry", "USB_IRQHandler", "TMR2_IRQHandler", "wch_usbfs_isr"):
+        handlers = ["wch_irq_entry", "USB_IRQHandler", "wch_usbfs_isr"]
+        if board.name != "ch592d":
+            handlers.append("TMR2_IRQHandler")
+        for symbol in handlers:
             script += (f"ASSERT({symbol} >= _highcode_vma_start && {symbol} < _highcode_vma_end, "
                        f'"{symbol} must run from SRAM")\n')
     write("Link.ld", script.encode("latin1"))
@@ -522,12 +537,16 @@ def prepare_inputs(board, out, timer, integer, package, archive, heap, user_mode
             checked(src / "Flashlib/libISP564.a")
         system = user / ("system_" + hw["header"] + ".c")
         clock_body = system_source(checked(system), hw)
+        if usbx and board.name == "ch564c":
+            clock_body = ch564c_usb_clock(clock_body)
         markers = {"gpio": "GPIO_IPD_Unused", "rcc": "RCC_", "pwr": "ISINK_ADJ"}
         drivers = [tag for tag, marker in markers.items() if marker in clock_body]
         if netx:
             drivers.extend(["rcc", "eth", "gpio" if board.soc == "ch32v317" else "dbgmcu"])
         elif usbx:
             drivers.append("rcc")
+            if board.sdk in ("L103", "X035", "CH643", "V20X", "V103"):
+                drivers.append("gpio")
         elif levelx:
             # 内部 Flash 驱动由 CMake 按介质选择编译，这里只核对原厂输入。
             checked(src / "Peripheral/src" / f"{hw['header']}_flash.c")

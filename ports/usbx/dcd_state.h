@@ -22,7 +22,7 @@ static TX_THREAD controller;
 static TX_EVENT_FLAGS_GROUP events;
 static _Alignas(16) UCHAR worker_stack[WCH_USBX_CONTROL_STACK_SIZE];
 _Static_assert(sizeof(worker_stack) >= TX_MINIMUM_STACK, "USB control stack too small");
-#ifdef WCH_USBHS_BURST
+#if defined(WCH_USBHS_BURST) || defined(WCH_USBX_CH569)
 static _Alignas(4) UCHAR ep0[CONTROL_SIZE] WCH_USBHS_DMA;
 #else
 static _Alignas(4) UCHAR ep0[CONTROL_SIZE];
@@ -38,6 +38,38 @@ static volatile UINT resetting;
 static volatile ULONG bus_resets, setup_count;
 
 static void connect_device(void);
+
+#ifdef WCH_USBX_ISO
+/** @brief 一个服务间隔只收发一包。直接检查原始包长，排除高速多事务位。
+ *  @param limit 当前速度、端点和缓冲模式允许的单包上限。
+ */
+static inline UINT iso_descriptor_valid(const UX_SLAVE_ENDPOINT *ep, UINT limit)
+{
+    const UX_ENDPOINT_DESCRIPTOR *descriptor = &ep->ux_slave_endpoint_descriptor;
+    return (descriptor->bEndpointAddress & 0x7fu) && descriptor->bInterval >= 1u &&
+           descriptor->bInterval <= 16u && descriptor->wMaxPacketSize &&
+           descriptor->wMaxPacketSize <= limit &&
+           descriptor->wMaxPacketSize <= UX_SLAVE_REQUEST_DATA_MAX_LENGTH;
+}
+#endif
+
+/** @brief EP0 共用控制状态。双向模式下按编号和传输方向查找非零端点。 */
+static inline WCH_ENDPOINT *endpoint_slot(UINT number, UINT in)
+{
+#ifdef WCH_USBHS_TX_AF
+    if (in && number > AF_OFFSET && number < AF_OFFSET + ENDPOINTS)
+        return &endpoints[IN_OFFSET + number];
+#endif
+    if (number >= ENDPOINTS)
+        return UX_NULL;
+#ifdef UX_DEVICE_BIDIRECTIONAL_ENDPOINT_SUPPORT
+    if (number && in)
+        return &endpoints[IN_OFFSET + number];
+#else
+    (void)in;
+#endif
+    return &endpoints[number];
+}
 
 /** @brief 发布 DMA 地址和数据后再交出 ACK，完成后再访问缓冲区。 */
 #ifdef WCH_USBFS_FAST_IRQ

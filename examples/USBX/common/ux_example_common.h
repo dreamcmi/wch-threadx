@@ -14,7 +14,7 @@
 #include "ux_device_stack.h"
 #include "ux_system.h"
 
-/* 兼容未定义 WCH_USBHS_DMA 的平台（仅 CH32H417 V5F 高速构建将缓冲置于 .usb_dma）。 */
+/* 缓冲区跟随控制器放入可供 DMA 访问的内存，未指定时用普通 SRAM。 */
 #ifndef WCH_USBHS_DMA
 #define WCH_USBHS_DMA
 #endif
@@ -22,8 +22,15 @@
 /** @brief 数据端点 DMA 缓冲修饰：满足 4 字节对齐及 H417 V5F 共享 DMA SRAM 约束。 */
 #define UX_EX_DMA_ALIGN _Alignas(4) WCH_USBHS_DMA
 
-/** @brief USBX 内存池修饰：16 字节对齐；H417 V5F HS 下落入 .usb_dma，保证内置端点缓冲可 DMA。 */
+/* V5F 的音视频写线程由 USBX 从普通池创建，栈和控制对象留在本核 DTCM。
+ * 仅控制和数据端点的缓冲需要 USBHS 可见的共享 SRAM。 */
+#if defined(WCH_USBX_H417) && defined(Core_V5F) && defined(WCH_USBX_HS) &&                         \
+    defined(WCH_USBX_ISO) && UX_DEVICE_ENDPOINT_BUFFER_OWNER == 0
+#define UX_EX_SEPARATE_DMA_POOL
+#define UX_EX_POOL_ATTR _Alignas(16)
+#else
 #define UX_EX_POOL_ATTR _Alignas(16) WCH_USBHS_DMA
+#endif
 
 /* 演示专用 VID/PID（遵循原仓既有演示值，量产须替换为正式申请的 VID/PID）。 */
 #define UX_EX_VID_WCH 0x1A86u

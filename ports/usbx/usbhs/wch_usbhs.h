@@ -1,20 +1,20 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
  * @file wch_usbhs.h
- * @brief CH32H417、CH32X315、CH585M 突发 DMA 与 CH32V317 双缓冲 DMA 的 USBHS 设备接口。
+ * @brief WCH USBHS 各类 DMA 控制器共用的设备接口。
  */
 #ifndef WCH_USBHS_H
 #define WCH_USBHS_H
 
 #include "ux_api.h"
 
-/* 兼容已导出的 V317 MRS3 工程，驱动内部只判断乒乓和突发两种 DMA 模式。 */
+/* 兼容已导出的 V317 MRS3 工程。 */
 #if defined(WCH_USBHS_DOUBLE_BUFFER) && !defined(WCH_USBHS_PINGPONG)
 #define WCH_USBHS_PINGPONG
 #endif
 
 #if !defined(WCH_USBX_HS) || defined(WCH_USBX_FS) ||                                               \
-    defined(WCH_USBHS_BURST) == defined(WCH_USBHS_PINGPONG)
+    (defined(WCH_USBHS_BURST) + defined(WCH_USBHS_PINGPONG) + defined(WCH_USBX_CH569)) != 1
 #error "Select exactly one USBHS device controller IP"
 #endif
 

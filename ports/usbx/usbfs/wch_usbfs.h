@@ -1,7 +1,7 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
  * @file wch_usbfs.h
- * @brief USBFS 单缓冲设备接口，适用于 CH32H417QEU6、CH32V317WCU6、CH585M 和 CH592F。
+ * @brief CH32H4、CH32V30x D8C、CH585 和 CH592 的 USBFS 单缓冲设备接口。
  */
 #ifndef WCH_USBFS_H
 #define WCH_USBFS_H

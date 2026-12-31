@@ -47,11 +47,11 @@ NetX Duo `v6.5.2.202603b_rel` 没有专用 RV32 端口。这里核对上游 Cort
 
 ## USBX 设备
 
-单核 USBX 预设只支持纯 M 态。先运行 `python tools/fetch.py --target <料号> --usbx`，料号选 `ch585m`、`ch592f`、`ch32x315mcu6` 或 `ch32v317wcu6`。
+单核 USBX 预设只支持纯 M 态。先运行 `python tools/fetch.py --target <料号> --usbx`。下表列出带预设的评估板。构建 [IsoLoopback](../../examples/USBX/Device/IsoLoopback/README.md)、Audio 和 Video 时，还可以从 [usbx_iso](../../manifests/targets.json) 选择同一控制器的其他料号，按[接线表](../../ports/usbx/README.md#等时传输)配置 `WCH_TARGET` 和 `WCH_USBX_PORT`。
 
-CH585M 和 CH592F 只支持 [CDC ACM 回显](../../examples/USBX/Device/CdcAcmEcho/README.md)。[CH585M 的 P1 和 P4](../../boards/single/ch585/README.md) 分别使用 USBFS 和 USBHS。[CH592F](../../boards/single/ch592/usbfs.c) 只用 USBFS，系统时钟为 60 MHz。两种芯片都启用 `TX_NO_WFI`，中断走 ThreadX 统一入口。[整包空闲检测](../../soc/ch5xx/usb_gap_tmr2.c)独占 TMR2，ThreadX 可选 SysTick、TMR0、TMR1 或 TMR3。
+[CH585M 的 P1 和 P4](../../boards/single/ch585/README.md) 分别使用 USBFS 和 USBHS。[CH592F](../../boards/single/ch592/usbfs.c) 只用 USBFS，系统时钟为 60 MHz。两种芯片都支持 [CDC ACM 回显](../../examples/USBX/Device/CdcAcmEcho/README.md)和等时示例，启用 `TX_NO_WFI`，中断走 ThreadX 统一入口。[整包空闲检测](../../soc/ch5xx/usb_gap_tmr2.c)独占 TMR2，ThreadX 可选 SysTick、TMR0、TMR1 或 TMR3。
 
-CH32X315MCU6 只支持 [P1 高速 CDC ACM 回显](../../examples/USBX/Device/CdcAcmEcho/README.md#ch32x315mcu6)。[板级配置](../../boards/single/ch32x315/README.md)使用 20 MHz 外部晶振，内核和 HCLK 均为 240 MHz。该镜像启用 `TX_NO_WFI`，中断走 ThreadX 统一入口，不能开启 `WCH_USBHS_FAST_IRQ`。 [USBHS 接收计时](../../soc/ch32x315/README.md)独占 TIM2，ThreadX 可选 SysTick、TIM3 或 TIM4。
+CH32X315MCU6 的 P1 高速口支持 [CDC ACM 回显](../../examples/USBX/Device/CdcAcmEcho/README.md#ch32x315mcu6)和等时示例。[板级配置](../../boards/single/ch32x315/README.md)使用 20 MHz 外部晶振，内核和 HCLK 均为 240 MHz。该镜像启用 `TX_NO_WFI`，中断走 ThreadX 统一入口，不能开启 `WCH_USBHS_FAST_IRQ`。[USBHS 接收计时](../../soc/ch32x315/README.md)独占 TIM2，ThreadX 可选 SysTick、TIM3 或 TIM4。
 
 CH32V317WCU6 使用 8 MHz 外部晶振倍频至 144 MHz。[板级代码](../../boards/single/ch32v317/usb_phy.h)配置 USBHS PHY 的独立 PLL，USBFS 从中取得 48 MHz。
 

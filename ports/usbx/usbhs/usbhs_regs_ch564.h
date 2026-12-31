@@ -1,0 +1,104 @@
+/**
+ * SPDX-License-Identifier: Apache-2.0
+ * @file usbhs_regs_ch564.h
+ * @brief 将 CH564MRS-1.0.0 的 USBHS 设备寄存器和中断映射到突发 DMA 驱动。
+ */
+#ifndef WCH_USBHS_REGS_CH564_H
+#define WCH_USBHS_REGS_CH564_H
+
+#include "ch564.h"
+#include "ch564_usb.h"
+#include <stddef.h>
+
+/* 原厂 FRAME_NO 是帧号掩码，不能让它替换同名的寄存器成员。 */
+enum
+{
+    USBHS_UD_FRAME_NO = FRAME_NO
+};
+#undef FRAME_NO
+#include "usbhs_regs_burst.h"
+
+/* CH564 的 UEP_T_BURST、UEP_R_BURST 各包含两个独立的字节。对照原厂半字偏移，
+ * 确认公共视图只写使能或模式中的一个字节，不覆盖另一项。 */
+#define CHECK_CH564_REG(member, sdk)                                                               \
+    _Static_assert(offsetof(WCH_USBHS_BURST_REGS, member) == offsetof(USBHSD_TypeDef, sdk) &&      \
+                       sizeof(((WCH_USBHS_BURST_REGS *)0)->member) == sizeof(USBHSD->sdk),         \
+                   "CH564 USBHS register mismatch: " #member)
+CHECK_CH564_REG(CONTROL, CONTROL);
+CHECK_CH564_REG(BASE_MODE, BASE_MODE);
+CHECK_CH564_REG(INT_EN, INT_EN);
+CHECK_CH564_REG(DEV_AD, DEV_AD);
+CHECK_CH564_REG(INT_FG, INT_FG);
+CHECK_CH564_REG(INT_ST, INT_ST);
+CHECK_CH564_REG(MIS_ST, MIS_ST);
+CHECK_CH564_REG(FRAME_NO, FRAME_NO);
+CHECK_CH564_REG(UEP_TX_EN, UEP_TX_EN);
+CHECK_CH564_REG(UEP_RX_EN, UEP_RX_EN);
+CHECK_CH564_REG(UEP_TX_TOG_AUTO, UEP_T_TOG_AUTO);
+CHECK_CH564_REG(UEP_RX_TOG_AUTO, UEP_R_TOG_AUTO);
+CHECK_CH564_REG(UEP0_DMA, UEP0_DMA);
+CHECK_CH564_REG(UEP1_RX_DMA, UEP1_RX_DMA);
+CHECK_CH564_REG(UEP1_TX_DMA, UEP1_TX_DMA);
+CHECK_CH564_REG(UEP0_MAX_LEN, UEP0_MAX_LEN);
+CHECK_CH564_REG(UEP0_RX_LEN, UEP0_RX_LEN);
+CHECK_CH564_REG(UEP1_RX_LEN, UEP1_RX_LEN);
+CHECK_CH564_REG(UEP1_RX_SIZE, UEP1_RX_SIZE);
+CHECK_CH564_REG(UEP0_TX_LEN, UEP0_TX_LEN);
+CHECK_CH564_REG(UEP0_TX_CTRL, UEP0_TX_CTRL);
+CHECK_CH564_REG(UEP0_RX_CTRL, UEP0_RX_CTRL);
+CHECK_CH564_REG(UEP2_TX_LEN, UEP2_TX_LEN);
+CHECK_CH564_REG(UEP_TX_ISO, UEP_TX_ISO);
+CHECK_CH564_REG(UEP_RX_ISO, UEP_RX_ISO);
+#undef CHECK_CH564_REG
+_Static_assert(offsetof(WCH_USBHS_BURST_REGS, UEP_TX_BURST) ==
+                       offsetof(USBHSD_TypeDef, UEP_T_BURST) &&
+                   offsetof(WCH_USBHS_BURST_REGS, UEP_TX_BURST_MODE) ==
+                       offsetof(USBHSD_TypeDef, UEP_T_BURST) + 1 &&
+                   offsetof(WCH_USBHS_BURST_REGS, UEP_RX_BURST) ==
+                       offsetof(USBHSD_TypeDef, UEP_R_BURST) &&
+                   offsetof(WCH_USBHS_BURST_REGS, UEP_RX_RES_MODE) ==
+                       offsetof(USBHSD_TypeDef, UEP_R_BURST) + 1,
+               "CH564 USBHS burst register mismatch");
+
+#undef USBHSD
+#define USBHSD ((WCH_USBHS_BURST_REGS *)USBHSD_BASE)
+
+#define USBHS_UD_LPM_EN DEV_LPM_EN
+#define USBHS_UD_DEV_EN DEV_EN
+#define USBHS_UD_DMA_EN DEV_DMA_EN
+#define USBHS_UD_PHY_SUSPENDM PHY_SUSPENDM
+#define USBHS_UD_RST_SIE SIE_RESET
+#define USBHS_UD_RST_LINK LINK_RESET
+#define USBHS_UD_SPEED_HIGH EXP_HS_SPD
+#define USBHS_UD_DEV_ADDR MASK_USB_ADDR
+#define USBHS_UDIE_LINK_RDY LINK_RDY_IE
+#define USBHS_UDIE_TRANSFER RTX_ACT_IE
+#define USBHS_UDIE_LPM_ACT LPM_ACT_IE
+#define USBHS_UDIE_BUS_SLEEP BUS_SLEEP_IE
+#define USBHS_UDIE_SUSPEND BUS_SUSP_IE
+#define USBHS_UDIE_BUS_RST BUS_REST_IE
+#define USBHS_UDIF_TRANSFER RTX_ACT_IF
+#define USBHS_UDIF_SUSPEND BUS_SUSP_IF
+#define USBHS_UDIF_BUS_RST BUS_REST_IF
+#define USBHS_UDIS_EP_DIR RB_UIS_EP_DIR
+#define USBHS_UDIS_EP_ID_MASK RB_UIS_EP_ID_MASK
+#define USBHS_UDMS_HS_MOD RB_UMS_HS_MOD
+#define USBHS_UDMS_SIE_FREE RB_UMS_FREE
+#define USBHS_UDMS_SUSPEND RB_UMS_SUSPEND
+#define USBHS_UEP_T_DONE USBHS_UEP_ENDP_T_DONE
+#define USBHS_UEP_R_DONE USBHS_UEP_ENDP_R_DONE
+#define USBHS_UEP_R_SETUP_IS USBHS_RB_SETUP_IS
+#define USBHS_UEP0_T_EN RB_EP0_EN
+#define USBHS_UEP0_R_EN RB_EP0_EN
+#define USBHS_UEP1_R_EN RB_EP1_EN
+#define USBHS_UEP2_T_EN RB_EP2_EN
+#define USBHS_UEP1_T_ISO_EN EP1_T_ISO
+#define USBHS_UEP7_T_ISO_EN EP7_T_ISO
+#define USBHS_UEP1_R_ISO_EN EP1_R_ISO
+#define USBHS_UEP7_R_ISO_EN EP7_R_ISO
+
+#define HS_IRQ_DISABLE() NVIC_DisableIRQ(USBHS_DEV_IRQn)
+#define HS_IRQ_CLEAR() NVIC_ClearPendingIRQ(USBHS_DEV_IRQn)
+#define HS_IRQ_ENABLE() NVIC_EnableIRQ(USBHS_DEV_IRQn)
+
+#endif

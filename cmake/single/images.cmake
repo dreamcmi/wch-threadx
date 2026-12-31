@@ -3,8 +3,11 @@
 # @brief 每个单核目标只生成一份独立启动的 ThreadX 镜像。
 target_compile_definitions(abi INTERFACE WCH_BOARD_ID=${WCH_TARGET} WCH_RAM_KB=${WCH_RAM_KB})
 single_user_configure_abi()
-if(WCH_RAM_KB LESS_EQUAL 8)
+if(WCH_RAM_KB LESS_EQUAL 8 OR (WCH_EXAMPLE_USBX_ISO AND WCH_FLASH_KB LESS_EQUAL 32))
     target_compile_options(abi INTERFACE -Os)
+elseif(WCH_EXAMPLE_USBX_ISO AND WCH_RAM_KB LESS_EQUAL 20)
+    # 小内存目标的全速控制线程使用 1 KiB 栈，调试构建也需要保留优化。
+    target_compile_options(abi INTERFACE "$<$<CONFIG:Debug>:-Os>")
 elseif((WCH_EXAMPLE_NEEDS_FILEX OR WCH_EXAMPLE_NEEDS_LEVELX OR WCH_EXAMPLE_NEEDS_NETX) AND WCH_FLASH_KB LESS_EQUAL 128)
     target_compile_options(abi INTERFACE "$<$<CONFIG:Debug>:-Os>")
 endif()

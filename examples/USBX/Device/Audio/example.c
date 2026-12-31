@@ -6,7 +6,7 @@
  *          - AC 接口 0（Input Terminal + Feature Unit + Output Terminal）+ AS 接口 1（Alt 0/1）；
  *          - 通过 ux_device_class_audio10_control_process() 处理静音、音量和采样率控制请求；
  *          - 主机切换至 Alt 1 后，按 16 kHz / 16-bit 单声道 PCM（每毫秒 32 字节）写入 1 kHz
- *            正弦测试音。CH32H417 P1 全速设备控制器提供等时 IN。
+ *            正弦测试音。全速每帧发送一次，高速每 8 个微帧发送一次。
  */
 #include "ux_example_common.h"
 #include "ux_device_class_audio.h"
@@ -18,7 +18,10 @@ enum
 {
     AUDIO_EP_ISO_IN = 0x81u,
     AUDIO_SAMPLE_RATE = 16000u,
-    AUDIO_FRAME_BYTES = 32u, /* 16000 Hz * 1 ch * 2 B / 1000 ms = 32 B/ms */
+    AUDIO_INTERVAL_FS = 1u,
+    AUDIO_INTERVAL_HS = 4u,
+    AUDIO_PACKETS_PER_SEC = 1000u >> (AUDIO_INTERVAL_FS - 1u),
+    AUDIO_FRAME_BYTES = AUDIO_SAMPLE_RATE * 2u / AUDIO_PACKETS_PER_SEC,
     AUDIO_ISO_MPS = 64u,
     AUDIO_AC_CS_TOTAL_LEN = 39u,
     AUDIO_CONFIG_TOTAL_LEN = 117u,
@@ -29,11 +32,20 @@ enum
 #ifdef WCH_USBX_H417
     AUDIO_POOL_SIZE = 16384u,
     AUDIO_STREAM_STACK = 2048u,
+#elif WCH_RAM_KB <= 12
+    AUDIO_POOL_SIZE = 3456u,
+    AUDIO_STREAM_STACK = 1024u,
 #else
-    AUDIO_POOL_SIZE = 7168u,
+    AUDIO_POOL_SIZE = WCH_RAM_KB <= 20 ? 6144u : 7168u,
     AUDIO_STREAM_STACK = 1024u,
 #endif
 };
+
+_Static_assert((8000u >> (AUDIO_INTERVAL_HS - 1u)) == AUDIO_PACKETS_PER_SEC,
+               "Audio FS and HS service intervals must match");
+_Static_assert(AUDIO_FRAME_BYTES <= AUDIO_ISO_MPS &&
+                   AUDIO_ISO_MPS <= UX_SLAVE_REQUEST_DATA_MAX_LENGTH,
+               "Audio packet exceeds endpoint or USBX buffer");
 
 /* UAC 1.0 离散采样频率子表（格式与 Format Type I 描述符末尾一致，供 audio10_control_process
  * 使用）。 */
@@ -90,20 +102,20 @@ static UCHAR g_audio_sam_freq_types[] = {
 #ifdef WCH_USBX_FS
 static UCHAR g_fs_framework[] = {
     UX_EX_DEVICE_DESC(0xEFu, 0x02u, 0x01u, UX_EX_VID_WCH, 0xFE30u, 0x0100u, 1u, 2u, 3u, 1u),
-    AUDIO_CONFIG_DESC(1u),
+    AUDIO_CONFIG_DESC(AUDIO_INTERVAL_FS),
 };
 _Static_assert(sizeof(g_fs_framework) == 18u + AUDIO_CONFIG_TOTAL_LEN, "FS audio descriptor size");
 #else
 static UCHAR g_fs_framework[] = {
     UX_EX_DEVICE_DESC(0xEFu, 0x02u, 0x01u, UX_EX_VID_WCH, 0xFE30u, 0x0100u, 1u, 2u, 3u, 1u),
     UX_EX_QUALIFIER_DESC(0xEFu, 0x02u, 0x01u, 1u),
-    AUDIO_CONFIG_DESC(1u),
+    AUDIO_CONFIG_DESC(AUDIO_INTERVAL_FS),
 };
 
 static UCHAR g_hs_framework[] = {
     UX_EX_DEVICE_DESC(0xEFu, 0x02u, 0x01u, UX_EX_VID_WCH, 0xFE30u, 0x0100u, 1u, 2u, 3u, 1u),
     UX_EX_QUALIFIER_DESC(0xEFu, 0x02u, 0x01u, 1u),
-    AUDIO_CONFIG_DESC(4u),
+    AUDIO_CONFIG_DESC(AUDIO_INTERVAL_HS),
 };
 _Static_assert(sizeof(g_hs_framework) == 18u + 10u + AUDIO_CONFIG_TOTAL_LEN,
                "HS audio descriptor size");
@@ -119,6 +131,8 @@ static UCHAR g_string_framework[] =
 static const int16_t g_sine_1khz[16] = {
     0, 3061, 5656, 7391, 8000, 7391, 5656, 3061, 0, -3061, -5656, -7391, -8000, -7391, -5656, -3061,
 };
+_Static_assert(sizeof(g_sine_1khz) == AUDIO_FRAME_BYTES,
+               "Audio packet must contain one sine period");
 
 static UX_EX_POOL_ATTR UCHAR g_ux_pool[AUDIO_POOL_SIZE];
 static UX_DEVICE_CLASS_AUDIO_STREAM *volatile g_audio_stream;

@@ -1,9 +1,10 @@
 /**
  * SPDX-License-Identifier: Apache-2.0
  * @file usbhs_burst_dma.c
- * @brief USBHS 突发 DMA 设备驱动，适用于 CH32H417QEU6、CH32X315MCU6 和 CH585M。
+ * @brief USBHS 突发 DMA 设备驱动，按芯片选择寄存器和中断。
  * @details 端点独立上报 DONE。EP1 OUT 和 EP2 IN 支持突发，其他数据端点逐包传输。
- *          三款芯片共用响应模式、DATA 翻转、空闲检测和取消流程。
+ *          各系列共用响应模式、DATA 翻转和取消流程，按板级配置选择空闲计时。
+ *          等时端点使用单次 DATA0，IN 空闲时回零长包，OUT 有缓冲时才开放。
  */
 #include "wch_usbhs.h"
 /* MRS 可能按目录编译两份驱动。公共头已校验 IP 互斥，只为选中的 IP 生成代码。 */
@@ -12,18 +13,38 @@
 #include "ux_system.h"
 #include "ux_utility.h"
 #include "wch_fault.h"
-#if !defined(WCH_USBHS_RX_GAP) || defined(WCH_USBHS_FAST_IRQ)
-#error "USBHS burst DMA requires the gap timer and the full ThreadX interrupt path"
+#ifdef WCH_USBHS_FAST_IRQ
+#error "USBHS burst DMA requires the full ThreadX interrupt path"
 #endif
-#if (defined(WCH_USBX_H417) + defined(WCH_USBX_X315) + defined(WCH_USBX_CH585)) != 1
+#if (defined(WCH_USBX_H417) + defined(WCH_USBX_X315) + defined(WCH_USBX_CH585) +                   \
+     defined(WCH_USBX_CH587) + defined(WCH_USBX_V205) + defined(WCH_USBX_V407) +                   \
+     defined(WCH_USBX_CH564)) != 1
 #error "Select one supported USBHS burst DMA register definition"
 #endif
-#if defined(WCH_USBX_CH585)
+#if defined(WCH_USBX_HS2) && !defined(WCH_USBX_V407)
+#error "USBHS2 requires CH32V407 or CH32V467"
+#endif
+#if defined(WCH_USBX_CH585) || defined(WCH_USBX_CH587)
 #include "usbhs_regs_ch585.h"
+#elif defined(WCH_USBX_CH564)
+#include "usbhs_regs_ch564.h"
 #else
 #if defined(WCH_USBX_X315)
 #include "ch32x3x5.h"
 #include "ch32x3x5_usb.h"
+#elif defined(WCH_USBX_V205)
+#include "ch32v205.h"
+#include "ch32v205_usb.h"
+#elif defined(WCH_USBX_V407)
+#include "ch32v4x7.h"
+#include "ch32v4x7_usb.h"
+#ifdef WCH_USBX_HS2
+#define USBHSD USBHS2D
+#define USBHS_IRQn USBHS2_IRQn
+#else
+#define USBHSD USBHS1D
+#define USBHS_IRQn USBHS1_IRQn
+#endif
 #else
 #include "ch32h417.h"
 #include "ch32h417_usb.h"
@@ -42,16 +63,18 @@
 enum
 {
 #ifdef WCH_USBHS_TX_AF
-    /* 按寄存器组数划分三段状态表，分别对应 OUT、IN 和复用的通知 IN。 */
+    /* 地址 9..15 和 1..7 共用发送寄存器，不能同时提交同组的两个 IN 请求。 */
+    AF_OFFSET = USBHS_UDIS_EP_ID_MASK + 1,
+#else
+    AF_OFFSET = 0,
+#endif
+#ifdef UX_DEVICE_BIDIRECTIONAL_ENDPOINT_SUPPORT
+    /* USBX 按地址计数，硬件按编号访问寄存器。表的后半段保存非零 IN 的独立状态。 */
     ENDPOINTS = USBHS_UDIS_EP_ID_MASK + 1,
     IN_OFFSET = ENDPOINTS,
-    AF_OFFSET = ENDPOINTS,
-    ENDPOINT_LIMIT = 3 * USBHS_UDIS_EP_ID_MASK,
 #else
     ENDPOINTS = UX_MAX_DEVICE_ENDPOINTS + 1,
     IN_OFFSET = 0,
-    AF_OFFSET = 0,
-    ENDPOINT_LIMIT = USBHS_UDIS_EP_ID_MASK,
 #endif
     /* 硬件长度为 16 位，选用 512 B 的整数倍，避免在分段边界插入短包。 */
     BURST_SIZE = 60u * 1024u,
@@ -62,8 +85,10 @@ enum
     STALL = USBHS_UEP_T_RES_STALL
 };
 
-_Static_assert(UX_MAX_DEVICE_ENDPOINTS >= 2 && UX_MAX_DEVICE_ENDPOINTS <= ENDPOINT_LIMIT,
-               "Invalid USBHS endpoint budget");
+_Static_assert(UX_MAX_DEVICE_ENDPOINTS >= 2 &&
+                   UX_MAX_DEVICE_ENDPOINTS <=
+                       (1 + !!IN_OFFSET + !!AF_OFFSET) * USBHS_UDIS_EP_ID_MASK,
+               "USBHS requires EP1/EP2 and supports endpoint numbers up to 7");
 _Static_assert(TOGGLE == USBHS_UEP_R_TOG_DATA1 && ACK == USBHS_UEP_R_RES_ACK &&
                    NAK == USBHS_UEP_R_RES_NAK && STALL == USBHS_UEP_R_RES_STALL &&
                    USBHS_UEP_T_DONE == USBHS_UEP_R_DONE,
@@ -82,26 +107,74 @@ typedef struct
     uint8_t in;
     uint8_t burst;
     uint8_t bad_length;
+#ifdef WCH_USBHS_RX_GAP
     uint16_t observed;
+#endif
+#ifdef WCH_USBX_ISO
+    uint8_t iso;
+#endif
+#ifdef WCH_USBHS_RX_GAP
     UINT gap_us;
+#endif
 } WCH_ENDPOINT;
 
 static WCH_ENDPOINT endpoints[ENDPOINTS + IN_OFFSET + AF_OFFSET];
 #include "../dcd_state.h"
 
-#ifdef WCH_USBHS_TX_AF
-/** @brief EP0 共用控制状态。EP1～7 区分收发，EP9～15 只用于复用发送。 */
-static inline WCH_ENDPOINT *endpoint_slot(UINT number, UINT in)
+static inline UINT high_speed_active(void)
 {
-    if (in && number > AF_OFFSET && number < AF_OFFSET + ENDPOINTS)
-        return &endpoints[IN_OFFSET + number];
-    if (number >= ENDPOINTS)
-        return UX_NULL;
-    if (number && in)
-        return &endpoints[IN_OFFSET + number];
-    return &endpoints[number];
+    return USBHSD->MIS_ST & USBHS_UDMS_HS_MOD;
 }
 
+#ifdef WCH_USBX_ISO
+_Static_assert(USBHS_UEP1_T_ISO_EN == (1u << 1) && USBHS_UEP7_T_ISO_EN == (1u << 7) &&
+                   USBHS_UEP1_R_ISO_EN == (1u << 1) && USBHS_UEP7_R_ISO_EN == (1u << 7),
+               "USBHS ISO bits must match physical endpoint numbers");
+
+/** @brief 等时传输没有握手。只在 DMA 缓冲有效时开放本方向，不靠 NAK 阻止下一包。 */
+static inline void iso_enable(WCH_ENDPOINT *slot, UINT enable)
+{
+    UINT bit = 1u << ((slot - endpoints) & USBHS_UDIS_EP_ID_MASK);
+    volatile uint16_t *reg = slot->in ? &USBHSD->UEP_TX_EN : &USBHSD->UEP_RX_EN;
+    if (enable)
+        *reg |= bit;
+    else
+        *reg &= ~bit;
+}
+
+static inline UINT bus_reset_pending(void)
+{
+    return USBHSD->INT_FG & USBHS_UDIF_BUS_RST;
+}
+
+/** @brief 关中断且端点暂停时发布单次 DATA0。IN 空闲时回零长包，OUT 等应用提供缓冲。
+ *  @param request 本周期请求。空指针表示切回空闲状态，不向 USBX 发布完成通知。
+ */
+static inline void iso_begin(WCH_ENDPOINT *slot, UX_SLAVE_TRANSFER *request)
+{
+    slot->active = request;
+    if (!request && !slot->in)
+        return;
+    /* OUT 提交时公共层已校验长度等于最大包长。空包不引用应用的缓冲。 */
+    slot->last = request ? request->ux_slave_transfer_request_requested_length : 0;
+    *slot->dma = (uintptr_t)(slot->last ? request->ux_slave_transfer_request_data_pointer : ep0);
+    if (slot->in)
+        *slot->length = slot->last;
+    else
+    {
+        *(volatile uint16_t *)((uintptr_t)&USBHSD->UEP1_RX_SIZE + 4u * (slot - &endpoints[1])) =
+            slot->last;
+        *slot->length = 0;
+    }
+    /* 先发布地址和长度，再清 DONE 并使能。ISO 模式下 ACK 表示就绪，线上没有握手。 */
+    dma_fence();
+    *slot->response = ACK;
+    dma_fence();
+    iso_enable(slot, 1);
+}
+#endif
+
+#ifdef WCH_USBHS_TX_AF
 /** @brief 关中断时选择发送寄存器所属的地址。先停握手并还原各地址的 DATA 位。 */
 static UINT select_tx(WCH_ENDPOINT *slot)
 {
@@ -131,31 +204,51 @@ static UINT create_endpoint(UX_SLAVE_ENDPOINT *ep)
     UINT number = address & 0x7f;
     ULONG size = ep->ux_slave_endpoint_descriptor.wMaxPacketSize;
     UINT type = ep->ux_slave_endpoint_descriptor.bmAttributes & UX_MASK_ENDPOINT_TYPE;
-#ifdef WCH_USBHS_TX_AF
     WCH_ENDPOINT *slot = endpoint_slot(number, address & DIRECTION);
+    if (!slot || !size || slot->endpoint)
+        return UX_FUNCTION_NOT_SUPPORTED;
+#ifdef WCH_USBX_ISO
+    UINT iso = type == UX_ISOCHRONOUS_ENDPOINT;
+    if (iso)
+    {
+        /* 每包重新装载字对齐的 DMA 地址，包长本身不必按字取整。 */
+        if (!iso_descriptor_valid(ep, high_speed_active() ? 1024u : 1023u))
+            return UX_FUNCTION_NOT_SUPPORTED;
+    }
+    else
+#endif
+    {
+        if (size > 512 || (number && type != UX_BULK_ENDPOINT && type != UX_INTERRUPT_ENDPOINT) ||
+            (number && (size & 3u)))
+            return UX_FUNCTION_NOT_SUPPORTED;
+    }
+#ifdef UX_DEVICE_BIDIRECTIONAL_ENDPOINT_SUPPORT
+#ifdef WCH_USBHS_TX_AF
     UINT logical = number;
     number &= USBHS_UDIS_EP_ID_MASK;
     if (logical >= AF_OFFSET && (type != UX_INTERRUPT_ENDPOINT || size > 64))
         return UX_FUNCTION_NOT_SUPPORTED;
-    if (!slot || !size || size > 512 || slot->endpoint ||
-        (number && type != UX_BULK_ENDPOINT && type != UX_INTERRUPT_ENDPOINT) ||
-        (number && (size & 3u)))
-        return UX_FUNCTION_NOT_SUPPORTED;
+#ifdef WCH_USBX_ISO
+    /* AF 通知和普通 IN 共用一组控制位。等时 IN 不能与中断 IN 切换同一组寄存器。 */
+    if (address & DIRECTION)
+    {
+        WCH_ENDPOINT *alternate = &endpoints[IN_OFFSET + (logical ^ AF_OFFSET)];
+        if (alternate->endpoint && (iso || alternate->iso))
+            return UX_FUNCTION_NOT_SUPPORTED;
+    }
+#endif
+#endif
     WCH_ENDPOINT *peer = endpoint_slot(number, !(address & DIRECTION));
-    /* 第三段的通知 IN 不参与同号批量收发的包长检查。 */
-    if (slot < &endpoints[IN_OFFSET + AF_OFFSET] && peer->endpoint && peer->packet_size != size)
+    if (slot < &endpoints[ENDPOINTS + IN_OFFSET] && peer->endpoint && peer->packet_size != size)
         return UX_FUNCTION_NOT_SUPPORTED;
-#else
-    if (number >= ENDPOINTS || !size || size > 512 || endpoints[number].endpoint ||
-        (number && type != UX_BULK_ENDPOINT && type != UX_INTERRUPT_ENDPOINT) ||
-        (number && (size & 3u)))
-        return UX_FUNCTION_NOT_SUPPORTED;
-    WCH_ENDPOINT *slot = &endpoints[number];
 #endif
     slot->endpoint = ep;
     slot->packet_size = size;
     slot->in = address & DIRECTION;
     slot->toggle = 0;
+#ifdef WCH_USBX_ISO
+    slot->iso = iso;
+#endif
     ep->ux_slave_endpoint_ed = slot;
     if (number)
     {
@@ -180,12 +273,43 @@ static UINT create_endpoint(UX_SLAVE_ENDPOINT *ep)
             TX_RESTORE
             return UX_SUCCESS;
         }
+#endif
+#ifdef UX_DEVICE_BIDIRECTIONAL_ENDPOINT_SUPPORT
         if (!peer->endpoint)
 #endif
             *(volatile uint32_t *)((uintptr_t)&USBHSD->UEP0_MAX_LEN + offset) = size;
         *slot->response = NAK;
         if (!resetting)
         {
+#ifdef WCH_USBX_ISO
+            if (slot->iso)
+            {
+                /* EP1..7 的同步位与 FIFO 使能共用寄存器。保留其他端点的模式。
+                 * 先关闭自动翻转，防止沿用原 AF 地址的 PID。 */
+                UINT bit = 1u << number;
+                slot->burst = 0;
+#ifdef WCH_USBHS_RX_GAP
+                slot->gap_us = 0;
+#endif
+                if (slot->in)
+                {
+#ifdef WCH_USBHS_TX_AF
+                    USBHSD->UEP_AF_MODE &= ~bit;
+#endif
+                    USBHSD->UEP_TX_TOG_AUTO &= ~bit;
+                    USBHSD->UEP_TX_ISO |= bit;
+                }
+                else
+                {
+                    USBHSD->UEP_RX_TOG_AUTO &= ~bit;
+                    USBHSD->UEP_RX_ISO |= bit;
+                }
+                if (!bus_reset_pending())
+                    iso_begin(slot, UX_NULL);
+                TX_RESTORE
+                return UX_SUCCESS;
+            }
+#endif
             if (slot->in)
             {
                 USBHSD->UEP_TX_TOG_AUTO |= 1u << number;
@@ -213,7 +337,9 @@ static inline void arm_packet(WCH_ENDPOINT *slot, UX_SLAVE_TRANSFER *request)
     UCHAR *data = remaining ? request->ux_slave_transfer_request_data_pointer +
                                   request->ux_slave_transfer_request_actual_length
                             : ep0;
+#ifdef WCH_USBHS_RX_GAP
     UINT used = request->ux_slave_transfer_request_actual_length;
+#endif
     /* USBX 仍拥有整个连续缓冲。硬件长度寄存器为 16 位，分段不能截断地址偏移。 */
     if (remaining > BURST_SIZE)
         remaining = BURST_SIZE;
@@ -237,7 +363,11 @@ static inline void arm_packet(WCH_ENDPOINT *slot, UX_SLAVE_TRANSFER *request)
         /* 仅 EP1 采用突发和变长收包。其他 OUT 每次开放一包，不能改动 EP1 的状态。 */
         if (slot == &endpoints[1])
         {
+#ifdef WCH_USBHS_RX_GAP
             slot->burst = multi && (!slot->gap_us || used);
+#else
+            slot->burst = multi;
+#endif
             uint8_t burst = slot->burst ? USBHS_UEP1_R_EN : 0;
             /* 在 NAK 期间一起切换 EP1 的突发接收和响应模式。单包等待时恢复默认响应。 */
             USBHSD->UEP_RX_BURST = burst;
@@ -248,12 +378,16 @@ static inline void arm_packet(WCH_ENDPOINT *slot, UX_SLAVE_TRANSFER *request)
         *(volatile uint16_t *)((uintptr_t)&USBHSD->UEP1_RX_SIZE + 4u * (slot - &endpoints[1])) =
             slot->last;
         *slot->length = 0;
+#ifdef WCH_USBHS_RX_GAP
         slot->observed = 0;
+#endif
     }
     dma_fence();
     *slot->response = slot->toggle | ACK;
+#ifdef WCH_USBHS_RX_GAP
     if (slot->gap_us && used)
         wch_hs_gap_start(slot->gap_us);
+#endif
 }
 
 /** @brief DONE 锁存完成事务。预先读取本端点长度，再更新软件 DATA 位。 */
@@ -290,8 +424,10 @@ static inline UINT account_packet(WCH_ENDPOINT *slot, UX_SLAVE_TRANSFER *request
 /** @brief 只有整笔请求完成才归还缓冲并唤醒调用线程。 */
 static inline void complete(WCH_ENDPOINT *slot, UX_SLAVE_TRANSFER *request)
 {
+#ifdef WCH_USBHS_RX_GAP
     if (slot == &endpoints[1])
         wch_hs_gap_stop();
+#endif
     dma_fence();
     slot->active = UX_NULL;
     request->ux_slave_transfer_request_status =
@@ -306,7 +442,13 @@ static inline void complete(WCH_ENDPOINT *slot, UX_SLAVE_TRANSFER *request)
  */
 static UINT wait_for_sie(void)
 {
-    for (UINT i = 0; i < 2048; ++i)
+    UINT limit = 2048;
+#ifdef WCH_USBX_ISO
+    /* SIE 由所有端点共用。高速 1024 B 和全速 1023 B 的在途事务都必须等到包尾，
+     * 全速时最大包可能接近 1 ms。 */
+    limit = high_speed_active() ? 8192u : 131072u;
+#endif
+    for (UINT i = 0; i < limit; ++i)
     {
         if (USBHSD->MIS_ST & USBHS_UDMS_SIE_FREE)
             return 1;
@@ -314,7 +456,9 @@ static UINT wait_for_sie(void)
     /* 锁住所有端点，不能只把当前端点改成 NAK 就交还在途的 DMA 缓冲。
      * 先撤上拉并强制复位 SIE，保持复位直到工作线程已撤销所有 USBX 请求。 */
     resetting = SIE_RECOVERY;
+#ifdef WCH_USBHS_RX_GAP
     wch_hs_gap_stop();
+#endif
     HS_IRQ_DISABLE();
     USBHSD->INT_EN = 0;
     USBHSD->CONTROL = USBHS_UD_RST_LINK | USBHS_UD_RST_SIE;
@@ -328,6 +472,32 @@ static UINT wait_for_sie(void)
     return 0;
 }
 
+#ifdef WCH_USBX_ISO
+/** @brief 读取本次等时事务的字节数。空包、短包和整包都结束请求，不翻转 PID。 */
+static inline void iso_result(WCH_ENDPOINT *slot, UX_SLAVE_TRANSFER *request)
+{
+    UINT size = slot->in ? slot->last : *slot->length;
+    slot->bad_length = size > request->ux_slave_transfer_request_requested_length;
+    request->ux_slave_transfer_request_actual_length = slot->bad_length ? 0 : size;
+}
+
+/** @brief 关中断时停本方向，结算在途包并清 DONE。空闲包不会完成后续的请求。 */
+static UINT iso_pause(WCH_ENDPOINT *slot)
+{
+    if (!wait_for_sie())
+        return 0;
+    iso_enable(slot, 0);
+    dma_fence();
+    if (!wait_for_sie())
+        return 0;
+    if (slot->active && !bus_reset_pending() && (*slot->response & USBHS_UEP_T_DONE))
+        iso_result(slot, slot->active);
+    *slot->response = NAK;
+    dma_fence();
+    return 1;
+}
+#endif
+
 /** @brief 在关中断期间暂停数据端点，结算已 ACK 但尚未进中断的包。
  *  @return 最后一包已经完成本次请求时返回非零。暂停本身不通知线程。
  */
@@ -337,8 +507,10 @@ static UINT pause_endpoint(WCH_ENDPOINT *slot)
     if (!request || resetting)
         return 0;
     UINT finished = 0;
+#ifdef WCH_USBHS_RX_GAP
     if (slot == &endpoints[1])
         wch_hs_gap_stop();
+#endif
 
     /* DONE 写 0 清除，写 1 保持。在 NAK 生效前后核对 SIE，不丢弃已确认的最后一包。 */
     if (!wait_for_sie())
@@ -377,6 +549,7 @@ static UINT pause_endpoint(WCH_ENDPOINT *slot)
     return finished;
 }
 
+#ifdef WCH_USBHS_RX_GAP
 /** @brief 空闲计时到期时先判定 DMA 是否仍在前进。若遇到新的 DONE，交给 USBHS ISR。
  *  @details 两个中断经统一入口串行执行。只有停妥 DMA 后才能交出本次请求的缓冲。
  */
@@ -402,17 +575,25 @@ void wch_hs_gap_elapsed(void)
     if (!resetting && !(USBHSD->INT_FG & USBHS_UDIF_BUS_RST))
         complete(slot, request);
 }
+#endif
 
 /** @brief 公共层撤销在途请求后，清除本方向的使能、自动翻转和突发配置。 */
 static inline void disable_endpoint(WCH_ENDPOINT *slot)
 {
-#ifdef WCH_USBHS_TX_AF
+#ifdef WCH_USBX_ISO
+    /* IN 无应用请求时仍会响应空包。撤销配置也要等它退出后再复用寄存器。 */
+    if (slot->iso && slot->in && !resetting && !iso_pause(slot))
+        return;
+#endif
+#ifdef UX_DEVICE_BIDIRECTIONAL_ENDPOINT_SUPPORT
     UINT number = slot - endpoints;
+#ifdef WCH_USBHS_TX_AF
     if (number >= IN_OFFSET + AF_OFFSET)
     {
         USBHSD->UEP_TX_EN &= ~(1u << (number - IN_OFFSET));
         return;
     }
+#endif
     UINT bit = 1u << (number & USBHS_UDIS_EP_ID_MASK);
 #else
     UINT bit = 1u << (slot - endpoints);
@@ -420,21 +601,22 @@ static inline void disable_endpoint(WCH_ENDPOINT *slot)
     if (slot->in)
     {
         USBHSD->UEP_TX_EN &= ~bit;
+#ifdef WCH_USBX_ISO
+        USBHSD->UEP_TX_ISO &= ~bit;
+#endif
         USBHSD->UEP_TX_TOG_AUTO &= ~bit;
         USBHSD->UEP_TX_BURST &= ~bit;
     }
     else
     {
         USBHSD->UEP_RX_EN &= ~bit;
+#ifdef WCH_USBX_ISO
+        USBHSD->UEP_RX_ISO &= ~bit;
+#endif
         USBHSD->UEP_RX_TOG_AUTO &= ~bit;
         USBHSD->UEP_RX_BURST &= ~bit;
         USBHSD->UEP_RX_RES_MODE &= ~bit;
     }
-}
-
-static inline UINT high_speed_active(void)
-{
-    return USBHSD->MIS_ST & USBHS_UDMS_HS_MOD;
 }
 
 /** @brief EP0 收到新事务或总线复位时，控制线程应放弃旧响应。 */
@@ -465,12 +647,38 @@ static inline void ep0_next_out(void)
 static inline void data_done(WCH_ENDPOINT *slot)
 {
     UX_SLAVE_TRANSFER *request = slot->active;
+#ifdef WCH_USBX_ISO
+    if (slot->iso)
+    {
+        /* DONE 锁存本包。先撤下应用的 DMA 缓冲，再允许下一帧的空包。 */
+        iso_enable(slot, 0);
+        dma_fence();
+        if (resetting || bus_reset_pending())
+        {
+            *slot->response = NAK;
+            return;
+        }
+        if (request)
+            iso_result(slot, request);
+        if (slot->in)
+            iso_begin(slot, UX_NULL);
+        else
+            *slot->response = NAK;
+        if (request)
+            complete(slot, request);
+        return;
+    }
+#endif
     if (!request || resetting)
     {
         *slot->response = NAK;
         return;
     }
+#ifdef WCH_USBHS_RX_GAP
     if (slot->burst && !slot->gap_us)
+#else
+    if (slot->burst)
+#endif
     {
         ULONG actual = request->ux_slave_transfer_request_actual_length;
         ULONG remaining = request->ux_slave_transfer_request_requested_length - actual;
@@ -512,7 +720,9 @@ static inline void data_done(WCH_ENDPOINT *slot)
 /** @brief 总线复位后仅开放 EP0。其余端点由 SET_CONFIGURATION 按描述符建立。 */
 static void reset_device(void)
 {
+#ifdef WCH_USBHS_RX_GAP
     wch_hs_gap_stop();
+#endif
     USBHSD->DEV_AD = 0;
     USBHSD->UEP_TX_EN = USBHS_UEP0_T_EN;
     USBHSD->UEP_RX_EN = USBHS_UEP0_R_EN;
@@ -599,20 +809,25 @@ void wch_usbhs_isr(void)
 #ifdef WCH_USBHS_TX_AF
         if (in && (USBHSD->UEP_AF_MODE & (1u << number)))
             number += AF_OFFSET;
+#endif
+#ifdef UX_DEVICE_BIDIRECTIONAL_ENDPOINT_SUPPORT
         WCH_ENDPOINT *slot = endpoint_slot(number, in);
         if (!number)
             ep0_transaction(in);
         else if (slot && slot->endpoint && !!slot->in == !!in)
             data_done(slot);
+        else
+            *(volatile uint8_t *)((uintptr_t)(in ? &USBHSD->UEP0_TX_CTRL : &USBHSD->UEP0_RX_CTRL) +
+                                  (number & USBHS_UDIS_EP_ID_MASK) * 4u) = NAK;
 #else
         if (!number)
             ep0_transaction(in);
         else if (number < ENDPOINTS && endpoints[number].endpoint && !!endpoints[number].in == !!in)
             data_done(&endpoints[number]);
-#endif
         else
             *(volatile uint8_t *)((uintptr_t)(in ? &USBHSD->UEP0_TX_CTRL : &USBHSD->UEP0_RX_CTRL) +
-                                  (number & USBHS_UDIS_EP_ID_MASK) * 4u) = NAK;
+                                  number * 4u) = NAK;
+#endif
     }
     else
     {

@@ -95,7 +95,7 @@ python tools/mrs.py build/examples/dual-netx-https
 使用已导出的工程时，请注意以下事项。
 
 - 新增示例源文件、修改 Addons 列表、整数模式、定时器编号、[TraceX 追踪选项](../docs/tracex.md)或切换 Debug / Release 预设后，先确认 CMake 配置成功，再运行 `mrs.py` 重新导出，避免旧工程自动编译无关文件。
-- [单核 USBX 预设](../cmake/single/README.md#usbx-设备)与 H417 共用 [USBX 示例集](../examples/USBX/README.md)。切换控制器或设备类后请重新配置并导出。导出时会按[控制器 IP](../ports/usbx/README.md)核对驱动文件和编译宏。V317 P4 高速 CDC ACM 回显启用空闲检测时另含 [TIM2 驱动](../soc/ch32v317/usbhs_gap.c)。X315 仅支持 P1 高速 CDC ACM 回显。CH585M 的 P1 全速、P4 高速和 CH592F 的全速工程共用 [TMR2 驱动](../soc/ch5xx/usb_gap_tmr2.c)。
+- [单核 USBX 预设](../cmake/single/README.md#usbx-设备)与 H417 共用 [USBX 示例集](../examples/USBX/README.md)。切换控制器或设备类后请重新配置并导出。导出时会按[控制器 IP](../ports/usbx/README.md#等时传输)核对驱动文件、第二路控制器选项和编译宏。V317 P4 高速 CDC ACM 回显启用空闲检测时另含 [TIM2 驱动](../soc/ch32v317/usbhs_gap.c)。CH585M 的 P1 全速、P4 高速和 CH592F 的全速工程共用 [TMR2 驱动](../soc/ch5xx/usb_gap_tmr2.c)。
 - 运行 `python tools/mrs.py build/examples/single-usbx-ch592f-fs` 导出 CH592F 的全速 CDC ACM 工程。
 - `WCH_USBX_PORT` 只接受 `HS` 或 `FS`。复合设备共用一个高速控制器，例如 `dual-usbx-composite` 使用 H417 P2。
 - 仓库的自动化验证针对 CMake 产物。`mrs.py` 已验证工程导出，MRS3 图形界面里的编译、烧录和单步调试列在[适配计划](../ROADMAP.md)中。

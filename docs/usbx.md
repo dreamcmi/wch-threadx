@@ -1,23 +1,57 @@
 <!-- SPDX-License-Identifier: Apache-2.0
      @file usbx.md
-     @brief USBX 设备栈在 CH32H417、CH32V317、CH32X315、CH585M 和 CH592F 上的接入、实测与移植方法。 -->
+     @brief WCH USBX 设备栈的端口选择、等时传输、实板记录与移植方法。 -->
 
 # USBX 设备协议栈
 
 ## 适配情况
 
-当前适配 Eclipse ThreadX USBX `v6.5.2.202603_rel` 设备栈，复用官方 `ports/generic/inc` 通用端口，底层临界区和同步对象走 ThreadX。[18 个 USBX 示例](../examples/USBX/README.md)按板型选择。普通数据收发见 [CDC ACM 回显](../examples/USBX/Device/CdcAcmEcho/example.c) 与 [WinUSB 批量回显](../examples/USBX/Device/WinUsbBulk/example.c)，单向带宽见 [CDC ACM 和 WinUSB 吞吐测试](../examples/USBX/Performance/ThroughputBench/README.md)。
+当前适配 Eclipse ThreadX USBX `v6.5.2.202603_rel` 设备栈，复用官方 `ports/generic/inc` 通用端口，底层临界区和同步对象走 ThreadX。[USBX 示例](../examples/USBX/README.md)按板型选择。普通数据收发见 [CDC ACM 回显](../examples/USBX/Device/CdcAcmEcho/example.c) 与 [WinUSB 批量回显](../examples/USBX/Device/WinUsbBulk/example.c)，单向带宽见 [CDC ACM 和 WinUSB 吞吐测试](../examples/USBX/Performance/ThroughputBench/README.md)。
+
+## 等时传输
+
+从源码构建上位机并检查全速、高速收发，见 [USBX 等时测试工程](../tests/usbx/README.md)。三个示例共用同一套设备预检、分轮测试和报告命令。
+
+先在[能力清单](../manifests/targets.json)的 `usbx_iso` 中查完整料号，再按[端口与接线表](../ports/usbx/README.md#等时传输)选择 `-DWCH_USBX_PORT=FS` 或 `-DWCH_USBX_PORT=HS`。每份镜像只启用一个控制器。清单列出可构建的组合，已有的实板验证见[下表](#实板记录)。
+
+| 目标 | 默认 D− / D+ | 选择第二路 |
+| --- | --- | --- |
+| [CH582F、CH582M、CH583M](../boards/single/ch5xx/README.md#ch582-和-ch583-的第二路全速口) | FS，PB10 / PB11 | 保持 `FS`，加 `-DWCH_USBX_FS2=ON`，接 PB12 / PB13 |
+| [CH32V407、CH32V467](../boards/single/ch32v407/README.md) | HS，PA11 / PA12 | 保持 `HS`，加 `-DWCH_USBX_HS2=ON`，接 PB6 / PB7。两款 RET6 封装均只支持第一路 |
+| [V203、V208 的双全速口型号](../boards/single/usbd/README.md) | FS，PB6 / PB7 的 USBHD | 保持 `FS`，加 `-DWCH_USBX_USBD=ON`，接 PA11 / PA12 的独立 USBD |
+
+可选料号分别列在 `usbx_fs2`、`usbx_hs2` 和 `usbx_usbd.optional`。换回第一路时把对应选项改为 `OFF` 并重新构建。只有独立 USBD 的封装见 `usbx_usbd.only`，默认启用 USBD。
+
+[等时回显 IsoLoopback](../examples/USBX/Device/IsoLoopback/README.md) 用于检查双向收发。Windows 上运行示例中的 `echo.py`，脚本切到接口 0 的 Alt 1，每毫秒向 `0x02` 写一包，从 `0x81` 读回并检查序号、内容和丢包。两个方向的最大包长都是 64 B。[Audio](../examples/USBX/Device/Audio/README.md) 和 [Video](../examples/USBX/Device/Video/README.md) 分别演示麦克风和摄像头等时 IN。
+
+每次请求传一个包。IN 可发零长包或短包，OUT 按描述符最大包长提交，完成后读 `ux_slave_transfer_request_actual_length`。错过的服务间隔不会重传。驱动不支持高速每微帧两次或三次事务。
+
+| 控制器 | 等时包上限 | 1 ms 服务间隔的 `bInterval` |
+| --- | --- | --- |
+| [USBFS](../ports/usbx/usbfs/README.md#等时端点) | EP1、EP2 为 64 B，EP3 按控制器为 64 或 1023 B | 1 |
+| [独立 USBD](../ports/usbx/usbd/README.md) | EP1～EP3 选一个 IN 和一个 OUT，每包最多 64 B | 1 |
+| [USBHS](../ports/usbx/usbhs/README.md#等时端点) | 高速 1024 B，回落全速后 1023 B | 高速 4，全速 1 |
+
+实际包长还受 `UX_SLAVE_REQUEST_DATA_MAX_LENGTH` 限制。CH565W 和 CH569W 的 [USBHS 驱动](../ports/usbx/usbhs/usbhs_ch569.c)只用 RAMX 做 DMA。移植时须把 [`.usb_dma`](../configs/ux_user.h) 放在 RAMX 的前 32 KiB 内，EP0 和各端点的暂存区按 16 字节对齐。应用缓冲区可留在普通 RAM，由驱动逐包复制。
+
+H417 用 V5F 跑 USBHS Audio 或 Video 时，[示例公共层](../examples/USBX/common/ux_example_common.c)给 `ux_system_initialize()` 传入两块内存。普通池放在 V5F 的 DTCM，供类对象、写线程栈和帧队列使用。端点池放在 USBHS 能访问的共享 SRAM（`.usb_dma`），供控制端点和一个等时 IN 端点使用。池大小为两个请求缓冲的长度之和再加 512 字节，包含分配器开销和对齐余量。增加数据端点时要为每个新增请求缓冲留出空间。IsoLoopback 自行提供 DMA 缓冲，不走这条分配路径。
+
+## 实板记录
 
 | 实板 | 设备口与运行核 | 构建预设与说明 |
 | --- | --- | --- |
 | CH32H417QEU6-R0-1V1 | P1 USBFS，V3F 单核纯 M 态 | `dual-usbx-fs` / `dual-usbx-fs-winusb`，见 [USBX 示例总表](../examples/USBX/README.md) |
 | CH32H417QEU6-R0-1V1 | P2 USBHS，V3F 或 V5F 单核纯 M 态 | `dual-usbx-hs` / `dual-usbx-hs-stream` / `dual-usbx-hs-winusb` / [`dual-usbx-multi-winusb`](../examples/USBX/Device/WinUsbMultiBulk/README.md) / [`dual-usbx-winusb-serial`](../examples/USBX/Device/WinUsbSerial/README.md) / `dual-usbx-composite` / [`dual-usbx-multi-cdc`](../examples/USBX/Composite/MultiCdc/README.md) / `dual-usbx-speed-cdc` / `dual-usbx-speed-winusb`，见 [USBX 示例总表](../examples/USBX/README.md) |
 | CH32V317WCU6 | P4 USBHS 或 P6 USBFS，纯 M 态 | [V317 单口预设](../cmake/single/README.md#usbx-设备) |
-| CH32X315MCU6 | P1 USBHS，V3F 纯 M 态 | `single-usbx-x315` / `single-usbx-x315-stream`，仅 [CDC ACM 回显](#x315-p1-高速-cdc-acm) |
-| CH585M | P1 USBFS 或 P4 USBHS，V3C 纯 M 态 | [单口预设](../cmake/single/README.md#usbx-设备)，仅 [CDC ACM 回显](#ch585m-全速和高速-cdc-acm) |
-| CH592F | USBFS，V4C 纯 M 态 | `single-usbx-ch592f-fs`，仅 [CDC ACM 回显](#ch592f-全速-cdc-acm) |
+| CH32X315MCU6 | P1 USBHS，V3F 纯 M 态 | `single-usbx-x315` / `single-usbx-x315-stream`，实测 [CDC ACM 回显](#x315-p1-高速-cdc-acm) |
+| CH585M | P1 USBFS 或 P4 USBHS，V3C 纯 M 态 | [单口预设](../cmake/single/README.md#usbx-设备)，实测 [CDC ACM 回显](#ch585m-全速和高速-cdc-acm) |
+| CH592F | USBFS，V4C 纯 M 态 | `single-usbx-ch592f-fs`，实测 [CDC ACM 回显](#ch592f-全速-cdc-acm) |
 
-截至 2026-12-29，H417 上 13 个示例通过主机短测。P1 的 [Audio 和 Video 等时 IN](../ports/usbx/usbfs/README.md#等时-in) 已分别验证音频采样和视频帧。复合设备使用 P2 高速口。
+2026-12-29，H417 上 13 个示例通过主机短测，复合设备使用 P2 高速口。
+
+2026-12-30，在 H417 上分别核对了 P1 全速和 P2 高速的协商速率及等时端点。两个口的 [IsoLoopback](../examples/USBX/Device/IsoLoopback/README.md) 都通过了双向逐包比对。P1 的 [Audio](../examples/USBX/Device/Audio/README.md) 和 [Video](../examples/USBX/Device/Video/README.md) 通过了多次开流及内容校验。P2 的音频和视频都出现过停流。
+
+2026-12-31，分开普通池和端点池后，P2 高速 Video 通过反复开流和 5 分钟连续取流，4,500 帧灰度条逐字节一致。P2 高速 Audio 在机身直连口和原集线器上各通过 10 轮 [WASAPI 独占事件采集](../examples/USBX/Device/Audio/README.md#注意事项)，其中各有一轮 5 分钟连续取流，波形和采样位置均通过检查。用原程序独占轮询时，集线器接法通过了 7 轮，直连口开头仍有连续零值。其他型号和 P2 回落全速须另测。
 
 [PowerAndDescriptors](../examples/USBX/Device/PowerAndDescriptors/README.md) 仅部分验证。P1 的描述符、CDC 状态查询和拔插事件符合预期。关闭串口等待 55 秒，未观察到主机授权远程唤醒或空闲挂起。拔插触发的挂起与恢复事件不能证明主动唤醒，当前 DCD 尚未实现设备主动远程唤醒。
 
@@ -127,7 +161,7 @@ P2 与 X315 共用突发接收逻辑。切换 EP1 OUT 时，驱动在 NAK 期间
 
 CH32V317WCU6 使用外部 8 MHz 晶振倍频到 144 MHz，高速 PHY PLL 从 HSE 二分频拿 4 MHz 参考时钟，全速口也从这个 PLL 取 48 MHz。
 
-板子上两个 USB 口各有一套独立的设备控制器驱动（DCD）：
+板子上两个 USB 口各有一套独立的设备控制器驱动（DCD）。批量和中断端点的配置如下。
 
 - P4 高速口（USBHS，PB6 / PB7）对应 [双缓冲驱动](../ports/usbx/usbhs/usbhs_pingpong_dma.c)。非零数据端点使用硬件双缓冲 DMA 预装和自动翻转 DATA0/1，一个端点号只配一个方向。纯整数 M 态且关闭 TraceX 时，默认开启快速整包续传入口（`WCH_USBHS_FAST_IRQ`），连续整包直接在关中断里换 DMA 地址续传，不走完整的 ThreadX 现场保存和调度，碰到尾包、短包、控制请求或复位再转回完整入口唤醒线程。数据端点上限可通过 `UX_MAX_DEVICE_ENDPOINTS` 调整（默认 3，硬件上限 15），可扩成多条批量 IN 管道并行上行。
 - P6 全速口（USBFS，PA11 / PA12）对应 [单缓冲驱动](../ports/usbx/usbfs/usbfs_packet_dma.c)。驱动走单缓冲模式，逐包把应用缓冲区设成 DMA 基址并由软件翻转 DATA 位，目前支持 EP1～EP3。
@@ -138,7 +172,7 @@ CDC ACM 开启 `UX_DEVICE_ENDPOINT_BUFFER_OWNER=1` 和 `UX_DEVICE_CLASS_CDC_ACM_
 
 P4 高速 CDC ACM 回显默认用 [TIM2 检查整包后的空闲间隔](../ports/usbx/usbhs/README.md#整包空闲检测)。检查间隔为 40 µs。需要把 TIM2 留给 ThreadX 时，配置时加 `-DWCH_USBX_V317_GAP=OFF`。下表的历史数据未覆盖这项改动。
 
-V317 当前支持 Device 模式的控制、批量和中断传输，未实现等时传输、远程唤醒、同端点号双向复用以及 USB Host。
+V317 的 P4 和 P6 都支持[等时 IN 和 OUT](#等时传输)。P4 的等时端点关闭双缓冲，P6 的等时 OUT 先收进端点暂存区。两个口都未实现主动远程唤醒、同端点号双向复用以及 USB Host。
 
 ### V317 实测
 
@@ -191,7 +225,7 @@ cmake --build --preset $preset
 
 #### 第二步：加编译宏与绑定中断
 
-全局定义 `UX_INCLUDE_USER_DEFINE_FILE` 和 `WCH_USBX`。P4 加 `WCH_USBX_HS` 与 `WCH_USBHS_PINGPONG`，启用 TIM2 时再加 `WCH_USBHS_RX_GAP`。P6 加 `WCH_USBX_FS`。复用示例 WinUSB 类时加 `WCH_USBX_WINUSB`。
+全局保留 V317 的 `CH32V30x_D8C`，定义 `UX_INCLUDE_USER_DEFINE_FILE` 和 `WCH_USBX`。P4 加 `WCH_USBX_HS` 与 `WCH_USBHS_PINGPONG`，启用 TIM2 时再加 `WCH_USBHS_RX_GAP`。P6 加 `WCH_USBX_FS`。复用示例 WinUSB 类时加 `WCH_USBX_WINUSB`。使用等时端点时为驱动和应用加 `WCH_USBX_ISO`。
 
 编译 [vectors.S](../soc/common/vectors.S) 时，传入与 C 代码相同的端口宏。这个文件已绑定所选 USB 口和可选的 TIM2 中断，不要重复定义这些向量。旧版 V317 单口工程仍可使用 `WCH_USBHS_DOUBLE_BUFFER`，[USBHS 头文件](../ports/usbx/usbhs/wch_usbhs.h)会将它映射到 `WCH_USBHS_PINGPONG`。重新导出 MRS3 工程前，先用当前 CMake 配置更新编译清单。旧双口宏 `WCH_USBX_DUAL` 已停用，P4 和 P6 需分别构建。
 
@@ -209,7 +243,7 @@ cmake --build --preset $preset
 #endif
 ```
 
-P4 枚举和收发稳定后，纯整数 M 态的非复合设备可以启用快速续传。[单核构建脚本](../cmake/single/usbx.cmake)还要求开启 `WCH_FAST_SWITCH` 并关闭 TraceX。自行维护向量表时，按 [soc/common/vectors.S](../soc/common/vectors.S) 中的 `WCH_USBHS_FAST_IRQ` 分支替换上面的 USBHS 入口，再定义该宏。
+P4 枚举和收发稳定后，纯整数 M 态下的批量回显示例可以启用快速续传。复合设备和等时示例使用常规入口。[单核构建脚本](../cmake/single/usbx.cmake)还要求开启 `WCH_FAST_SWITCH` 并关闭 TraceX。自行维护向量表时，按 [soc/common/vectors.S](../soc/common/vectors.S) 中的 `WCH_USBHS_FAST_IRQ` 分支替换上面的 USBHS 入口，再定义该宏。
 
 #### 第三步：在线程里按顺序启动
 
@@ -231,7 +265,7 @@ wch_usbhs_start();   /* 全速口调 wch_usbfs_start() */
 
 #### 第四步：移植注意事项
 
-USBHS 和 USBFS 都直接拿应用提供的缓冲区做 DMA。缓冲区必须位于 DMA 可访问的 SRAM 且 4 字节对齐，在请求完成或取消前不能改内容或复用。OUT 接收长度必须是最大包长（高速 512 B、全速 64 B）的非零整数倍；IN 允许发短尾包。
+V317 的 USBHS 和 USBFS 批量回显直接用应用提供的缓冲区做 DMA。缓冲区必须位于 DMA 可访问的 SRAM 且 4 字节对齐，在请求完成或取消前不能改内容或复用。批量 OUT 接收长度必须是最大包长（高速 512 B、全速 64 B）的非零整数倍。批量 IN 允许发短尾包。
 
 DCD 内部控制线程优先级是 3。收发业务线程（如优先级 5）在 `tx_thread_create()` 时建议把抢占阈值设为 3，防止线程刚拿到端点句柄还没提交请求，控制线程突然抢占并拆除接口。线程进入阻塞等待后控制线程仍可正常运行。
 

@@ -161,6 +161,10 @@ void wch_tick_init(void)
 #error "Unknown SysTick variant"
 #endif
 #elif defined(WCH_BUS_TMR)
+#ifdef WCH_USBX_CH587
+    /* CH587EVT-1.3 的 highcode_init() 关闭了 TMR0～3，先开启所选节拍定时器。 */
+    SYS_ClkCmd((SYS_ClkPeriTypeDef)(CLK_TMR0 + WCH_TIM), ENABLE);
+#endif
     WCH_INTER_EN = 0;
     WCH_CTRL_MOD = RB_TMR_ALL_CLEAR;
     WCH_CNT_END = WCH_TIMER_HZ / TX_TIMER_TICKS_PER_SECOND;

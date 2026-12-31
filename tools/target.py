@@ -76,6 +76,20 @@ class Target:
     define: str = ""
 
     @property
+    def iso_ports(self):
+        """@brief 封装实际引出且已有设备端初始化的等时控制器，首项为默认值。"""
+        return tuple(CATALOG["usbx_iso"].get(self.name, ()))
+
+    @property
+    def usb_profile(self):
+        """@brief 单核 USBX 的板级初始化目录和时钟，按原厂 SDK 共用。"""
+        profile = CATALOG["usbx_single"][self.sdk]
+        if self.name in ("ch32v203f8p6", "ch32v203f8u6", "ch32v203g8r6"):
+            # 小封装没有引出外部晶振脚。
+            return dict(profile, clock="SYSCLK_FREQ_96MHz_HSI")
+        return profile
+
+    @property
     def rv32e(self):
         """@brief 寄存器数量由实际内核决定，关闭硬件浮点不会把 RV32I 变成 RV32E。"""
         return self.core in {"V2A", "V2C"}

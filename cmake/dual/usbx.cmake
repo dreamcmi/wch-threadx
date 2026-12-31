@@ -42,10 +42,8 @@ string(TOUPPER "${CMAKE_BUILD_TYPE}" ux_config)
 string(REGEX MATCHALL "(^|[ \t])-O([0-3gsz]|fast)?" ux_optimizations
     "${CMAKE_C_FLAGS} ${CMAKE_C_FLAGS_${ux_config}}")
 set(ux_fast OFF)
-if("audio" IN_LIST WCH_EXAMPLE_USBX_CLASSES OR "video" IN_LIST WCH_EXAMPLE_USBX_CLASSES)
-    # 等时 IN 固定 DATA0、无握手，整包批量传输的快速入口不适用。
-    target_compile_definitions(abi INTERFACE WCH_USBFS_ISO_IN)
-elseif(WCH_USBFS_FAST_IRQ AND NOT WCH_TRACE AND NOT WCH_EXAMPLE_NEEDS_TRACE AND
+# 等时事务无握手，不能进入按 ACK 续传的批量快速入口。
+if(WCH_USBFS_FAST_IRQ AND NOT WCH_EXAMPLE_USBX_ISO AND NOT WCH_TRACE AND NOT WCH_EXAMPLE_NEEDS_TRACE AND
    NOT ux_config STREQUAL "DEBUG" AND ux_optimizations AND NOT WCH_EXAMPLE_USBX_COMPOSITE)
     list(GET ux_optimizations -1 ux_optimization)
     if(NOT ux_optimization MATCHES "-O0$")

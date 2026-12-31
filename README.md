@@ -64,7 +64,7 @@ cmake --preset single-release -B $out -DWCH_TARGET=$chip
 cmake --build $out
 ```
 
-构建产物为 `$out/single.bin`，烧录见[原厂工具烧录](tools/README.md#用原厂工具烧录)。传 `-DWCH_EXAMPLE=<组件/分类/示例>`（如 `ThreadX/Queue/Basic`、`ThreadX/Timer/NotifyThread`，亦兼容 `basic|timer|queue`）切换示例，试 M/U + PMP 用 `single-user` 预设，全部 174 个示例见[示例总索引](examples/README.md)。
+构建产物为 `$out/single.bin`，烧录见[原厂工具烧录](tools/README.md#用原厂工具烧录)。传 `-DWCH_EXAMPLE=<组件/分类/示例>`（如 `ThreadX/Queue/Basic`、`ThreadX/Timer/NotifyThread`，亦兼容 `basic|timer|queue`）切换示例，试 M/U + PMP 用 `single-user` 预设，全部 175 个示例见[示例总索引](examples/README.md)。
 
 ### 双核 H417 示例
 
@@ -81,12 +81,12 @@ cmake --build --preset dual-release
 
 ### 中间件示例
 
-示例仓库已按 Eclipse ThreadX 六大组件重构为 **174 个独立示例**（`ThreadX`、`TraceX`、`FileX`、`LevelX`、`NetX`、`USBX`），详见[示例总索引](examples/README.md)。
+六个组件共 **175 个独立示例**，详见[示例总索引](examples/README.md)。验证等时回显、音频和视频请用 [USBX 测试工程与 Windows 上位机](tests/usbx/README.md)，接线前先查[各系列的设备口与引脚](ports/usbx/README.md#等时传输)。
 
 - **FileX**（[24 个示例](examples/FileX/README.md)）按目标料号运行 `python tools/fetch.py --target <料号> --filex`，RAM 盘可编 `single-filex`（V307RC）、`single-filex-v317` 或 `dual-filex`（H417）。使用 LevelX 存储后端时改用下项的 `--levelx`。
 - **LevelX**（[12 个示例](examples/LevelX/README.md)）运行 `python tools/fetch.py --target <料号> --levelx`。RAM 模拟编 `single-levelx-ram`（V307RC）或 `dual-levelx`（H417）。V307RC 真实片内或外部 W25Q16 NOR 编 `single-levelx-v307-internal` 或 `single-levelx-v307-spi`，先核对[分区](docs/levelx.md#分区和容量)。[V307RC 实测](docs/levelx.md#v307rc-实测)覆盖 FileX 和 LevelX 的 36 个示例。
 - **NetX Duo**（[38 个示例](examples/NetX/README.md)）运行 `python tools/fetch.py --target <料号> --netx`，HTTP、HTTPS、FTP、TFTP 服务端另加 `--filex`。硬件以太网编 `single-netx`（V307VC 10M）、`single-netx-v317`（V317 100M）、`dual-netx` / `dual-netx-http` / `dual-netx-https` / `dual-netx-mqtt` / `dual-netx-tls` / `dual-netx-ipv6`（H417 100M），RAM 驱动编 `single-netx-ram`，独立 Crypto 编 `single-netx-crypto-v317` 或 `dual-netx-crypto`。详见 [docs/netxduo.md](docs/netxduo.md)。
-- **USBX**（[18 个示例](examples/USBX/README.md)）运行 `python tools/fetch.py --target <料号> --usbx`。CH32H417 P1 全速选 `dual-usbx-fs` 或 `dual-usbx-fs-winusb`，P2 高速选 `dual-usbx-hs`、[`dual-usbx-hs-stream`](examples/USBX/Device/CdcAcmEcho/README.md#连续回显)、`dual-usbx-hs-winusb`、[七路 WinUSB `dual-usbx-multi-winusb`](examples/USBX/Device/WinUsbMultiBulk/README.md)、[WinUSB 类串口 `dual-usbx-winusb-serial`](examples/USBX/Device/WinUsbSerial/README.md)、`dual-usbx-composite` 或[七路串口回显 `dual-usbx-multi-cdc`](examples/USBX/Composite/MultiCdc/README.md)。CH32V317 按 [P4/P6 预设表](cmake/single/README.md#usbx-设备)选择单个设备口。CH32X315MCU6 的 P1 高速 CDC ACM 回显选 `single-usbx-x315`，主机持续异步读写时可选 `single-usbx-x315-stream`。[CH585M](examples/USBX/Device/CdcAcmEcho/README.md#ch585m) 的 P1 全速用 `single-usbx-ch585m-fs`，P4 高速用 `single-usbx-ch585m` 或 `single-usbx-ch585m-stream`。[CH592F 全速](examples/USBX/Device/CdcAcmEcho/README.md#ch592f)用 `single-usbx-ch592f-fs`。接线和实测范围见 [docs/usbx.md](docs/usbx.md)。
+- **USBX**（[19 个示例](examples/USBX/README.md)）运行 `python tools/fetch.py --target <料号> --usbx`。CH32H417 P1 全速选 `dual-usbx-fs` 或 `dual-usbx-fs-winusb`，P2 高速选 `dual-usbx-hs`、[`dual-usbx-hs-stream`](examples/USBX/Device/CdcAcmEcho/README.md#连续回显)、`dual-usbx-hs-winusb`、[七路 WinUSB `dual-usbx-multi-winusb`](examples/USBX/Device/WinUsbMultiBulk/README.md)、[WinUSB 类串口 `dual-usbx-winusb-serial`](examples/USBX/Device/WinUsbSerial/README.md)、`dual-usbx-composite` 或[七路串口回显 `dual-usbx-multi-cdc`](examples/USBX/Composite/MultiCdc/README.md)。CH32V317 按 [P4/P6 预设表](cmake/single/README.md#usbx-设备)选择单个设备口。CH32X315MCU6 的 P1 高速 CDC ACM 回显选 `single-usbx-x315`，主机持续异步读写时可选 `single-usbx-x315-stream`。[CH585M](examples/USBX/Device/CdcAcmEcho/README.md#ch585m) 的 P1 全速用 `single-usbx-ch585m-fs`，P4 高速用 `single-usbx-ch585m` 或 `single-usbx-ch585m-stream`。[CH592F 全速](examples/USBX/Device/CdcAcmEcho/README.md#ch592f)用 `single-usbx-ch592f-fs`。接线和实测范围见 [docs/usbx.md](docs/usbx.md)。
 - **TraceX**（10 个示例，见 [examples/TraceX/](examples/TraceX/README.md)）：直接编 `single-trace` 或 `dual-trace`，或在任意已有示例上追加 `-DWCH_TRACE=ON`，导出 `.trx` 方法见 [docs/tracex.md](docs/tracex.md)。
 
 ## 目录一览
