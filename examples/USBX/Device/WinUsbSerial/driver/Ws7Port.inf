@@ -1,0 +1,66 @@
+; SPDX-License-Identifier: Apache-2.0
+; @file Ws7Port.inf
+; @brief 按端口类安装 WinUsbSerial 子设备，由 Windows 分配 COM 号。
+[Version]
+Signature="$WINDOWS NT$"
+Class=Ports
+ClassGuid={4D36E978-E325-11CE-BFC1-08002BE10318}
+Provider=%Provider%
+CatalogFile=Ws7Port.cat
+DriverVer=12/31/2026,1.0.2.0
+PnpLockdown=1
+
+[Manufacturer]
+%Provider%=Devices,NTamd64.10.0...26100
+
+[Devices.NTamd64.10.0...26100]
+%Channel1%=Install,WchWs7\Channel1
+%Channel2%=Install,WchWs7\Channel2
+%Channel3%=Install,WchWs7\Channel3
+%Channel4%=Install,WchWs7\Channel4
+%Channel5%=Install,WchWs7\Channel5
+%Channel6%=Install,WchWs7\Channel6
+%Channel7%=Install,WchWs7\Channel7
+
+[DestinationDirs]
+Files=13
+
+[SourceDisksNames]
+1=%Disk%
+
+[SourceDisksFiles]
+Ws7Port.sys=1
+
+[Install.NT]
+CopyFiles=Files
+
+[Files]
+Ws7Port.sys
+
+[Install.NT.Services]
+AddService=Ws7Port,0x00000002,Service
+
+[Service]
+DisplayName=%Description%
+ServiceType=1
+StartType=3
+ErrorControl=1
+ServiceBinary=%13%\Ws7Port.sys
+
+[Install.NT.Wdf]
+KmdfService=Ws7Port,Framework
+
+[Framework]
+KmdfLibraryVersion=1.33
+
+[Strings]
+Provider="wch-threadx"
+Description="WinUsbSerial Port"
+Channel1="WinUsbSerial CH1"
+Channel2="WinUsbSerial CH2"
+Channel3="WinUsbSerial CH3"
+Channel4="WinUsbSerial CH4"
+Channel5="WinUsbSerial CH5"
+Channel6="WinUsbSerial CH6"
+Channel7="WinUsbSerial CH7"
+Disk="WinUsbSerial Windows x64"

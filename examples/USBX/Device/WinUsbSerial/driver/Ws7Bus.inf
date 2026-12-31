@@ -1,0 +1,53 @@
+; SPDX-License-Identifier: Apache-2.0
+; @file Ws7Bus.inf
+; @brief 七路 WinUsbSerial 高速 USB 父驱动。
+[Version]
+Signature="$WINDOWS NT$"
+Class=USBDevice
+ClassGuid={88BAE032-5A81-49F0-BC3D-A4FF138216D6}
+Provider=%Provider%
+CatalogFile=Ws7Bus.cat
+DriverVer=12/31/2026,1.0.2.0
+PnpLockdown=1
+
+[Manufacturer]
+%Provider%=Devices,NTamd64.10.0...26100
+
+[Devices.NTamd64.10.0...26100]
+%Description%=Install,USB\VID_1A86&PID_FE65
+
+[DestinationDirs]
+Files=13
+
+[SourceDisksNames]
+1=%Disk%
+
+[SourceDisksFiles]
+Ws7Bus.sys=1
+
+[Install.NT]
+CopyFiles=Files
+
+[Files]
+Ws7Bus.sys
+
+[Install.NT.Services]
+AddService=Ws7Bus,0x00000002,Service
+
+[Service]
+DisplayName=%Description%
+ServiceType=1
+StartType=3
+ErrorControl=1
+ServiceBinary=%13%\Ws7Bus.sys
+
+[Install.NT.Wdf]
+KmdfService=Ws7Bus,Framework
+
+[Framework]
+KmdfLibraryVersion=1.33
+
+[Strings]
+Provider="wch-threadx"
+Description="WinUsbSerial USBHS Bus"
+Disk="WinUsbSerial Windows x64"

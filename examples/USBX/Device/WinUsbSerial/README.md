@@ -6,7 +6,9 @@
 
 CH32H417QEU6 的 P2 接一根数据线，Windows 识别为一个 `WCH WinUSB Serial` 设备。打开[配套调试助手](host/README.md)就能在 CH1～CH7 之间切换。每路单独收发、单独配置 DTR。切到另一页时，已打开的通道继续接收。
 
-WinUSB 使用 Windows 系统驱动，不分配 COM 号。需要在普通串口助手里打开 COM 口时，用[七路 CDC ACM](../../Composite/MultiCdc/README.md)。只需要七对端点、主机预先知道回显长度时，可看[七路批量回显](../WinUsbMultiBulk/README.md)。
+默认使用 Windows 自带的 WinUSB 驱动，不分配 COM 号。要在普通串口助手里用这份固件，可在测试机上安装[七路虚拟串口驱动](driver/README.md)。安装后改由 COM 口收发，下面的 WinUSB 调试助手和 DLL 需要恢复系统驱动后才能使用。
+
+希望使用 Windows 自带的串口驱动时，可换用[七路 CDC ACM](../../Composite/MultiCdc/README.md) 固件。只需要七对端点、主机预先知道回显长度时，可看[七路批量回显](../WinUsbMultiBulk/README.md)。
 
 ## 编译和烧录
 
@@ -36,7 +38,7 @@ cmake --build --preset dual-usbx-winusb-serial
 
 [winusb_serial.h](winusb_serial.h) 声明板端接口。[example.c](example.c) 包含设备描述符、EP0 请求、USBX 类入口和收发线程。应用只需替换 `reader()`、`writer()` 的数据处理部分。每路只允许一个 OUT 读者和一个 IN 写者。阻塞调用放在线程里，沿用示例的控制线程抢占阈值。
 
-板端和 Windows DLL 共用 [ws_protocol.h](ws_protocol.h)，其中定义了通道数、包长、控制线、请求码和协议版本。改动状态字段时，需同时核对 `control_request()`、[ws_status](host/ws.h) 和 [Python 解包格式](host/winusb_serial.py) 中的 `_STATUS` 与 `_FIELDS`。布局不兼容时递增 `WS_VERSION` 并重新构建固件和 DLL。
+板端、Windows DLL 和虚拟串口驱动共用 [ws_protocol.h](ws_protocol.h)，其中定义了通道数、包长、控制线、请求码和协议版本。改动状态字段时，需同时核对 `control_request()`、[ws_status](host/ws.h)、[Python 解包格式](host/winusb_serial.py) 中的 `_STATUS` 与 `_FIELDS`，以及 [BusPrepare()](driver/bus.c)。布局不兼容时递增 `WS_VERSION` 并重新构建固件、DLL 和驱动。
 
 | 接口 | 作用 |
 | --- | --- |

@@ -1,0 +1,13 @@
+<!-- SPDX-License-Identifier: Apache-2.0
+     @file Kits.csproj
+     @brief 仅用于通过 NuGet 安装配套的 x64 WDK 和 Windows SDK。 -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Windows.WDK.x64" Version="[10.0.28000.3231]" ExcludeAssets="all" />
+    <PackageReference Include="Microsoft.Windows.SDK.CPP.x64" Version="[10.0.28000.1721]" ExcludeAssets="all" />
+    <PackageReference Include="Microsoft.Windows.SDK.CPP" Version="[10.0.28000.1721]" ExcludeAssets="all" />
+  </ItemGroup>
+</Project>
